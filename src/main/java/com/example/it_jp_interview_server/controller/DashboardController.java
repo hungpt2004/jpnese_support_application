@@ -1,0 +1,44 @@
+package com.example.it_jp_interview_server.controller;
+
+import com.example.it_jp_interview_server.model.AppUser;
+import com.example.it_jp_interview_server.repository.VocabularyEntryRepository;
+import com.example.it_jp_interview_server.service.InterviewQuestionService;
+import com.example.it_jp_interview_server.service.LoginStreakService;
+import com.example.it_jp_interview_server.service.RewardService;
+import com.example.it_jp_interview_server.service.SessionUserService;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.*;
+
+@RestController
+public class DashboardController extends ApiControllerSupport {
+    private final VocabularyEntryRepository vocabularyRepository;
+    private final InterviewQuestionService questionCatalog;
+    private final LoginStreakService loginStreakService;
+    private final RewardService rewardService;
+
+    public DashboardController(SessionUserService sessionUserService, VocabularyEntryRepository vocabularyRepository,
+                               InterviewQuestionService questionCatalog, LoginStreakService loginStreakService,
+                               RewardService rewardService) {
+        super(sessionUserService);
+        this.vocabularyRepository = vocabularyRepository;
+        this.questionCatalog = questionCatalog;
+        this.loginStreakService = loginStreakService;
+        this.rewardService = rewardService;
+    }
+
+    @GetMapping("/api/dashboard")
+    public Map<String, Object> dashboard(HttpServletRequest request) {
+        AppUser user = sessionUserService.requireUser(request);
+        Map<String, Object> dashboard = new LinkedHashMap<>();
+        dashboard.put("name", user.getDisplayName());
+        dashboard.put("vocabularyCount", vocabularyRepository.countByUserId(user.getId()));
+        dashboard.put("questions", questionCatalog.all().size());
+        dashboard.put("streak", loginStreakService.summary(user.getId()));
+        dashboard.putAll(rewardService.dashboardSnapshot(user.getId()));
+        return dashboard;
+    }
+
+
+}

@@ -8,10 +8,15 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
 import java.time.Instant;
+import java.util.Locale;
 
 @Entity
 @Table(name = "vocabulary_entries")
 public class VocabularyEntry {
+    public static final String MASTERY_UNLEARNED = "UNLEARNED";
+    public static final String MASTERY_PARTIAL = "PARTIAL";
+    public static final String MASTERY_MASTERED = "MASTERED";
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -33,6 +38,9 @@ public class VocabularyEntry {
 
     @Column(length = 600)
     private String example;
+
+    @Column(length = 20)
+    private String masteryStatus = MASTERY_UNLEARNED;
 
     @Column(nullable = false)
     private Instant createdAt = Instant.now();
@@ -75,5 +83,27 @@ public class VocabularyEntry {
 
     public String getExample() {
         return example;
+    }
+
+    public String getMasteryStatus() {
+        String normalized = normalizeMasteryStatus(masteryStatus);
+        return normalized != null ? normalized : MASTERY_UNLEARNED;
+    }
+
+    public void setMasteryStatus(String masteryStatus) {
+        String normalized = normalizeMasteryStatus(masteryStatus);
+        this.masteryStatus = normalized != null ? normalized : MASTERY_UNLEARNED;
+    }
+
+    public static String normalizeMasteryStatus(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        return switch (raw.trim().toUpperCase(Locale.ROOT)) {
+            case MASTERY_UNLEARNED -> MASTERY_UNLEARNED;
+            case MASTERY_PARTIAL -> MASTERY_PARTIAL;
+            case MASTERY_MASTERED -> MASTERY_MASTERED;
+            default -> null;
+        };
     }
 }

@@ -1,0 +1,302 @@
+<section class="view" id="view-kaiwa">
+  <!-- 1. Kaiwa Hub (Random Match, Multi-User Rooms, Celebrity Paid Kaiwa) -->
+  <div id="kaiwa-hub">
+    <div class="page-heading vocab-page-heading">
+      <div>
+        <p class="eyebrow"><span class="eyebrow-line"></span> REALTIME WEBRTC · 会話ビデオ通話</p>
+        <h1>Gọi Kaiwa Realtime <span class="heading-accent">会話</span></h1>
+        <p class="lead">Gọi video FaceTime luyện nói tiếng Nhật theo thời gian thực: ghép đôi ngẫu nhiên 1-1, tạo phòng nhóm có duyệt thành viên hoặc đặt lịch gọi với Mentor / Người nổi tiếng.</p>
+      </div>
+      <div class="kaiwa-hub-badges">
+        <span class="kaiwa-ws-pill" id="kaiwa-ws-pill">🟡 Đang kết nối Realtime…</span>
+        <span class="kaiwa-coin-pill" id="kaiwa-coin-pill">🪙 <strong>200</strong> Xu Kaiwa</span>
+      </div>
+    </div>
+
+    <div class="tab-switch kaiwa-tabs" role="tablist">
+      <button type="button" class="tab-button active" data-kaiwa-tab="random">🎲 Ghép đôi ngẫu nhiên</button>
+      <button type="button" class="tab-button" data-kaiwa-tab="rooms">👥 Phòng Kaiwa nhiều người</button>
+      <button type="button" class="tab-button" data-kaiwa-tab="celebrities">⭐ Thuê Người Nổi Tiếng</button>
+    </div>
+
+    <!-- TAB 1: Random 1-1 Matchmaking -->
+    <div class="kaiwa-tab-panel" data-kaiwa-panel="random">
+      <div class="kaiwa-match-hero">
+        <div class="kaiwa-match-copy">
+          <span class="eyebrow">TÌM ĐỐI TƯỢNG KAIWA REALTIME</span>
+          <h2>Ghép đôi ngay với người cùng luyện nói tiếng Nhật</h2>
+          <p>Hệ thống ghép trực tiếp những học viên đang tìm bạn kaiwa. Trong cuộc gọi bạn có thể bật/tắt camera, chia sẻ màn hình, chat phụ đề, đổi chủ đề và bấm <b>Ghép người khác</b> bất kỳ lúc nào.</p>
+
+          <div class="kaiwa-live-counters">
+            <span class="kaiwa-stat-chip">🟢 Trực tuyến: <b id="kaiwa-online-count">1</b></span>
+            <span class="kaiwa-stat-chip">🔍 Đang tìm trận: <b id="kaiwa-searching-count">0</b></span>
+          </div>
+
+          <div class="kaiwa-match-options">
+            <label class="mail-field">Trình độ mong muốn
+              <select id="kaiwa-match-level">
+                <option value="ANY" selected>Tất cả trình độ (Nhanh nhất)</option>
+                <option value="N5">JLPT N5 (Mới bắt đầu)</option>
+                <option value="N4">JLPT N4 (Sơ cấp)</option>
+                <option value="N3">JLPT N3 (Trung cấp)</option>
+                <option value="N2">JLPT N2 (IT / Công sở)</option>
+                <option value="N1">JLPT N1 (Cao cấp)</option>
+              </select>
+            </label>
+            <label class="mail-field">Hình thức gọi
+              <select id="kaiwa-match-mode">
+                <option value="VIDEO" selected>📹 Video FaceTime (Camera + Mic)</option>
+                <option value="VOICE">🎙 Chỉ âm thanh (Voice Call)</option>
+              </select>
+            </label>
+            <label class="mail-field is-full">Chủ đề muốn nói (tùy chọn)
+              <input id="kaiwa-match-topic" maxlength="120" placeholder="Ví dụ: Giao tiếp hằng ngày, Luyện phỏng vấn IT, Đời sống ở Nhật...">
+            </label>
+          </div>
+
+          <button type="button" class="button button-primary kaiwa-find-btn" id="kaiwa-start-match-btn">
+            🔍 Tìm người Kaiwa ngẫu nhiên ngay
+          </button>
+        </div>
+
+        <div class="kaiwa-match-preview">
+          <div class="kaiwa-preview-frame">
+            <div class="kaiwa-preview-ring">
+              <span>話</span>
+            </div>
+            <strong>Sẵn sàng kết nối 1-1</strong>
+            <small>Âm thanh &amp; Video truyền trực tiếp P2P qua WebRTC, độ trễ thấp như Messenger FaceTime.</small>
+            <div class="kaiwa-quick-features">
+              <span>📹 Video HD</span>
+              <span>💬 Chat song song</span>
+              <span>🎲 Chủ đề gợi ý</span>
+              <span>📝 Lưu từ vựng ngay</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 2: Multi-User Group Rooms with Host Approval -->
+    <div class="kaiwa-tab-panel" data-kaiwa-panel="rooms" hidden>
+      <div class="kaiwa-rooms-topgrid">
+        <form id="kaiwa-create-room-form" class="kaiwa-card-box">
+          <h3>➕ Tạo phòng Kaiwa nhiều người</h3>
+          <div class="kaiwa-form-grid">
+            <label class="mail-field">Tên phòng Kaiwa
+              <input name="title" maxlength="120" required placeholder="VD: Quán cà phê Kaiwa N3 tối nay">
+            </label>
+            <label class="mail-field">Chủ đề trò chuyện
+              <input name="topic" maxlength="160" placeholder="VD: Kể về dự án IT hoặc anime yêu thích">
+            </label>
+            <label class="mail-field">Trình độ
+              <select name="jlptLevel">
+                <option value="N5">N5</option>
+                <option value="N4">N4</option>
+                <option value="N3" selected>N3</option>
+                <option value="N2">N2</option>
+                <option value="N1">N1</option>
+              </select>
+            </label>
+            <label class="mail-field">Số người tối đa
+              <select name="maxParticipants">
+                <option value="2">2 người</option>
+                <option value="4">4 người</option>
+                <option value="6" selected>6 người</option>
+                <option value="8">8 người</option>
+              </select>
+            </label>
+          </div>
+          <label class="kaiwa-approval-toggle">
+            <input type="checkbox" name="requiresApproval" checked>
+            <span>🔒 Chủ phòng phải duyệt yêu cầu trước khi người khác vào phòng (và có quyền mời ra)</span>
+          </label>
+          <button type="submit" class="button button-primary button-full">📹 Tạo phòng &amp; Mở cuộc gọi</button>
+        </form>
+
+        <form id="kaiwa-join-code-form" class="kaiwa-card-box kaiwa-join-code-card">
+          <h3>🔑 Tham gia bằng mã phòng</h3>
+          <p class="lead" style="margin:0">Nhập mã 6 ký tự từ bạn bè. Nếu phòng bật chế độ duyệt, chủ phòng sẽ nhận thông báo duyệt ngay lập tức.</p>
+          <input id="kaiwa-join-code-input" maxlength="12" required placeholder="Ví dụ: K7P9M2" style="text-transform:uppercase">
+          <button type="submit" class="button button-outline button-full">✋ Gửi yêu cầu vào phòng</button>
+        </form>
+      </div>
+
+      <div class="study-room-list-heading" style="margin-top:18px">
+        <div><p class="eyebrow">PHÒNG ĐANG HOẠT ĐỘNG</p><h2>Tham gia phòng Kaiwa nhiều người</h2></div>
+        <button type="button" class="button button-outline button-small" id="kaiwa-refresh-rooms">↻ Làm mới</button>
+      </div>
+      <div class="kaiwa-rooms-grid" id="kaiwa-rooms-list"></div>
+      <p class="study-room-empty" id="kaiwa-rooms-empty" hidden>Chưa có phòng nhóm nào đang mở. Hãy tạo phòng đầu tiên!</p>
+    </div>
+
+    <!-- TAB 3: Hire Celebrities / KOLs / Native Coaches -->
+    <div class="kaiwa-tab-panel" data-kaiwa-panel="celebrities" hidden>
+      <div class="kaiwa-wallet-banner">
+        <div>
+          <span class="eyebrow">VÍ XU KAIWA · ĐẶT LỊCH 1-1 VIP</span>
+          <div class="kaiwa-wallet-amount">🪙 <strong id="kaiwa-wallet-balance">200</strong> <small>Xu hiện có</small></div>
+          <p style="margin:4px 0 0;font-size:12.5px;color:#3b3f54">Bạn có <b id="kaiwa-reward-pts">0</b> điểm từ vựng có thể quy đổi 1:1 sang Xu Kaiwa, hoặc nạp nhanh gói Xu trải nghiệm.</p>
+        </div>
+        <div class="kaiwa-wallet-actions">
+          <button type="button" class="button button-outline button-small" data-topup-coins="100">＋ Nạp 100 Xu</button>
+          <button type="button" class="button button-outline button-small" data-topup-coins="300">＋ Nạp 300 Xu</button>
+          <button type="button" class="button button-primary button-small" id="kaiwa-convert-pts-btn">🪙 Đổi 50 điểm thưởng → 50 Xu</button>
+        </div>
+      </div>
+
+      <div class="kaiwa-celeb-grid" id="kaiwa-celebrities-grid"></div>
+
+      <div class="kaiwa-bookings-section" id="kaiwa-bookings-section" hidden>
+        <h3>📅 Lịch sử đặt gọi Mentor / Người nổi tiếng</h3>
+        <div id="kaiwa-bookings-list" class="kaiwa-bookings-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. Messenger / FaceTime Active Video Call Stage -->
+  <div id="kaiwa-call-stage" class="kaiwa-call-stage" hidden>
+    <div class="kaiwa-call-topbar">
+      <div class="kaiwa-call-titlewrap">
+        <span class="kaiwa-call-badge" id="kaiwa-call-type-badge">Kaiwa 1-1</span>
+        <div>
+          <strong id="kaiwa-call-title">Phòng Kaiwa</strong>
+          <small id="kaiwa-call-sub">Chủ đề · JLPT</small>
+        </div>
+      </div>
+      <div class="kaiwa-call-topactions">
+        <button type="button" class="kaiwa-code-chip" id="kaiwa-copy-code-btn" title="Sao chép mã phòng">🔑 <span id="kaiwa-call-code">------</span></button>
+        <button type="button" class="kaiwa-pending-pill" id="kaiwa-host-pending-pill" hidden>🔔 <b id="kaiwa-pending-count">0</b> xin vào phòng</button>
+        <span class="kaiwa-duration-pill" id="kaiwa-call-timer">00:00</span>
+      </div>
+    </div>
+
+    <div class="kaiwa-call-body">
+      <!-- Video Stage -->
+      <div class="kaiwa-stage-main">
+        <div class="kaiwa-reaction-layer" id="kaiwa-reaction-layer" aria-hidden="true"></div>
+        <div class="kaiwa-video-grid" id="kaiwa-video-grid"></div>
+        <div class="kaiwa-topic-ribbon" id="kaiwa-topic-ribbon" hidden></div>
+      </div>
+
+      <!-- Messenger Side Drawer (Chat / Topics / Vocab Notes / Host Members) -->
+      <aside class="kaiwa-side-drawer" id="kaiwa-side-drawer">
+        <div class="kaiwa-drawer-tabs">
+          <button type="button" class="kaiwa-drawer-tab is-active" data-drawer-tab="chat">💬 Chat</button>
+          <button type="button" class="kaiwa-drawer-tab" data-drawer-tab="topics">🎲 Chủ đề</button>
+          <button type="button" class="kaiwa-drawer-tab" data-drawer-tab="notes">📝 Lưu từ</button>
+          <button type="button" class="kaiwa-drawer-tab" data-drawer-tab="members">👥 Phòng <b id="kaiwa-drawer-member-badge">1</b></button>
+        </div>
+
+        <!-- Drawer: Chat -->
+        <div class="kaiwa-drawer-pane" data-drawer-pane="chat">
+          <div class="kaiwa-chat-log" id="kaiwa-chat-log"></div>
+          <div class="kaiwa-quick-phrases">
+            <button type="button" data-quick-ja="よろしくお願いします！">よろしくお願いします</button>
+            <button type="button" data-quick-ja="もう一度ゆっくりお願いします。">もう一度ゆっくり…</button>
+            <button type="button" data-quick-ja="それは日本語で何と言いますか？">何と言いますか？</button>
+          </div>
+          <form id="kaiwa-chat-form" class="kaiwa-chat-inputbar">
+            <input id="kaiwa-chat-input" maxlength="800" placeholder="Nhắn tin hoặc gửi câu tiếng Nhật...">
+            <button type="submit" class="button button-primary button-small">Gửi</button>
+          </form>
+        </div>
+
+        <!-- Drawer: Synced Topics -->
+        <div class="kaiwa-drawer-pane" data-drawer-pane="topics" hidden>
+          <div class="kaiwa-topic-list" id="kaiwa-topic-list"></div>
+        </div>
+
+        <!-- Drawer: Quick Save Vocabulary -->
+        <div class="kaiwa-drawer-pane" data-drawer-pane="notes" hidden>
+          <form id="kaiwa-quick-vocab-form" class="stack-form">
+            <p class="lead" style="font-size:12px;margin:0">Nghe được từ mới khi đang kaiwa? Lưu thẳng vào Sổ từ của bạn ngay!</p>
+            <label>Từ tiếng Nhật *<input name="japanese" required maxlength="200" placeholder="例：相槌（あいづち）"></label>
+            <label>Cách đọc<input name="reading" maxlength="200" placeholder="あいづち"></label>
+            <label>Nghĩa tiếng Việt<input name="vietnamese" maxlength="500" placeholder="Cách gật đầu/đáp lời khi nghe"></label>
+            <button type="submit" class="button button-primary button-small">＋ Lưu vào Sổ từ “Kaiwa Notes”</button>
+          </form>
+        </div>
+
+        <!-- Drawer: Members & Host Approval / Kick -->
+        <div class="kaiwa-drawer-pane" data-drawer-pane="members" hidden>
+          <div id="kaiwa-pending-section" class="kaiwa-members-section" hidden>
+            <h4>🔔 Yêu cầu chờ chủ phòng duyệt</h4>
+            <div id="kaiwa-pending-list" class="kaiwa-member-list"></div>
+          </div>
+          <div class="kaiwa-members-section">
+            <h4>👥 Thành viên đang trong phòng</h4>
+            <div id="kaiwa-approved-list" class="kaiwa-member-list"></div>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Bottom Messenger Control Dock -->
+    <div class="kaiwa-control-dock">
+      <button type="button" class="kaiwa-dock-btn is-on" id="kaiwa-mic-btn" title="Bật / Tắt Micro">🎙<span>Mic bật</span></button>
+      <button type="button" class="kaiwa-dock-btn is-on" id="kaiwa-cam-btn" title="Bật / Tắt Camera">📹<span>Cam bật</span></button>
+      <button type="button" class="kaiwa-dock-btn" id="kaiwa-screen-btn" title="Chia sẻ màn hình">🖥<span>Chia sẻ</span></button>
+      <div class="kaiwa-reaction-picker">
+        <button type="button" data-kaiwa-react="👏">👏</button>
+        <button type="button" data-kaiwa-react="❤️">❤️</button>
+        <button type="button" data-kaiwa-react="😂">😂</button>
+        <button type="button" data-kaiwa-react="🔥">🔥</button>
+        <button type="button" data-kaiwa-react="🌸">🌸</button>
+      </div>
+      <button type="button" class="kaiwa-dock-btn" id="kaiwa-next-topic-btn" title="Đổi nhanh chủ đề cho cả phòng">🎲<span>Đổi chủ đề</span></button>
+      <button type="button" class="kaiwa-dock-btn is-switch" id="kaiwa-next-partner-btn" hidden>🔀<span>Ghép người khác</span></button>
+      <button type="button" class="kaiwa-dock-btn is-hangup" id="kaiwa-leave-call-btn">📞<span>Out cuộc gọi</span></button>
+    </div>
+  </div>
+
+  <!-- 3. Game-Style Random Matchmaking Ring Overlay -->
+  <div class="kaiwa-overlay-backdrop" id="kaiwa-match-overlay" hidden>
+    <div class="kaiwa-match-dialog">
+      <div class="kaiwa-spinner-stage" id="kaiwa-spinner-stage">
+        <svg class="kaiwa-spinner-svg" viewBox="0 0 160 160" aria-hidden="true">
+          <circle class="spinner-track" cx="80" cy="80" r="68"/>
+          <circle class="spinner-arc" cx="80" cy="80" r="68"/>
+        </svg>
+        <div class="kaiwa-spinner-core">
+          <span class="spinner-timer" id="kaiwa-match-elapsed">00:00</span>
+          <small id="kaiwa-match-status-mini">ĐANG TÌM ĐỐI TƯỢNG</small>
+        </div>
+      </div>
+      <h3 id="kaiwa-match-overlay-title">Đang tìm bạn luyện Kaiwa tiếng Nhật…</h3>
+      <p id="kaiwa-match-overlay-sub">Hệ thống đang ghép ngẫu nhiên theo thời gian thực. Giữ tab mở để kết nối ngay khi tìm thấy!</p>
+      <button type="button" class="button button-outline" id="kaiwa-cancel-match-btn">✕ Hủy tìm kiếm</button>
+    </div>
+  </div>
+
+  <!-- 4. Waiting for Host Approval Overlay -->
+  <div class="kaiwa-overlay-backdrop" id="kaiwa-waiting-overlay" hidden>
+    <div class="kaiwa-match-dialog">
+      <div class="kaiwa-wait-pulse">🔒</div>
+      <h3>Đang chờ chủ phòng duyệt…</h3>
+      <p id="kaiwa-waiting-room-name">Yêu cầu tham gia phòng của bạn đã được gửi tới chủ phòng.</p>
+      <button type="button" class="button button-outline" id="kaiwa-cancel-wait-btn">Quay lại danh sách</button>
+    </div>
+  </div>
+
+  <!-- 5. Celebrity Hire Booking Confirmation Modal -->
+  <div class="kaiwa-overlay-backdrop" id="kaiwa-book-modal" hidden>
+    <form class="kaiwa-match-dialog kaiwa-book-dialog" id="kaiwa-book-form">
+      <button type="button" class="modal-close" id="kaiwa-book-close" aria-label="Đóng">×</button>
+      <div class="kaiwa-book-head" id="kaiwa-book-head"></div>
+      <input type="hidden" id="kaiwa-book-code">
+      <label class="mail-field" style="text-align:left">Thời lượng buổi Kaiwa 1-1
+        <select id="kaiwa-book-duration">
+          <option value="15">15 phút (×1 phí)</option>
+          <option value="30">30 phút (×2 phí)</option>
+          <option value="45">45 phút (×3 phí)</option>
+        </select>
+      </label>
+      <label class="mail-field" style="text-align:left">Chủ đề muốn luyện nói
+        <input id="kaiwa-book-topic" maxlength="160" placeholder="VD: Luyện phát âm / Phỏng vấn IT tiếng Nhật...">
+      </label>
+      <div class="kaiwa-book-total" id="kaiwa-book-total">Tổng chi phí: <strong>60 Xu</strong></div>
+      <button type="submit" class="button button-primary button-full">📞 Thanh toán &amp; Bắt đầu gọi ngay</button>
+    </form>
+  </div>
+</section>

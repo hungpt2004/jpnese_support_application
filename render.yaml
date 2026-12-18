@@ -22,3 +22,13 @@ services:
         sync: false
       - key: AI_API_KEY
         sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
+      - key: CARTO_MAP_API_KEY
+        sync: false

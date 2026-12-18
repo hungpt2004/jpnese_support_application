@@ -1,0 +1,701 @@
+const state = {
+  authenticated: false,
+  name: "",
+  csrfToken: "",
+  vocabulary: [],
+  vocabularyBooks: [],
+  communityBooks: [],
+  questions: [],
+  category: "all",
+  authMode: "login",
+  vocabTab: "list",
+  cardIndex: 0,
+  quizIndex: 0,
+  quizOptions: [],
+  quizCorrectCount: 0,
+  quizAnswered: false,
+  quizCompleted: false,
+  quizRound: "initial",
+  quizEntries: [],
+  quizMistakeEntries: [],
+  quizRetryEntries: [],
+  quizLastAnswerCorrect: false,
+  deckFilter: "",
+  masteryFilter: "ALL",
+  studyBook: "",
+  vocabPage: 1,
+  vocabAddOpen: false,
+  vocabAddMode: "",
+  pendingView: "",
+  pendingCategory: "",
+  toastTimer: null,
+  pendingImport: null,
+  pendingDictionaryWord: "",
+  aiMessages: [],
+  aiImage: null,
+  aiImageUrl: "",
+  aiAttachmentName: "",
+  aiAttachmentText: "",
+  aiConversationId: null,
+  aiRequestController: null,
+  aiRequestId: null,
+  aiRequestCompletion: null,
+  aiGenerating: false,
+  currentStudyRoomId: null,
+  studyRoomPoll: null,
+  studyRoomClockInterval: null,
+  roomTimerInterval: null,
+  roomTimerSeconds: 0,
+  roomTimerRunning: false,
+  roomTimerEndsAt: 0,
+  roomTimerCanContinue: false,
+  roomGoalHours: 0,
+  roomTotalStudySeconds: 0,
+  roomTotalSnapshotAt: 0,
+  roomActiveCount: 0,
+  roomMembers: [],
+  roomMyUserId: null,
+  dictionarySelectionTimer: null,
+  dictionarySelectionHideTimer: null,
+  dictionarySelectionRequest: 0,
+  dictionarySelectionWord: "",
+  dictionarySelectionCache: new Map()
+};
+
+const $ = (selector) => document.querySelector(selector);
+const escapeHtml = (value = "") => String(value).replace(/[&<>"']/g, (char) => ({
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+})[char]);
+const shuffled = (items) => {
+  const result = [...items];
+  for (let index = result.length - 1; index > 0; index--) {
+    const swapIndex = Math.floor(Math.random() * (index + 1));
+    [result[index], result[swapIndex]] = [result[swapIndex], result[index]];
+  }
+  return result;
+};
+
+async function api(path, options = {}) {
+  const headers = new Headers(options.headers || {});
+  if (state.csrfToken && options.method && !["GET", "HEAD"].includes(options.method.toUpperCase())) {
+    headers.set("X-CSRF-TOKEN", state.csrfToken);
+  }
+  if (options.body && !(options.body instanceof FormData)) headers.set("Content-Type", "application/json");
+  let response;
+  try {
+    response = await fetch(path, { ...options, headers, credentials: "same-origin" });
+  } catch (error) {
+    if (error instanceof TypeError) {
+      throw new Error("Không kết nối được máy chủ. Hãy kiểm tra ứng dụng Spring Boot đang chạy; xem log trong cửa sổ Run/Terminal của backend.");
+    }
+    throw error;
+  }
+  const payload = response.status === 204 ? null : await response.json().catch(() => ({}));
+  if (!response.ok) {
+    if (response.status === 401) showAuth();
+    throw new Error(payload?.error || "Có lỗi xảy ra. Vui lòng thử lại.");
+  }
+  return payload;
+}
+
+async function loadPageFragments() {
+  const pageNames = ["home", "ai-tutor", "study-rooms", "kaiwa", "vocabulary", "translation", "community", "interview", "mail", "nippo", "conversation", "keigo"];
+  const resources = ["landing", "shared-ui", ...pageNames];
+  const fragments = await Promise.all(resources.map(async (name) => {
+    const response = await fetch(`/pages/${name}.html?v=20261218-7`, { credentials: "same-origin" });
+    if (!response.ok) throw new Error(`Không thể tải giao diện ${name} (${response.status}).`);
+    return [name, await response.text()];
+  }));
+  const markup = Object.fromEntries(fragments);
+  $("#landing-page-root").innerHTML = markup.landing;
+  $("#shared-ui-root").innerHTML = markup["shared-ui"];
+  $("#page-container").innerHTML = pageNames.map((name) => markup[name]).join("\n");
+}
+
+function setQuestionCategory(category) {
+  state.category = category;
+  const chips = $("#question-categories").querySelectorAll(".filter-chip");
+  chips.forEach((chip) => chip.classList.toggle("active", chip.dataset.category === category));
+  if (typeof renderInterviewProgress === "function") renderInterviewProgress();
+  if (typeof renderQuestions === "function") renderQuestions();
+}
+
+function toast(message, type = "info", duration = 3200) {
+  const element = $("#toast");
+  if (!element) return;
+  const iconMap = {
+    info: "言",
+    success: "✓",
+    error: "!",
+    reward: "🪙"
+  };
+  const iconEl = $("#toast-icon");
+  const msgEl = $("#toast-message");
+  if (iconEl) iconEl.textContent = iconMap[type] || "言";
+  if (msgEl) msgEl.textContent = message;
+  else element.textContent = message;
+
+  element.classList.remove("error", "success", "reward", "info");
+  element.classList.add(type || "info");
+  element.classList.add("show");
+  clearTimeout(state.toastTimer);
+  if (duration > 0) state.toastTimer = setTimeout(() => element.classList.remove("show"), duration);
+}
+
+function requestLogoutConfirmation() {
+  if (!state.authenticated) return showAuth();
+  const confirmToast = $("#logout-confirm-toast");
+  if (!confirmToast) return performLogout();
+  confirmToast.hidden = false;
+  requestAnimationFrame(() => confirmToast.classList.add("is-open"));
+}
+
+function hideLogoutConfirmation() {
+  const confirmToast = $("#logout-confirm-toast");
+  if (!confirmToast || confirmToast.hidden) return;
+  confirmToast.classList.remove("is-open");
+  confirmToast.hidden = true;
+}
+
+function showApplication() {
+  $("#landing-page").hidden = true;
+  $(".app-shell").hidden = false;
+}
+
+function setAuthenticated(session) {
+  state.authenticated = Boolean(session.authenticated);
+  state.name = session.name || "";
+  state.csrfToken = session.csrfToken || "";
+  const label = state.authenticated ? state.name : "Khách";
+  $("#profile-name").textContent = label;
+  $("#profile-subtitle").textContent = state.authenticated ? "Không gian học của bạn" : "Đăng nhập để đồng bộ";
+  $("#avatar").textContent = state.authenticated ? label.trim().charAt(0).toUpperCase() : "K";
+  $("#welcome-name").textContent = state.authenticated ? label : "người học";
+  $("#auth-button").textContent = state.authenticated ? "Đăng xuất" : "Đăng nhập";
+  const topbarPointsBtn = $("#topbar-points-btn");
+  if (topbarPointsBtn) topbarPointsBtn.hidden = !state.authenticated;
+  const badgeChip = $("#profile-badge-chip");
+  if (badgeChip && !state.authenticated) {
+    badgeChip.hidden = true;
+    badgeChip.textContent = "";
+  }
+  if (state.authenticated) {
+    showApplication();
+    window.kotobaRealtime?.connect();
+    loadDashboard();
+    if (typeof loadRewardsSummary === "function") loadRewardsSummary();
+  }
+  else {
+    window.kotobaRealtime?.disconnect();
+    hideLogoutConfirmation();
+    $("#landing-page").hidden = false;
+    $(".app-shell").hidden = true;
+    state.pendingView = "";
+    state.pendingCategory = "";
+    document.querySelectorAll(".view").forEach((section) => section.classList.toggle("active", section.id === "view-home"));
+    document.querySelectorAll(".nav-link").forEach((link) => link.classList.toggle("active", link.dataset.view === "home"));
+    $("#breadcrumb-current").textContent = "Tổng quan";
+    state.vocabulary = [];
+    if (typeof resetRewardsUi === "function") resetRewardsUi();
+    resetAiChat(null);
+    $("#ai-conversation-list").innerHTML = `<p class="ai-history-empty">Các cuộc trò chuyện của bạn sẽ hiện ở đây.</p>`;
+    renderVocabulary();
+  }
+}
+
+async function init() {
+  await loadPageFragments();
+  $("#today-label").textContent = new Intl.DateTimeFormat("vi-VN", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
+  initScrollReveal();
+  $("#profile-button").addEventListener("click", () => state.authenticated ? requestLogoutConfirmation() : showAuth());
+  try {
+    const session = await api("/api/session");
+    setAuthenticated(session);
+    await loadQuestions();
+  } catch (error) {
+    toast(error.message);
+  }
+  bindEvents();
+}
+
+function initScrollReveal() {
+  const targets = document.querySelectorAll("[data-scroll-reveal]");
+  if (!("IntersectionObserver" in window) || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    targets.forEach((element) => element.classList.add("is-visible"));
+    return;
+  }
+  const observer = new IntersectionObserver((entries, currentObserver) => {
+    entries.forEach((entry) => {
+      if (!entry.isIntersecting) return;
+      entry.target.classList.add("is-visible");
+      currentObserver.unobserve(entry.target);
+    });
+  }, { threshold: 0.14, rootMargin: "0px 0px -35px 0px" });
+  targets.forEach((element) => observer.observe(element));
+}
+
+function bindEvents() {
+  document.addEventListener("pointerup", (event) => {
+    if (event.target.closest("#dictionary-selection-toast")) return;
+    clearTimeout(state.dictionarySelectionTimer);
+    state.dictionarySelectionTimer = setTimeout(lookupSelectedJapaneseWord, 80);
+  });
+  document.addEventListener("keyup", (event) => {
+    if (event.target.closest("#dictionary-selection-toast")) return;
+    clearTimeout(state.dictionarySelectionTimer);
+    state.dictionarySelectionTimer = setTimeout(lookupSelectedJapaneseWord, 80);
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      hideDictionarySelectionToast();
+      hideLogoutConfirmation();
+    }
+  });
+  $("#toast-close")?.addEventListener("click", () => {
+    clearTimeout(state.toastTimer);
+    $("#toast")?.classList.remove("show");
+  });
+  $("#logout-confirm-no")?.addEventListener("click", hideLogoutConfirmation);
+  $("#logout-confirm-yes")?.addEventListener("click", () => {
+    hideLogoutConfirmation();
+    performLogout();
+  });
+  $("#topbar-points-btn")?.addEventListener("click", () => {
+    navigate("vocabulary");
+    setVocabTab("rewards");
+  });
+  $("#dictionary-selection-toast").addEventListener("click", (event) => {
+    if (event.target.closest("[data-dictionary-toast-close]")) hideDictionarySelectionToast();
+    if (event.target.closest("[data-save-selected-word]")) saveSelectedWord();
+  });
+  document.querySelectorAll("[data-landing-auth]").forEach((button) => button.addEventListener("click", () => {
+    state.pendingView = "";
+    state.pendingCategory = "";
+    setAuthMode(button.dataset.landingAuth);
+    showAuth();
+  }));
+  const interviewNav = $(".interview-nav-item");
+  const interviewNavToggle = $(".interview-nav-toggle");
+  interviewNavToggle.addEventListener("click", () => {
+    const expanded = interviewNavToggle.getAttribute("aria-expanded") === "true";
+    interviewNavToggle.setAttribute("aria-expanded", String(!expanded));
+    interviewNav.classList.toggle("open", !expanded);
+  });
+  $("#interview-nav-menu").addEventListener("click", (event) => {
+    const option = event.target.closest("[data-interview-category]");
+    if (!option) return;
+    const category = option.dataset.interviewCategory;
+    interviewNav.classList.remove("open");
+    interviewNavToggle.setAttribute("aria-expanded", "false");
+    state.pendingView = "interview";
+    state.pendingCategory = category;
+    if (!state.authenticated) {
+      setAuthMode("login");
+      showAuth();
+      return;
+    }
+    state.pendingView = "";
+    state.pendingCategory = "";
+    showApplication();
+    navigate("interview");
+    setQuestionCategory(category);
+  });
+  document.addEventListener("click", (event) => {
+    if (interviewNav.contains(event.target)) return;
+    interviewNav.classList.remove("open");
+    interviewNavToggle.setAttribute("aria-expanded", "false");
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    interviewNav.classList.remove("open");
+    interviewNavToggle.setAttribute("aria-expanded", "false");
+  });
+  document.querySelectorAll(".landing-nav a, .landing-footer a, .landing-hero-actions a").forEach((link) => link.addEventListener("click", (event) => {
+    const target = document.querySelector(link.getAttribute("href"));
+    if (target) {
+      event.preventDefault();
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      target.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth" });
+    }
+  }));
+  document.querySelectorAll(".nav-link").forEach((button) => button.addEventListener("click", () => navigate(button.dataset.view)));
+  document.querySelectorAll(".nav-group-toggle").forEach((toggle) => {
+    toggle.addEventListener("click", () => {
+      const group = toggle.closest(".nav-group");
+      if (!group) return;
+      const open = !group.classList.contains("is-open");
+      group.classList.toggle("is-open", open);
+      toggle.setAttribute("aria-expanded", String(open));
+    });
+  });
+  document.querySelectorAll("[data-go]").forEach((button) => button.addEventListener("click", () => navigate(button.dataset.go)));
+  document.querySelectorAll("[data-action='add']").forEach((button) => button.addEventListener("click", () => {
+    openVocabularyAdd();
+  }));
+  $("#add-word-button")?.addEventListener("click", openVocabularyAdd);
+  $("#vocab-add-close")?.addEventListener("click", closeVocabularyAdd);
+  $("#vocabulary-form")?.addEventListener("submit", saveVocabulary);
+  $("#book-create-form")?.addEventListener("submit", createVocabularyBook);
+  $("#my-books-list")?.addEventListener("click", handleMyBooksClick);
+  $("#community-search-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    loadCommunityBooks($("#community-search").value);
+  });
+  $("#community-book-grid").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-community-book]");
+    if (button) openCommunityBook(button.dataset.communityBook);
+  });
+  $("#community-book-content").addEventListener("click", saveCommunityBook);
+  bindCommunityEvents();
+  $("#ai-chat-form").addEventListener("submit", sendAiMessage);
+  $("#ai-chat-input").addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      $("#ai-chat-form").requestSubmit();
+    }
+  });
+  $("#ai-chat-stop").addEventListener("click", stopAiReply);
+  $("#ai-new-chat").addEventListener("click", startNewAiChat);
+  $("#ai-attach-toggle").addEventListener("click", toggleAiAttachMenu);
+  $("#ai-attach-menu").addEventListener("click", (event) => {
+    const option = event.target.closest("[data-ai-picker]");
+    if (!option) return;
+    $("#ai-attach-menu").hidden = true;
+    $("#ai-attach-toggle").setAttribute("aria-expanded", "false");
+    const picker = { image: "#ai-chat-image", file: "#ai-chat-file", camera: "#ai-chat-camera" }[option.dataset.aiPicker];
+    if (picker) $(picker).click();
+  });
+  document.addEventListener("click", (event) => {
+    if (event.target.closest(".ai-attach-wrap")) return;
+    $("#ai-attach-menu").hidden = true;
+    $("#ai-attach-toggle").setAttribute("aria-expanded", "false");
+  });
+  ["#ai-chat-image", "#ai-chat-file", "#ai-chat-camera"].forEach((selector) => $(selector).addEventListener("change", selectAiAttachment));
+  $("#ai-chat-input").addEventListener("input", resizeAiComposer);
+  $("#ai-image-remove").addEventListener("click", removeAiImage);
+  $("#ai-conversation-list").addEventListener("click", handleAiConversationListClick);
+  $("#ai-chat-messages").addEventListener("click", (event) => {
+    const prompt = event.target.closest("[data-ai-prompt]");
+    if (prompt) {
+      $("#ai-chat-input").value = prompt.dataset.aiPrompt;
+      $("#ai-chat-input").focus();
+      return;
+    }
+    const edit = event.target.closest("[data-edit-ai-msg]");
+    if (edit) editAiMessage(Number(edit.dataset.editAiMsg));
+  });
+  $("#study-room-create-form").addEventListener("submit", createStudyRoom);
+  $("#study-room-list").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-join-study-room]");
+    if (button) joinStudyRoom(Number(button.dataset.joinStudyRoom));
+  });
+  $("#study-room-refresh").addEventListener("click", loadStudyRooms);
+  $("#study-room-back").addEventListener("click", showStudyRoomLobby);
+  $("#study-room-leave").addEventListener("click", toggleStudyRoomMembership);
+  $("#room-timer-toggle").addEventListener("click", toggleStudyRoomTimer);
+  $("#room-timer-minutes").addEventListener("change", () => {
+    if (!state.roomTimerRunning) state.roomTimerCanContinue = false;
+  });
+  $("#community-back").addEventListener("click", () => {
+    $("#community-book-detail").hidden = true;
+    $("#community-library").hidden = false;
+  });
+  $("#file-input").addEventListener("change", importVocabulary);
+  document.querySelectorAll("[data-add-mode]").forEach((button) => button.addEventListener("click", () => setVocabularyAddMode(button.dataset.addMode)));
+  $("#vocabulary-ai-form").addEventListener("submit", buildAiPreview);
+  $("#import-add-row").addEventListener("click", () => {
+    if (!state.pendingImport) return;
+    state.pendingImport.entries = readImportPreviewEntries();
+    state.pendingImport.entries.push({ japanese: "", reading: "", vietnamese: "", example: "" });
+    renderImportPreview();
+  });
+  $("#import-cancel").addEventListener("click", closeImportPreview);
+  $("#import-confirm").addEventListener("click", confirmVocabularyImport);
+  $("#import-ai-enrich").addEventListener("click", enrichImportPreview);
+  $("#deck-filter").addEventListener("change", (event) => {
+    state.deckFilter = event.target.value;
+    state.vocabPage = 1;
+    state.cardIndex = 0;
+    resetQuiz();
+    renderVocabulary();
+  });
+  ["#flashcard-book-select", "#quiz-book-select"].forEach((selector) => $(selector).addEventListener("change", (event) => {
+    state.studyBook = event.target.value;
+    state.cardIndex = 0;
+    $("#flashcard").classList.remove("flipped");
+    resetQuiz();
+    renderBookSelectors();
+    renderFlashcard();
+    renderQuiz();
+  }));
+  $("#auth-button").addEventListener("click", () => state.authenticated ? requestLogoutConfirmation() : showAuth());
+  $("#modal-close").addEventListener("click", hideAuth);
+  $("#auth-modal").addEventListener("click", (event) => { if (event.target === $("#auth-modal")) hideAuth(); });
+  document.querySelectorAll("[data-auth-mode]").forEach((button) => button.addEventListener("click", () => setAuthMode(button.dataset.authMode)));
+  $("#auth-form").addEventListener("submit", submitAuth);
+  $("#dictionary-form").addEventListener("submit", lookupDictionary);
+  document.querySelectorAll("[data-vocab-back]").forEach((button) => button.addEventListener("click", () => setVocabTab("list")));
+  document.querySelectorAll("[data-vocab-tab]").forEach((button) => button.addEventListener("click", () => setVocabTab(button.dataset.vocabTab)));
+  document.querySelectorAll("[data-jlpt-tab]").forEach((button) => button.addEventListener("click", () => {
+    const activeTab = button.dataset.jlptTab;
+    document.querySelectorAll("[data-jlpt-tab]").forEach((tab) => {
+      const active = tab === button;
+      tab.classList.toggle("is-active", active);
+      tab.setAttribute("aria-selected", String(active));
+    });
+    document.querySelectorAll("[data-jlpt-section]").forEach((section) => {
+      section.hidden = section.dataset.jlptSection !== activeTab;
+    });
+  }));
+  $("#flashcard").addEventListener("click", () => {
+    const flashcard = $("#flashcard");
+    flashcard.classList.toggle("flipped");
+    flashcard.querySelector(".card-hint").textContent = flashcard.classList.contains("flipped") ? "NHẤN ĐỂ XEM TỪ" : "NHẤN ĐỂ XEM ĐÁP ÁN";
+  });
+  $("#card-prev").addEventListener("click", () => moveCard(-1));
+  $("#card-next").addEventListener("click", () => moveCard(1));
+  $("#quiz-next").addEventListener("click", advanceQuiz);
+  $("#quiz-options").addEventListener("click", answerQuiz);
+  $("#vocab-list")?.addEventListener("click", (event) => {
+    const speakBtn = event.target.closest("[data-speak-word]");
+    if (speakBtn && typeof speakJapaneseText === "function") {
+      speakJapaneseText(speakBtn.dataset.speakWord);
+      return;
+    }
+    const button = event.target.closest("[data-analyze-word]");
+    if (button) analyzeVocabularyEntry(button);
+  });
+  $("#question-categories")?.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-category]");
+    if (!button) return;
+    setQuestionCategory(button.dataset.category);
+  });
+  if (typeof bindVocabGameEvents === "function") bindVocabGameEvents();
+  if (typeof bindStudyRoomExtras === "function") bindStudyRoomExtras();
+  if (typeof bindKaiwaEvents === "function") bindKaiwaEvents();
+  if (typeof bindMailComposerEvents === "function") bindMailComposerEvents();
+  if (typeof bindNippoEvents === "function") bindNippoEvents();
+  if (typeof bindTranslationEvents === "function") bindTranslationEvents();
+  if (typeof bindInterviewExtras === "function") bindInterviewExtras();
+  setVocabularyAddMode(state.vocabAddMode);
+}
+
+function navigate(view) {
+  if (!state.authenticated) {
+    state.pendingView = view;
+    setAuthMode("login");
+    showAuth();
+    return;
+  }
+  const titles = {
+    home: "Tổng quan",
+    vocabulary: "Từ vựng",
+    translation: "Luyện dịch Nhật–Việt",
+    community: "Cộng đồng",
+    interview: "Luyện phỏng vấn",
+    mail: "Soạn mail Nhật",
+    nippo: "Viết Nippo",
+    conversation: "Hội thoại thực tế",
+    "ai-tutor": "Gia sư AI",
+    "study-rooms": "Phòng học chung",
+    kaiwa: "Gọi Kaiwa Realtime",
+    keigo: "Mẹo nhỏ thi JLPT"
+  };
+  if (!titles[view]) view = "home";
+  document.querySelectorAll(".view").forEach((section) => section.classList.toggle("active", section.id === `view-${view}`));
+  document.querySelectorAll(".nav-link").forEach((link) => link.classList.toggle("active", link.dataset.view === view));
+  document.querySelectorAll(".nav-group").forEach((group) => {
+    const hasActive = Boolean(group.querySelector(`.nav-link[data-view="${view}"]`));
+    group.classList.toggle("has-active-child", hasActive);
+    if (hasActive) {
+      group.classList.add("is-open");
+      group.querySelector(".nav-group-toggle")?.setAttribute("aria-expanded", "true");
+    }
+  });
+  $("#breadcrumb-current").textContent = titles[view];
+  if (view === "vocabulary") {
+    loadVocabulary();
+    if (typeof loadRewardsSummary === "function") loadRewardsSummary();
+  } else if (typeof stopAllGameTimers === "function") {
+    stopAllGameTimers();
+  }
+  if (view === "community") selectCommunityTab("forum");
+  if (view === "ai-tutor") loadAiConversations();
+  if (view === "study-rooms") loadStudyRooms();
+  if (view !== "study-rooms" && typeof stopTrainAnimationLoop === "function") stopTrainAnimationLoop();
+  if (view === "kaiwa" && typeof loadKaiwaHub === "function") loadKaiwaHub();
+  if (view === "mail" && typeof initMailComposerView === "function") initMailComposerView();
+  if (view === "nippo" && typeof loadNippoMonth === "function") loadNippoMonth();
+  if (view === "translation" && typeof loadTranslationMonth === "function") loadTranslationMonth();
+  if (view === "interview") {
+    if (typeof loadInterviewAiStatus === "function") loadInterviewAiStatus();
+    if (typeof loadInterviewProgress === "function") loadInterviewProgress();
+  }
+  if (view === "home" && typeof initHomeQuoteCard === "function") initHomeQuoteCard();
+}
+
+function showAuth() {
+  $("#auth-modal").hidden = false;
+  $("#auth-form [name='email']").focus();
+}
+
+function hideAuth() {
+  $("#auth-modal").hidden = true;
+  if (!state.authenticated) {
+    $("#landing-page").hidden = false;
+    $(".app-shell").hidden = true;
+  }
+}
+
+function setAuthMode(mode) {
+  state.authMode = mode;
+  document.querySelectorAll("[data-auth-mode]").forEach((button) => button.classList.toggle("active", button.dataset.authMode === mode));
+  const registering = mode === "register";
+  $("#auth-title").textContent = registering ? "Bắt đầu hành trình" : "Chào mừng trở lại";
+  $(".auth-description").textContent = registering ? "Tạo tài khoản để lưu từ vựng và tiến độ học tập của bạn." : "Đăng nhập để tiếp tục hành trình học tiếng Nhật.";
+  $("#name-field").hidden = !registering;
+  $("#auth-form [name='name']").required = registering;
+  $("#auth-form [name='password']").autocomplete = registering ? "new-password" : "current-password";
+  $("#auth-submit").innerHTML = registering ? "Tạo tài khoản <span>→</span>" : "Đăng nhập <span>→</span>";
+}
+
+async function submitAuth(event) {
+  event.preventDefault();
+  const form = new FormData(event.currentTarget);
+  const body = Object.fromEntries(form.entries());
+  const path = state.authMode === "register" ? "/api/auth/register" : "/api/auth/login";
+  try {
+    const session = await api(path, { method: "POST", body: JSON.stringify(body) });
+    setAuthenticated(session);
+    hideAuth();
+    if (state.pendingView) {
+      const destination = state.pendingView;
+      const category = state.pendingCategory;
+      state.pendingView = "";
+      state.pendingCategory = "";
+      navigate(destination);
+      if (destination === "interview" && category) setQuestionCategory(category);
+      if (destination === "vocabulary" && state.pendingDictionaryWord) {
+        $("#vocabulary-form [name='japanese']").value = state.pendingDictionaryWord;
+        $("#vocabulary-form [name='japanese']").focus();
+        state.pendingDictionaryWord = "";
+      }
+    }
+    toast(state.authMode === "register" ? "Tài khoản đã sẵn sàng. よろしくお願いします！" : "Đăng nhập thành công.");
+  } catch (error) {
+    toast(error.message);
+  }
+}
+
+async function logout() {
+  return requestLogoutConfirmation();
+}
+
+async function performLogout() {
+  if (!state.authenticated) return showAuth();
+  try {
+    if (state.aiGenerating) await stopAiReply();
+    await api("/api/auth/logout", { method: "POST" });
+    if (typeof stopTrainAnimationLoop === "function") stopTrainAnimationLoop();
+    navigate("home");
+    setAuthenticated({ authenticated: false });
+    const session = await api("/api/session");
+    state.csrfToken = session.csrfToken;
+    toast("Đã đăng xuất thành công. Hẹn gặp lại bạn nhé! またね 👋", "success", 4200);
+  } catch (error) {
+    toast(error.message, "error");
+  }
+}
+
+async function loadDashboard() {
+  try {
+    const dashboard = await api("/api/dashboard");
+    $("#vocabulary-count").textContent = dashboard.vocabularyCount;
+    $("#nav-count").textContent = dashboard.vocabularyCount;
+    $("#question-count").textContent = dashboard.questions;
+    $("#interview-count").textContent = dashboard.questions;
+    const points = Number(dashboard.pointsBalance) || 0;
+    if ($("#topbar-points-value")) $("#topbar-points-value").textContent = points;
+    if ($("#home-points-balance")) $("#home-points-balance").textContent = points;
+    if ($("#rewards-tab-points")) $("#rewards-tab-points").textContent = points;
+    if ($("#home-vocab-pill")) $("#home-vocab-pill").textContent = dashboard.vocabularyCount;
+    if ($("#home-question-pill")) $("#home-question-pill").textContent = dashboard.questions;
+    const badgeChip = $("#profile-badge-chip");
+    if (badgeChip) {
+      if (dashboard.equippedBadgeIcon) {
+        badgeChip.textContent = dashboard.equippedBadgeIcon;
+        badgeChip.title = dashboard.rank || "Huy hiệu Kotoba";
+        badgeChip.hidden = false;
+      } else {
+        badgeChip.hidden = true;
+      }
+    }
+    renderLoginStreak(dashboard.streak);
+    if ($("#home-streak-pill") && dashboard.streak) {
+      $("#home-streak-pill").textContent = Number(dashboard.streak.currentStreak) || 0;
+    }
+    await loadVocabulary();
+  } catch (error) {
+    toast(error.message, "error");
+  }
+}
+
+function renderLoginStreak(streak) {
+  if (!streak) return;
+  const current = Number(streak.currentStreak) || 0;
+  $("#streak-current").textContent = current;
+  $("#streak-longest").textContent = Number(streak.longestStreak) || 0;
+  $("#streak-total").textContent = Number(streak.totalActiveDays) || 0;
+  $("#sidebar-streak").innerHTML = `<span>✦</span> ${current} ngày liên tiếp`;
+  $("#streak-today-status").textContent = streak.activeToday
+    ? "Tuyệt vời! Hôm nay bạn đã điểm danh — hãy giữ nhịp nhé."
+    : "Đăng nhập hôm nay để giữ chuỗi của bạn.";
+  $("#streak-timezone").textContent = `Ngày tính theo giờ máy chủ (${streak.timeZone})`;
+
+  const activeDates = new Set(streak.activeDates || []);
+  $("#streak-year-count").textContent = `${activeDates.size} ngày hoạt động trong năm qua`;
+  const firstDay = new Date(`${streak.windowStart}T12:00:00`);
+  firstDay.setDate(firstDay.getDate() - (firstDay.getDay() + 6) % 7);
+  const windowStart = new Date(`${streak.windowStart}T12:00:00`);
+  const lastDay = new Date(`${streak.today}T12:00:00`);
+  const weekColumns = [];
+  const monthLabels = [];
+  let visibleMonth = "";
+  let week = [];
+
+  const gridEnd = new Date(lastDay);
+  gridEnd.setDate(gridEnd.getDate() + (7 - (gridEnd.getDay() + 6) % 7) % 7);
+  for (let date = new Date(firstDay); date <= gridEnd; date.setDate(date.getDate() + 1)) {
+    const dateKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+    if (date.getDay() === 1 && week.length) {
+      weekColumns.push(week);
+      week = [];
+    }
+    const withinWindow = date >= windowStart && date <= lastDay;
+    const monthKey = `${date.getFullYear()}-${date.getMonth()}`;
+    if (withinWindow && monthKey !== visibleMonth) {
+      visibleMonth = monthKey;
+      const column = weekColumns.length + 1;
+      if (!monthLabels.length || monthLabels[monthLabels.length - 1].column !== column) {
+        const label = new Intl.DateTimeFormat("vi-VN", { month: "short" }).format(date);
+        monthLabels.push({ column, label });
+      }
+    }
+    if (withinWindow) {
+      const active = activeDates.has(dateKey);
+      week.push(`<span class="streak-day${active ? " is-active" : ""}" role="gridcell" aria-label="${dateKey}: ${active ? "Đã đăng nhập" : "Chưa đăng nhập"}" title="${dateKey}: ${active ? "Đã đăng nhập" : "Chưa đăng nhập"}"></span>`);
+    } else {
+      week.push('<span class="streak-day streak-day-empty" aria-hidden="true"></span>');
+    }
+  }
+  if (week.length) weekColumns.push(week);
+
+  const grid = $("#streak-grid");
+  const months = $("#streak-months");
+  grid.style.gridTemplateColumns = `repeat(${weekColumns.length}, 12px)`;
+  grid.innerHTML = weekColumns.map((days) => days.join("")).join("");
+  months.style.gridTemplateColumns = `repeat(${weekColumns.length}, 12px)`;
+  months.innerHTML = monthLabels
+    .map(({ column, label }) => `<span style="grid-column:${column}">${label}</span>`)
+    .join("");
+}

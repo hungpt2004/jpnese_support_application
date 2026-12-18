@@ -22,6 +22,8 @@ public interface VocabularyEntryRepository extends JpaRepository<VocabularyEntry
 
     long countByUserIdAndSetName(Long userId, String setName);
 
+    long deleteByUserIdAndSetNameIgnoreCase(Long userId, String setName);
+
     @Query("select distinct entry.setName from VocabularyEntry entry where entry.userId = :userId")
     Set<String> findDistinctSetNamesByUserId(@Param("userId") Long userId);
 }

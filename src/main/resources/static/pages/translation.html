@@ -1,0 +1,95 @@
+<section class="view" id="view-translation">
+  <div class="page-heading vocab-page-heading">
+    <div>
+      <p class="eyebrow"><span class="eyebrow-line"></span> BÀI DỊCH HẰNG NGÀY · 読解と翻訳</p>
+      <h1>Luyện dịch Nhật–Việt <span class="heading-accent">訳</span></h1>
+      <p class="lead">Tác vụ tự động sinh thẻ luyện dịch mỗi ngày theo tháng — hỗ trợ Câu ngắn, Đoản văn, Trung văn và Trường văn từ N5 đến N1.</p>
+    </div>
+    <button type="button" class="button button-primary" id="trans-generate-btn">✨ Tạo bài dịch mới</button>
+  </div>
+
+  <div class="trans-controls-card">
+    <div class="trans-control-group">
+      <span class="trans-control-label">Trình độ JLPT</span>
+      <div class="trans-pill-row" id="trans-level-pills" role="group" aria-label="Chọn trình độ JLPT">
+        <button type="button" class="trans-pill" data-trans-level="N5">N5</button>
+        <button type="button" class="trans-pill" data-trans-level="N4">N4</button>
+        <button type="button" class="trans-pill" data-trans-level="N3">N3</button>
+        <button type="button" class="trans-pill is-active" data-trans-level="N2">N2</button>
+        <button type="button" class="trans-pill" data-trans-level="N1">N1</button>
+      </div>
+    </div>
+
+    <div class="trans-control-group">
+      <span class="trans-control-label">Thể loại bài dịch</span>
+      <div class="trans-pill-row" id="trans-type-pills" role="group" aria-label="Chọn thể loại bài dịch">
+        <button type="button" class="trans-pill" data-trans-type="short" title="Tự động tạo ngay 1 câu tiếng Nhật để luyện dịch nhanh">💬 Câu ngắn (Tạo ngay 1 câu)</button>
+        <button type="button" class="trans-pill is-active" data-trans-type="tanbun">📄 Đoản văn</button>
+        <button type="button" class="trans-pill" data-trans-type="chubun">📰 Trung văn</button>
+        <button type="button" class="trans-pill" data-trans-type="chobun">📚 Trường văn</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Monthly Daily Cards Gallery -->
+  <div id="translation-month-view">
+    <div class="trans-month-bar">
+      <div class="trans-month-nav">
+        <button type="button" class="button button-outline button-small" id="trans-prev-month">← Tháng trước</button>
+        <strong id="trans-month-label">Tháng này</strong>
+        <button type="button" class="button button-outline button-small" id="trans-next-month">Tháng sau →</button>
+      </div>
+      <div class="trans-month-stats" id="trans-month-stats">
+        <span>📅 0 thẻ</span>
+        <span>✓ Đã chấm: 0</span>
+        <span>⭐ TB: 0</span>
+      </div>
+    </div>
+
+    <div class="translation-cards-grid" id="translation-cards-grid"></div>
+  </div>
+
+  <!-- Active Translation Practice Workspace -->
+  <div class="translation-workspace" id="translation-workspace" hidden>
+    <div class="trans-ws-topbar">
+      <button type="button" class="button button-outline button-small" id="trans-back-list">← Danh sách thẻ trong tháng</button>
+      <div class="trans-ws-meta" id="trans-ws-meta"></div>
+      <button type="button" class="button button-outline button-small" id="trans-regen-btn">↻ Đổi câu / bài khác</button>
+    </div>
+
+    <!-- TOP: Japanese Passage + Hints -->
+    <article class="trans-source-card">
+      <div class="trans-source-head">
+        <div>
+          <span class="eyebrow" id="trans-ws-kicker">BÀI TIẾNG NHẬT GỐC</span>
+          <h2 id="trans-ws-title"></h2>
+        </div>
+        <button type="button" class="mini-action-btn" id="trans-speak-btn">🔊 Nghe tiếng Nhật</button>
+      </div>
+      <div class="trans-japanese-text" id="trans-japanese-text" lang="ja"></div>
+      <div class="trans-hints-box" id="trans-hints-box">
+        <div class="trans-hints-head">
+          <strong>💡 Gợi ý từ vựng &amp; cụm then chốt</strong>
+          <button type="button" class="mini-action-btn" id="trans-toggle-hints">Ẩn gợi ý</button>
+        </div>
+        <div class="trans-hints-list" id="trans-hints-list"></div>
+      </div>
+    </article>
+
+    <!-- BOTTOM: User Translation + 2 Action Buttons -->
+    <article class="trans-answer-card">
+      <label class="trans-answer-label" for="translation-user-input">
+        <span>✍️ Bài dịch tiếng Việt của bạn</span>
+        <small id="trans-char-count">0 ký tự</small>
+      </label>
+      <textarea id="translation-user-input" rows="5" maxlength="5000" placeholder="Nhập bản dịch tiếng Việt tự nhiên, sát nghĩa đoạn tiếng Nhật ở trên..."></textarea>
+      <div class="trans-bottom-actions">
+        <button type="button" class="button button-primary" id="translation-grade-btn">🎯 Chấm điểm</button>
+        <button type="button" class="button button-outline" id="translation-review-btn" disabled>📝 Xem kết quả &amp; Sửa bài</button>
+      </div>
+    </article>
+
+    <!-- GRADED RESULT & GRAMMAR PANEL -->
+    <article class="trans-result-panel" id="translation-result-panel" hidden></article>
+  </div>
+</section>

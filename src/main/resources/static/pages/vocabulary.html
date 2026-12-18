@@ -1,0 +1,517 @@
+<section class="view" id="view-vocabulary">
+  <div class="page-heading vocab-page-heading">
+    <div>
+      <p class="eyebrow"><span class="eyebrow-line"></span> SỔ TỪ CỦA RIÊNG BẠN</p>
+      <h1>Từ vựng <span class="heading-accent">言葉</span></h1>
+      <p class="lead">Tạo sổ từ theo chủ đề, thêm từ bằng 3 cách linh hoạt, luyện game nhận điểm và đổi quà.</p>
+    </div>
+    <button class="button button-primary vocab-add-trigger" id="add-word-button">＋ Thêm từ / Sổ từ</button>
+  </div>
+
+  <div class="vocabulary-toolbar">
+    <div class="tab-switch">
+      <button class="tab-button active" data-vocab-tab="list">Sổ từ <span id="list-count">0</span></button>
+      <button class="tab-button" data-vocab-tab="cards">Flashcard</button>
+      <button class="tab-button" data-vocab-tab="quiz">🎮 Trò chơi</button>
+      <button class="tab-button" data-vocab-tab="rewards">🎁 Đổi quà <span id="rewards-tab-points">0</span></button>
+    </div>
+    <div class="deck-filter-row">
+      <label for="deck-filter">Bộ từ đang xem</label>
+      <select class="deck-filter" id="deck-filter"><option value="">Tất cả bộ từ</option></select>
+    </div>
+  </div>
+
+  <section class="book-management" id="book-management">
+    <div class="my-books-list" id="my-books-list"></div>
+  </section>
+
+  <section class="vocab-add-workspace" id="vocab-add-workspace" hidden>
+    <div class="vocab-add-heading">
+      <div>
+        <p class="eyebrow">THÊM TỪ &amp; SỔ TỪ</p>
+        <h2>Chọn cách thêm từ phù hợp</h2>
+        <p>Chọn sổ có sẵn hoặc nhập tên sổ mới ngay trong từng bước.</p>
+      </div>
+      <button type="button" class="vocab-add-close" id="vocab-add-close" aria-label="Đóng phần thêm từ">×</button>
+    </div>
+
+    <div class="vocab-methods" role="tablist" aria-label="Chọn 1 trong 3 cách thêm từ">
+      <button type="button" class="vocab-method is-active" role="tab" aria-controls="vocabulary-form" aria-selected="true" data-add-mode="manual">
+        <span class="vocab-method-icon">✍️</span>
+        <span class="vocab-method-meta">
+          <small>CÁCH 1 · THỦ CÔNG</small>
+          <strong>Thêm từ thủ công</strong>
+          <em>Chọn sổ có sẵn hoặc nhập sổ mới, lưu trực tiếp từng từ.</em>
+        </span>
+      </button>
+      <button type="button" class="vocab-method" role="tab" aria-controls="vocabulary-file-form" aria-selected="false" data-add-mode="file">
+        <span class="vocab-method-icon">📄</span>
+        <span class="vocab-method-meta">
+          <small>CÁCH 2 · TẢI FILE</small>
+          <strong>Nhập file &amp; Xem trước</strong>
+          <em>CSV, TSV, TXT, PDF — sửa trực tiếp ô thiếu/sai trước khi lưu.</em>
+        </span>
+      </button>
+      <button type="button" class="vocab-method" role="tab" aria-controls="vocabulary-ai-form" aria-selected="false" data-add-mode="ai">
+        <span class="vocab-method-icon">✨</span>
+        <span class="vocab-method-meta">
+          <small>CÁCH 3 · TỰ ĐỘNG AI</small>
+          <strong>Gửi từ Nhật — AI lo hết</strong>
+          <em>AI tự dịch nghĩa, thêm cách đọc, tạo câu ví dụ &amp; thêm vào sổ.</em>
+        </span>
+      </button>
+    </div>
+
+    <div class="vocab-method-panels">
+      <!-- Option 1: Manual -->
+      <form id="vocabulary-form" class="stack-form vocab-method-panel" data-add-panel="manual" role="tabpanel">
+        <div class="book-target-picker" data-book-target="manual">
+          <div class="book-target-head">
+            <span class="book-target-label">Chọn sổ từ đích <span>*</span></span>
+            <div class="book-mode-pills">
+              <button type="button" class="book-mode-pill is-active" data-book-mode-btn="existing">Sổ có sẵn</button>
+              <button type="button" class="book-mode-pill" data-book-mode-btn="new">＋ Tạo sổ mới</button>
+            </div>
+          </div>
+          <select id="manual-existing-select" class="book-target-select" aria-label="Chọn sổ từ có sẵn"></select>
+          <input id="manual-set-name" name="setName" class="book-target-input" maxlength="100" placeholder="Nhập tên sổ mới (VD: JLPT N2, Backend API...)" hidden>
+        </div>
+
+        <div class="vocab-form-grid">
+          <label>Từ tiếng Nhật <span>*</span><input name="japanese" required maxlength="200" placeholder="例：要件定義"></label>
+          <label>Cách đọc (Hiragana / Katakana)<input name="reading" maxlength="200" placeholder="ようけんていぎ"></label>
+          <label>Nghĩa tiếng Việt<input name="vietnamese" maxlength="500" placeholder="Định nghĩa yêu cầu"></label>
+          <label>Câu ví dụ<input name="example" maxlength="600" placeholder="プロジェクトの要件を定義します。"></label>
+        </div>
+        <button class="button button-primary button-full" type="submit">＋ Thêm từ vào sổ</button>
+      </form>
+
+      <!-- Option 2: File Upload with Preview -->
+      <form id="vocabulary-file-form" class="stack-form vocab-method-panel" data-add-panel="file" role="tabpanel" hidden>
+        <div class="book-target-picker" data-book-target="file">
+          <div class="book-target-head">
+            <span class="book-target-label">Lưu vào sổ từ <span>*</span></span>
+            <div class="book-mode-pills">
+              <button type="button" class="book-mode-pill is-active" data-book-mode-btn="existing">Sổ có sẵn</button>
+              <button type="button" class="book-mode-pill" data-book-mode-btn="new">＋ Tạo sổ mới</button>
+            </div>
+          </div>
+          <select id="file-existing-select" class="book-target-select" aria-label="Chọn sổ từ có sẵn cho file"></select>
+          <input id="file-set-name" class="book-target-input" maxlength="100" placeholder="Nhập tên sổ mới (VD: N3 Bài 01)" hidden>
+        </div>
+
+        <label class="file-dropzone" id="file-dropzone">
+          <span class="dropzone-icon">📤</span>
+          <strong>Chọn hoặc kéo thả file từ vựng vào đây</strong>
+          <small>Hỗ trợ CSV, TSV, TXT hoặc PDF (tối đa 5 MB). Sau khi tải lên sẽ hiện bảng preview để kiểm tra và sửa trước khi lưu.</small>
+          <span class="button button-outline button-small">Chọn file từ máy</span>
+          <input type="file" id="file-input" accept=".csv,.tsv,.txt,.pdf">
+        </label>
+
+        <div class="file-options-bar">
+          <p class="import-hint">Thứ tự cột gợi ý: <code>Tiếng Nhật, Cách đọc, Nghĩa tiếng Việt, Câu ví dụ</code></p>
+          <label class="import-ai"><input type="checkbox" id="file-ai"> Luôn dùng AI nhận diện cột</label>
+        </div>
+      </form>
+
+      <!-- Option 3: AI Bulk Auto-Translate + Example + Save -->
+      <form id="vocabulary-ai-form" class="stack-form vocab-method-panel" data-add-panel="ai" role="tabpanel" hidden>
+        <div class="book-target-picker" data-book-target="ai">
+          <div class="book-target-head">
+            <span class="book-target-label">Lưu vào sổ từ <span>*</span></span>
+            <div class="book-mode-pills">
+              <button type="button" class="book-mode-pill is-active" data-book-mode-btn="existing">Sổ có sẵn</button>
+              <button type="button" class="book-mode-pill" data-book-mode-btn="new">＋ Tạo sổ mới</button>
+            </div>
+          </div>
+          <select id="ai-existing-select" class="book-target-select" aria-label="Chọn sổ từ có sẵn cho AI"></select>
+          <input id="ai-set-name" class="book-target-input" maxlength="100" placeholder="Nhập tên sổ mới (VD: Từ IT hằng ngày)" hidden>
+        </div>
+
+        <label>Gửi danh sách từ tiếng Nhật (mỗi dòng, dấu phẩy hoặc dấu cách)
+          <textarea id="ai-vocab-input" rows="5" maxlength="5000" placeholder="Ví dụ:
+要件定義, 改善, 顧客対応
+設計書
+障害対応"></textarea>
+        </label>
+        <div class="ai-detected-bar">
+          <span id="ai-term-count-pill" class="ai-term-count-pill">Chưa có từ nào</span>
+          <label class="import-ai"><input type="checkbox" id="ai-preview-only"> Chỉ xem trước trước khi lưu</label>
+        </div>
+        <div class="ai-term-chips" id="ai-term-chips" hidden></div>
+        <button class="button button-primary button-full" type="submit">✨ AI dịch nghĩa, thêm ví dụ &amp; lưu vào sổ</button>
+      </form>
+    </div>
+
+    <div class="ai-added-summary" id="ai-added-summary" hidden></div>
+  </section>
+
+  <!-- Option 2 Interactive Preview Sheet -->
+  <section class="import-preview" id="import-preview" hidden aria-labelledby="import-preview-title">
+    <div class="import-preview-heading">
+      <div>
+        <p class="eyebrow">KIỂM TRA &amp; CHỈNH SỬA TRƯỚC KHI LƯU</p>
+        <h2 id="import-preview-title">Bảng xem trước từ vựng</h2>
+        <p id="import-preview-summary"></p>
+      </div>
+      <button type="button" class="button button-outline" id="import-cancel">Đóng</button>
+    </div>
+    <div class="import-preview-badges" id="import-preview-badges"></div>
+    <div class="import-preview-set">
+      <label>Tên sổ từ sẽ lưu <span>*</span><input id="import-preview-set-name" maxlength="100" placeholder="Nhập tên sổ từ"></label>
+    </div>
+    <div class="import-preview-list" id="import-preview-list"></div>
+    <div class="import-preview-actions">
+      <button type="button" class="button button-outline" id="import-add-row">＋ Thêm dòng</button>
+      <button type="button" class="button button-outline" id="import-ai-enrich">✦ AI bổ sung ô còn thiếu</button>
+      <button type="button" class="button button-primary" id="import-confirm">✓ Lưu vào sổ từ</button>
+    </div>
+  </section>
+
+  <div class="vocab-layout">
+    <div class="vocab-list-panel" id="vocab-list-panel">
+      <div class="book-mastery-banner" id="book-mastery-banner" hidden></div>
+      <div class="vocab-list" id="vocab-list"></div>
+      <nav class="vocab-pagination" id="vocab-pagination" aria-label="Phân trang sổ từ" hidden></nav>
+      <div class="empty-state" id="vocab-empty">
+        <span>言</span>
+        <h3>Sổ từ của bạn đang chờ</h3>
+        <p>Nhấn "Thêm từ / Sổ từ" để thêm thủ công, tải file hoặc gửi từ cho AI tự dịch.</p>
+        <button class="button button-primary" data-action="add">Thêm từ đầu tiên</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="flashcard-panel" id="flashcard-panel" hidden>
+    <button type="button" class="flashcard-exit" data-vocab-back>← Quay lại sổ từ</button>
+    <label class="study-book-select">Sổ từ ôn tập<select id="flashcard-book-select" class="deck-filter"><option value="">Chọn sổ từ để ôn tập</option></select></label>
+    <div class="flashcard-top">
+      <div>
+        <p class="eyebrow">ÔN TẬP CHỦ ĐỘNG</p>
+        <h2>Nhớ từ, nhớ cách dùng.</h2>
+      </div>
+      <div class="flashcard-top-meta">
+        <span class="flashcard-mastery-pill" id="flashcard-mastery-summary">Thuộc 0%</span>
+        <span id="card-progress">0 / 0</span>
+      </div>
+    </div>
+    <button class="flashcard" id="flashcard" aria-label="Lật thẻ flashcard"><span class="card-hint">NHẤN ĐỂ LẬT THẺ</span><strong id="card-front"></strong><small id="card-reading"></small><span class="card-divider"></span><span id="card-back" class="card-back"></span><span id="card-example" class="card-example"></span></button>
+    <div class="flashcard-mastery-bar" id="flashcard-mastery-controls" role="group" aria-label="Đánh dấu mức độ thuộc">
+      <button type="button" class="mastery-chip is-unlearned" data-flashcard-mastery="UNLEARNED">🔴 1 · Chưa thuộc</button>
+      <button type="button" class="mastery-chip is-partial" data-flashcard-mastery="PARTIAL">🟡 2 · Sơ sơ</button>
+      <button type="button" class="mastery-chip is-mastered" data-flashcard-mastery="MASTERED">🟢 3 · Thuộc</button>
+    </div>
+    <div class="card-controls"><button class="button button-outline" id="card-prev">← Trước</button><button type="button" class="button button-outline" id="card-flip-btn">↻ Lật thẻ</button><button class="button button-primary" id="card-next">Tiếp theo →</button></div>
+    <p class="flashcard-kbd-hint">Phím tắt: <kbd>←</kbd> <kbd>→</kbd> chuyển thẻ · <kbd>Space</kbd> lật thẻ · <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> đánh dấu mức độ</p>
+  </div>
+
+  <div class="quiz-panel" id="quiz-panel" hidden>
+    <div class="game-hub">
+      <div class="game-top-bar">
+        <button type="button" class="flashcard-exit" data-vocab-back>← Quay lại sổ từ</button>
+        <button type="button" class="game-sound-btn" id="game-sound-toggle" aria-pressed="true">🔊 Âm thanh: Bật</button>
+      </div>
+      <div class="game-controls-strip">
+        <label class="study-book-select" style="margin:0">Bộ từ chơi game
+          <select id="quiz-book-select" class="deck-filter"><option value="">Chọn sổ từ để ôn tập</option></select>
+        </label>
+        <label class="study-book-select" style="margin:0">Chiến lược ghi nhớ
+          <select id="game-study-strategy" class="deck-filter">
+            <option value="smart" selected>🧠 Thông minh (Ít hiện từ đã thuộc · +50% điểm từ thuộc)</option>
+            <option value="random">🔀 Trộn ngẫu nhiên toàn bộ</option>
+          </select>
+        </label>
+      </div>
+      <div class="game-srs-bar" id="game-srs-stats">
+        <span class="srs-pill is-weak">🔴 Cần ôn: <b>0</b></span>
+        <span class="srs-pill is-learning">🟡 Đang nhớ: <b>0</b></span>
+        <span class="srs-pill is-mastered">🟢 Nhớ sâu: <b>0</b></span>
+      </div>
+
+      <div class="game-mode-grid" role="tablist" aria-label="Chọn chế độ trò chơi từ vựng">
+        <button type="button" class="game-mode-card is-active" data-game-mode="meteor-defense">
+          <span class="game-mode-icon" aria-hidden="true">☄️</span>
+          <strong>Thiên thạch Hán tự</strong>
+        </button>
+        <button type="button" class="game-mode-card" data-game-mode="boss-battle">
+          <span class="game-mode-icon" aria-hidden="true">⚔️</span>
+          <strong>Trảm ma ngữ vựng</strong>
+        </button>
+        <button type="button" class="game-mode-card" data-game-mode="audio-blitz">
+          <span class="game-mode-icon" aria-hidden="true">🎧</span>
+          <strong>Thám tử âm thanh</strong>
+        </button>
+        <button type="button" class="game-mode-card" data-game-mode="memory-palace">
+          <span class="game-mode-icon" aria-hidden="true">🧠</span>
+          <strong>Cung điện ký ức</strong>
+        </button>
+        <button type="button" class="game-mode-card" data-game-mode="speed-quiz">
+          <span class="game-mode-icon" aria-hidden="true">⚡</span>
+          <strong>Phản xạ nhanh</strong>
+        </button>
+        <button type="button" class="game-mode-card" data-game-mode="match-pairs">
+          <span class="game-mode-icon" aria-hidden="true">🧩</span>
+          <strong>Ghép thẻ siêu tốc</strong>
+        </button>
+        <button type="button" class="game-mode-card" data-game-mode="typing-sprint">
+          <span class="game-mode-icon" aria-hidden="true">⛰</span>
+          <strong>Gõ nhanh cứu núi</strong>
+        </button>
+        <button type="button" class="game-mode-card" data-game-mode="kana-scramble">
+          <span class="game-mode-icon" aria-hidden="true">🔤</span>
+          <strong>Đảo chữ ghép từ</strong>
+        </button>
+      </div>
+
+      <div class="game-hud" id="game-hud">
+        <div class="game-hud-stat"><span>Điểm XP</span><strong id="game-score">0 XP</strong></div>
+        <div class="game-hud-stat"><span>Điểm đổi quà</span><strong class="game-reward-pill" id="game-reward-points">🪙 0</strong></div>
+        <div class="game-hud-stat"><span>Combo</span><strong class="game-combo-pill" id="game-combo">🔥 ×1</strong></div>
+        <div class="game-hud-stat"><span>Tiến độ</span><strong id="quiz-progress">0 / 0</strong></div>
+        <div class="game-hud-stat"><span>Thời gian</span><strong id="game-timer-text">12s</strong></div>
+      </div>
+      <div class="game-timer-track" id="game-timer-track"><div class="game-timer-bar" id="game-timer-bar"></div></div>
+
+      <div class="game-stage-card" id="game-stage-card">
+        <div class="confetti-layer" id="game-confetti"></div>
+
+        <!-- NEW GAME 1: Meteor Defense (Thiên thạch Hán tự) -->
+        <div id="game-stage-meteor">
+          <div class="arcade-toolbar">
+            <div class="arcade-toolbar-left">
+              <label>Đáp án cần gõ
+                <select id="meteor-answer-mode" class="deck-filter">
+                  <option value="vietnamese" selected>Nghĩa tiếng Việt</option>
+                  <option value="reading">Cách đọc Hiragana</option>
+                  <option value="japanese">Chữ tiếng Nhật</option>
+                </select>
+              </label>
+              <label>Tốc độ rơi
+                <select id="meteor-speed-mode" class="deck-filter">
+                  <option value="chill">🐢 Thư giãn</option>
+                  <option value="normal" selected>⚡ Tiêu chuẩn</option>
+                  <option value="turbo">🔥 Siêu tốc</option>
+                </select>
+              </label>
+            </div>
+            <div class="arcade-toolbar-right">
+              <button type="button" class="button button-outline button-small" id="meteor-tap-toggle" aria-pressed="false">📱 Chạm nhanh: Tắt</button>
+              <button type="button" class="button button-outline button-small" id="meteor-pause-btn">⏸ Tạm dừng</button>
+              <button type="button" class="button button-outline button-small" id="meteor-restart-btn">↻ Chơi lại</button>
+            </div>
+          </div>
+
+          <div class="meteor-vitals-bar">
+            <div class="meteor-hp-box">
+              <span>🛡 Khiên thành phố (HP)</span>
+              <div class="meteor-hp-track"><div class="meteor-hp-fill" id="meteor-hp-fill" style="width:100%"></div></div>
+              <strong id="meteor-hp-text">100%</strong>
+            </div>
+            <div class="meteor-wave-box">
+              <span class="meteor-wave-pill" id="meteor-wave-pill">WAVE 1</span>
+              <button type="button" class="meteor-ult-btn" id="meteor-ult-btn" disabled>⚡ Bão Plasma <b id="meteor-ult-pct">0%</b></button>
+            </div>
+          </div>
+
+          <div class="meteor-arena" id="meteor-arena">
+            <div class="meteor-stars" aria-hidden="true"></div>
+            <svg class="meteor-fuji-silhouette" viewBox="0 0 800 110" preserveAspectRatio="none" aria-hidden="true">
+              <path d="M0,110 L170,58 L300,90 L405,20 L510,92 L640,48 L800,110 Z" fill="rgba(48, 52, 102, 0.55)"/>
+              <path d="M380,36 L405,20 L430,36 Q415,32 405,38 Q393,32 380,36 Z" fill="rgba(255,255,255,0.22)"/>
+            </svg>
+            <svg class="meteor-laser-svg" id="meteor-laser-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
+            <div class="meteor-rocks-layer" id="meteor-rocks-layer"></div>
+            <div class="meteor-fx-layer" id="meteor-fx-layer"></div>
+            <div class="meteor-shield-dome" id="meteor-shield-dome">
+              <div class="meteor-turret" id="meteor-turret">
+                <div class="turret-barrel"></div>
+                <div class="turret-core">言</div>
+              </div>
+            </div>
+            <div class="meteor-alert-banner" id="meteor-alert-banner" hidden></div>
+          </div>
+
+          <form class="meteor-input-bar" id="meteor-form">
+            <input type="text" id="meteor-input" autocomplete="off" placeholder="Gõ đáp án của thiên thạch đang rơi để bắn nổ ngay...">
+            <button type="button" class="button button-outline" id="meteor-hint-btn" title="Gợi ý thiên thạch thấp nhất">💡 Gợi ý</button>
+            <button type="submit" class="button button-primary">🚀 Bắn</button>
+          </form>
+          <div class="meteor-tap-options" id="meteor-tap-options" hidden></div>
+        </div>
+
+        <!-- NEW GAME 2: Samurai Boss RPG (Trảm ma ngữ vựng) -->
+        <div id="game-stage-boss" hidden>
+          <div class="boss-arena">
+            <div class="boss-fx-layer" id="boss-fx-layer"></div>
+            <div class="boss-combatants">
+              <div class="combatant-card is-hero">
+                <div class="combatant-head">
+                  <span class="combatant-avatar">🥷</span>
+                  <div>
+                    <strong>Kiếm sĩ Kotoba</strong>
+                    <small id="boss-hero-hp-text">HP 100 / 100</small>
+                  </div>
+                </div>
+                <div class="boss-hp-track"><div class="boss-hp-fill is-hero" id="boss-hero-hp-fill" style="width:100%"></div></div>
+                <div class="boss-fury-row"><span>Nộ khí:</span><div class="boss-fury-pips" id="boss-fury-pips">⚡ 0 / 3</div></div>
+              </div>
+
+              <div class="boss-vs-badge">VS</div>
+
+              <div class="combatant-card is-yokai" id="boss-yokai-card">
+                <div class="combatant-head">
+                  <span class="combatant-avatar" id="boss-monster-svg">👹</span>
+                  <div>
+                    <strong id="boss-monster-name">Yokai Hán Tự</strong>
+                    <small id="boss-enemy-hp-text">HP 150 / 150</small>
+                  </div>
+                </div>
+                <div class="boss-hp-track"><div class="boss-hp-fill is-boss" id="boss-enemy-hp-fill" style="width:100%"></div></div>
+                <div class="boss-fury-row"><span id="boss-stage-label">Đợt 1 · Tập trung chém chuẩn!</span></div>
+              </div>
+            </div>
+
+            <div class="boss-prompt-box" id="boss-prompt-card">
+              <span class="boss-weak-tag" id="boss-weak-tag" hidden>弱点 TỪ HAY QUÊN · ×1.5 SÁT THƯƠNG</span>
+              <strong id="boss-word" lang="ja"></strong>
+              <small id="boss-reading" lang="ja"></small>
+            </div>
+
+            <div class="boss-skills-bar">
+              <button type="button" class="boss-skill-btn" id="boss-skill-double" data-boss-skill="double">🔥 Nhất Kích ×2 (2⚡)</button>
+              <button type="button" class="boss-skill-btn" id="boss-skill-shield" data-boss-skill="shield">🛡 Hộ Thể Khiên (1⚡)</button>
+              <button type="button" class="boss-skill-btn" id="boss-skill-cut" data-boss-skill="cut">🔍 Trảm 50/50 (1⚡)</button>
+            </div>
+
+            <div class="quiz-options" id="boss-options"></div>
+            <p class="quiz-feedback boss-feedback" id="boss-feedback" aria-live="polite"></p>
+          </div>
+        </div>
+
+        <!-- NEW GAME 3: Audio Listening Blitz (Thám tử âm thanh) -->
+        <div id="game-stage-audio" hidden>
+          <div class="audio-blitz-card">
+            <div class="audio-radar-wrap">
+              <button type="button" class="audio-play-orb" id="audio-play-btn" aria-label="Nghe lại từ tiếng Nhật">
+                <span class="orb-ring"></span>
+                <span class="orb-icon">🔊</span>
+              </button>
+              <div class="audio-equalizer" id="audio-visualizer">
+                <i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+              </div>
+            </div>
+            <p class="audio-clue-text" id="audio-clue">Lắng nghe phát âm tiếng Nhật rồi chọn đáp án đúng bên dưới</p>
+            <div class="audio-speed-chips">
+              <span>Tốc độ đọc:</span>
+              <button type="button" class="preset-chip" data-audio-rate="0.75">0.75×</button>
+              <button type="button" class="preset-chip is-active" data-audio-rate="1">1.0×</button>
+              <button type="button" class="preset-chip" data-audio-rate="1.2">1.2×</button>
+            </div>
+            <div class="quiz-options" id="audio-options"></div>
+            <div class="audio-reveal-card" id="audio-reveal-card" hidden>
+              <div class="audio-reveal-head">
+                <strong id="audio-reveal-ja" lang="ja"></strong>
+                <span id="audio-reveal-reading" lang="ja"></span>
+                <button type="button" class="mini-action-btn" id="audio-shadow-btn">🗣 Đọc nhẩm lại</button>
+              </div>
+              <p id="audio-reveal-vi"></p>
+              <small id="audio-reveal-example" lang="ja"></small>
+            </div>
+            <p class="quiz-feedback" id="audio-feedback" aria-live="polite"></p>
+            <button type="button" class="button button-primary" id="audio-next-btn" hidden>Câu tiếp theo →</button>
+          </div>
+        </div>
+
+        <!-- NEW GAME 4: Memory Palace 3D (Cung điện ký ức) -->
+        <div id="game-stage-memory" hidden>
+          <div class="match-toolbar">
+            <div>
+              <strong id="memory-round-info">Vòng 1 · Ghi nhớ không gian 3D</strong>
+              <span class="memory-fever-pill" id="memory-fever-pill">✨ Chuỗi ×1</span>
+            </div>
+            <div class="arcade-toolbar-right">
+              <button type="button" class="button button-outline button-small" id="memory-peek-btn">👁 Soi nhanh 1.5s</button>
+              <button type="button" class="button button-outline button-small" id="memory-restart-btn">↻ Ván mới</button>
+            </div>
+          </div>
+          <div class="memory-phase-banner" id="memory-phase-banner">👁 Tập trung ghi nhớ vị trí các thẻ trong 3 giây…</div>
+          <div class="memory-grid" id="memory-grid"></div>
+          <p class="quiz-feedback" id="memory-feedback" aria-live="polite"></p>
+        </div>
+
+        <div id="game-stage-speed" hidden>
+          <div class="quiz-prompt" id="quiz-prompt">
+            <span class="card-hint">TỪ TIẾNG NHẬT</span>
+            <strong id="quiz-word"></strong>
+            <small id="quiz-reading"></small>
+          </div>
+          <div class="quiz-options" id="quiz-options"></div>
+          <p class="quiz-feedback" id="quiz-feedback" aria-live="polite"></p>
+          <button class="button button-primary" id="quiz-next" disabled>Câu tiếp theo →</button>
+        </div>
+
+        <div id="game-stage-match" hidden>
+          <div class="match-toolbar">
+            <span id="match-round-info">Vòng 1 · Chạm 2 thẻ tương ứng để ghép cặp</span>
+            <button type="button" class="button button-outline button-small" id="match-restart">↻ Chơi lại ván này</button>
+          </div>
+          <div class="match-grid" id="match-grid"></div>
+          <p class="quiz-feedback" id="match-feedback" aria-live="polite"></p>
+        </div>
+
+        <div id="game-stage-typing" hidden>
+          <div class="typing-climber-track">
+            <div class="typing-climber-fill" id="typing-climber-fill" style="width:0%"></div>
+            <span class="typing-climber-avatar" id="typing-climber-avatar">🧗 0%</span>
+            <span class="typing-climber-avatar">🗻 Đỉnh Phú Sĩ</span>
+          </div>
+          <div class="match-toolbar">
+            <label class="study-book-select" style="margin:0">Kiểu gõ:
+              <select id="typing-answer-mode" class="deck-filter">
+                <option value="reading">Gõ cách đọc (Hiragana/Romaji đọc)</option>
+                <option value="vietnamese">Gõ nghĩa tiếng Việt</option>
+              </select>
+            </label>
+            <button type="button" class="button button-outline button-small" id="typing-hint-btn">💡 Gợi ý chữ</button>
+          </div>
+          <div class="quiz-prompt">
+            <span class="card-hint">TỪ CẦN GÕ</span>
+            <strong id="typing-word"></strong>
+            <small id="typing-sub"></small>
+          </div>
+          <form class="typing-form" id="typing-form">
+            <div class="typing-input-row">
+              <input type="text" id="typing-input" autocomplete="off" placeholder="Nhập đáp án của bạn...">
+              <button type="submit" class="button button-primary">Kiểm tra ✓</button>
+            </div>
+          </form>
+          <div class="typing-hint-box" id="typing-hint-box" hidden></div>
+          <p class="quiz-feedback" id="typing-feedback" aria-live="polite"></p>
+          <div class="card-controls" style="margin-top:10px">
+            <button type="button" class="button button-outline" id="typing-skip">Bỏ qua từ này →</button>
+          </div>
+        </div>
+
+        <div id="game-stage-scramble" hidden>
+          <div class="quiz-prompt">
+            <span class="card-hint">GHÉP ĐÚNG CÁCH ĐỌC / NGHĨA</span>
+            <strong id="scramble-word"></strong>
+            <small id="scramble-sub"></small>
+          </div>
+          <div class="scramble-slots" id="scramble-slots"></div>
+          <div class="scramble-bank" id="scramble-bank"></div>
+          <div class="card-controls">
+            <button type="button" class="button button-outline" id="scramble-clear">↺ Xóa chọn</button>
+            <button type="button" class="button button-outline" id="scramble-hint">💡 Gợi ý ô kế</button>
+            <button type="button" class="button button-primary" id="scramble-check">Kiểm tra ✓</button>
+          </div>
+          <p class="quiz-feedback" id="scramble-feedback" aria-live="polite"></p>
+        </div>
+
+        <div class="quiz-summary" id="quiz-summary" hidden></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="rewards-panel" id="rewards-panel" hidden></div>
+</section>

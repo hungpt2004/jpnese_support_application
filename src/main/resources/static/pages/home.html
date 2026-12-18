@@ -1,0 +1,153 @@
+<section class="view active" id="view-home">
+  <div class="welcome-row">
+    <div>
+      <p class="eyebrow"><span class="eyebrow-line"></span> TIẾNG NHẬT CHO SỰ NGHIỆP IT</p>
+      <h1>Chào bạn, <span id="welcome-name">người học</span> <span class="wave" aria-hidden="true">✦</span></h1>
+      <p class="lead">Tích lũy từ vựng công việc, luyện phản xạ và chuẩn bị phỏng vấn tiếng Nhật một cách tự nhiên mỗi ngày.</p>
+    </div>
+    <div class="home-quick-pills">
+      <div class="home-pill">
+        <span>🔥 Chuỗi học</span>
+        <strong><b id="home-streak-pill">0</b> ngày</strong>
+      </div>
+      <div class="home-pill">
+        <span>語 Đã lưu</span>
+        <strong><b id="home-vocab-pill">0</b> từ</strong>
+      </div>
+      <button type="button" class="home-pill is-clickable" data-go="vocabulary" data-open-rewards>
+        <span>🪙 Điểm thưởng</span>
+        <strong><b id="home-points-balance">0</b> điểm</strong>
+      </button>
+    </div>
+  </div>
+
+  <div class="hero-banner hero-natural">
+    <div class="hero-sakura-layer" aria-hidden="true">
+      <span class="sakura-petal p1"></span>
+      <span class="sakura-petal p2"></span>
+      <span class="sakura-petal p3"></span>
+      <span class="sakura-petal p4"></span>
+      <span class="sakura-petal p5"></span>
+    </div>
+
+    <div class="hero-copy">
+      <span class="hero-kicker">今日の一歩 · BƯỚC NHỎ MỖI NGÀY</span>
+      <h2>Học tiếng Nhật<br>bền bỉ và có hướng đi.</h2>
+      <p>Ôn từ chuyên ngành qua trò chơi, viết Nippo chuẩn công ty Nhật và luyện phỏng vấn dựa trên trải nghiệm thật của chính bạn.</p>
+      <div class="hero-cta-row">
+        <button class="button button-light" data-go="interview">Luyện phỏng vấn ngay <span>→</span></button>
+        <button class="button hero-ghost-btn" data-go="vocabulary">Chơi game kiếm điểm 🪙</button>
+      </div>
+    </div>
+
+    <div class="hero-art">
+      <svg class="hero-fuji-svg" viewBox="0 0 420 260" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+        <defs>
+          <linearGradient id="heroSunGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#f7dc9c"/>
+            <stop offset="100%" stop-color="#e59c6a"/>
+          </linearGradient>
+          <linearGradient id="heroMtGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#5d589f"/>
+            <stop offset="100%" stop-color="#3a366b"/>
+          </linearGradient>
+        </defs>
+        <circle class="hero-sun-disc" cx="286" cy="82" r="42" fill="url(#heroSunGrad)" opacity="0.92"/>
+        <path class="hero-mist m1" d="M20 148 Q75 135 132 148 T242 148" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="10" stroke-linecap="round"/>
+        <path class="hero-mist m2" d="M180 124 Q245 112 310 124 T410 124" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="8" stroke-linecap="round"/>
+        <path d="M55 260 L195 106 Q214 86 233 106 L375 260 Z" fill="url(#heroMtGrad)" opacity="0.92"/>
+        <path d="M174 129 L195 106 Q214 86 233 106 L254 129 Q235 123 220 132 Q206 122 192 132 Z" fill="#fffdf8" opacity="0.95"/>
+        <path d="M-20 260 Q95 190 215 260 Z" fill="#4f4a8d" opacity="0.55"/>
+        <path d="M235 260 Q335 198 440 260 Z" fill="#474284" opacity="0.6"/>
+      </svg>
+
+      <div class="art-card home-quote-card" id="home-quote-card">
+        <div class="quote-card-head">
+          <span>今日のことば</span>
+          <div class="quote-card-actions">
+            <button type="button" id="home-quote-speak" title="Nghe phát âm" aria-label="Nghe phát âm">🔊</button>
+            <button type="button" id="home-quote-next" title="Đổi từ khác" aria-label="Đổi từ khác">↻</button>
+          </div>
+        </div>
+        <strong id="home-quote-ja" lang="ja">継続は力なり</strong>
+        <small id="home-quote-reading" lang="ja">けいぞくはちからなり</small>
+        <p id="home-quote-vi">Kiên trì mỗi ngày chính là sức mạnh bền vững nhất.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="section-heading">
+    <div><p class="eyebrow">LỘ TRÌNH CỦA BẠN</p><h2>Học theo cách tự nhiên nhất</h2></div>
+    <span class="section-note">Chọn không gian bạn muốn luyện hôm nay</span>
+  </div>
+
+  <div class="feature-grid">
+    <article class="feature-card vocabulary-feature">
+      <div class="feature-top"><span class="feature-icon">あ</span><span class="feature-arrow">↗</span></div>
+      <p class="feature-label">GHI NHỚ &amp; ĐỔI QUÀ</p>
+      <h3>Từ vựng &amp; Mini-Game</h3>
+      <p class="feature-description">Lưu từ theo sổ riêng, chơi Ghép thẻ, Phản xạ nhanh, Gõ cứu núi và tích điểm đổi quà.</p>
+      <div class="feature-bottom"><span><strong id="vocabulary-count">0</strong> từ đã lưu</span><button class="text-button" data-go="vocabulary">Mở sổ từ <span>→</span></button></div>
+    </article>
+
+    <article class="feature-card interview-feature">
+      <div class="feature-top"><span class="feature-icon">対</span><span class="feature-arrow">↗</span></div>
+      <p class="feature-label">PHỎNG VẤN THỰC CHIẾN · 面接</p>
+      <h3>Luyện phỏng vấn IT</h3>
+      <p class="feature-description">Thực hành trả lời các câu hỏi phỏng vấn Nhật, soạn gợi ý theo kinh nghiệm và nhận góp ý tự nhiên.</p>
+      <div class="feature-bottom"><span><strong id="question-count">22</strong> câu hỏi mẫu</span><button class="text-button" data-go="interview">Luyện ngay <span>→</span></button></div>
+    </article>
+
+    <article class="feature-card">
+      <div class="feature-top"><span class="feature-icon">🚄</span><span class="feature-arrow">↗</span></div>
+      <p class="feature-label">TẬP TRUNG CÙNG NHAU</p>
+      <h3>Chuyến tàu học tập</h3>
+      <p class="feature-description">Chọn hành trình Shinkansen Nhật Bản hoặc Tàu hỏa xuyên Việt, bật đồng hồ Zen và mở khóa dấu ga.</p>
+      <div class="feature-bottom"><span>Bản đồ trực tiếp</span><button class="text-button" data-go="study-rooms">Lên tàu ngay <span>→</span></button></div>
+    </article>
+
+    <article class="feature-card">
+      <div class="feature-top"><span class="feature-icon">✉</span><span class="feature-arrow">↗</span></div>
+      <p class="feature-label">BIZ-MAIL NHẬT BẢN</p>
+      <h3>Soạn Mail chuẩn Nhật</h3>
+      <p class="feature-description">Mời đi chơi, chào theo mùa, mail công việc và thư trang trọng theo đúng văn hóa Nhật.</p>
+      <div class="feature-bottom"><span>Mẫu sẵn + Gợi ý văn phong</span><button class="text-button" data-go="mail">Soạn mail <span>→</span></button></div>
+    </article>
+
+    <article class="feature-card">
+      <div class="feature-top"><span class="feature-icon">報</span><span class="feature-arrow">↗</span></div>
+      <p class="feature-label">BÁO CÁO CÔNG VIỆC</p>
+      <h3>Lịch viết Nippo</h3>
+      <p class="feature-description">Chọn từng ngày trên lịch, thêm đầu việc đã làm, xuất Nippo và xem lại bất cứ lúc nào.</p>
+      <div class="feature-bottom"><span>Lưu theo lịch tháng</span><button class="text-button" data-go="nippo">Mở lịch Nippo <span>→</span></button></div>
+    </article>
+  </div>
+
+  <section class="streak-panel" aria-labelledby="streak-title">
+    <div class="streak-panel-heading">
+      <div><p class="eyebrow">MỖI NGÀY TIẾN MỘT CHÚT</p><h2 id="streak-title">Dấu chân học tập</h2><p class="streak-description">Mỗi ô sáng là một ngày bạn đăng nhập và giữ lời hẹn với tiếng Nhật.</p></div>
+      <div class="streak-current"><span aria-hidden="true">🔥</span><strong id="streak-current">0</strong><small>ngày liên tiếp</small></div>
+    </div>
+    <div class="streak-stats">
+      <div><strong id="streak-longest">0</strong><span>Chuỗi dài nhất</span></div>
+      <div><strong id="streak-total">0</strong><span>Ngày đã điểm danh</span></div>
+      <p id="streak-today-status">Đăng nhập mỗi ngày để nối dài chuỗi nhé!</p>
+    </div>
+    <div class="streak-year-summary"><strong id="streak-year-count">0 ngày hoạt động trong năm qua</strong><span>Mỗi ô là một ngày đăng nhập</span></div>
+    <div class="streak-heatmap-scroll">
+      <div class="streak-heatmap">
+        <div class="streak-months" id="streak-months" aria-hidden="true"></div>
+        <div class="streak-heatmap-body">
+          <div class="streak-weekdays" aria-hidden="true"><span></span><span>T2</span><span></span><span>T4</span><span></span><span>T6</span><span></span></div>
+          <div class="streak-grid" id="streak-grid" role="grid" aria-label="Lịch đăng nhập trong 365 ngày gần nhất"></div>
+        </div>
+      </div>
+    </div>
+    <div class="streak-footer"><span id="streak-timezone">Ngày được tính theo giờ máy chủ</span><span class="streak-legend">Ít hơn <i></i><i></i> Đã đăng nhập</span></div>
+  </section>
+
+  <div class="bottom-grid">
+    <article class="panel study-panel"><div class="panel-heading"><div><p class="eyebrow">BẮT ĐẦU NHẸ NHÀNG</p><h3>Ôn nhanh một vòng</h3></div><span class="panel-emoji">✦</span></div><p>Chọn vài từ vựng đã lưu để luyện nhớ nghĩa và cách đọc qua thẻ lật.</p><button class="button button-outline" data-go="vocabulary">Mở flashcard <span>→</span></button></article>
+    <article class="panel dictionary-panel"><div class="panel-heading"><div><p class="eyebrow">TRA CỨU NHANH</p><h3>Từ điển Nhật — Việt</h3></div><span class="dictionary-mark">辞</span></div><form id="dictionary-form" class="inline-search"><input id="dictionary-word" placeholder="Nhập từ tiếng Nhật..." aria-label="Từ cần tra"><button aria-label="Tra từ">⌕</button></form><div class="dictionary-result" id="dictionary-result">Kết quả tra cứu sẽ hiện ở đây.</div></article>
+  </div>
+</section>

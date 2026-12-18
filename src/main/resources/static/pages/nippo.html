@@ -1,0 +1,135 @@
+<section class="view" id="view-nippo">
+  <div class="page-heading">
+    <div>
+      <p class="eyebrow"><span class="eyebrow-line"></span> 日報カレンダー</p>
+      <h1>Lịch viết Nippo <span class="heading-accent">日報</span></h1>
+      <p class="lead">Chọn từng ngày trên lịch để thêm công việc đã làm, xuất báo cáo Nippo cuối ngày và xem lại bất cứ lúc nào.</p>
+    </div>
+  </div>
+
+  <div class="nippo-layout">
+    <!-- Left: Interactive Monthly Calendar -->
+    <aside class="nippo-card">
+      <div class="nippo-cal-header">
+        <h2 id="nippo-month-title">Tháng -- / ----</h2>
+        <div class="nippo-cal-nav">
+          <button type="button" class="button button-outline button-small" id="nippo-prev-month" aria-label="Tháng trước">←</button>
+          <button type="button" class="button button-outline button-small" id="nippo-today-btn">Hôm nay</button>
+          <button type="button" class="button button-outline button-small" id="nippo-next-month" aria-label="Tháng sau">→</button>
+        </div>
+      </div>
+
+      <div class="nippo-cal-stats">
+        <span>Đã xuất trong tháng: <strong id="nippo-month-exported">0</strong> ngày</span>
+        <span>Tổng bản lưu: <strong id="nippo-month-total">0</strong></span>
+      </div>
+
+      <div class="nippo-cal-weekdays" aria-hidden="true">
+        <span>T2 月</span><span>T3 火</span><span>T4 水</span><span>T5 木</span><span>T6 金</span><span>T7 土</span><span>CN 日</span>
+      </div>
+      <div class="nippo-cal-grid" id="nippo-cal-grid" role="grid" aria-label="Lịch Nippo theo tháng"></div>
+
+      <div class="nippo-cal-legend">
+        <span><i style="background:#eefaf3;border:1px solid #9ed6b5"></i> Đã xuất Nippo</span>
+        <span><i style="background:#fff8eb;border:1px solid #eed09d"></i> Đang nháp</span>
+        <span><i style="background:#6159b6"></i> Ngày đang chọn</span>
+      </div>
+    </aside>
+
+    <!-- Right: Day Editor & Export Viewer -->
+    <section class="nippo-card">
+      <div class="nippo-editor-head">
+        <div>
+          <p class="eyebrow" style="margin-bottom:4px">NHẬT KÝ CÔNG VIỆC NGÀY</p>
+          <h2 id="nippo-selected-date-title">--/--/----</h2>
+        </div>
+        <span class="nippo-status-pill" id="nippo-day-status">Chưa tạo</span>
+      </div>
+
+      <form id="nippo-form">
+        <div class="mail-form-grid" style="margin-bottom:14px">
+          <label class="mail-field is-full">Mẫu Nippo theo người phụ trách / mục đích (提出先フォーム)
+            <select id="nippo-template-style">
+              <option value="engineer-team">1. Kỹ sư IT / Team Leader (Chuẩn công ty Nhật: 業務内容・課題・予定)</option>
+              <option value="sensei-training">2. Giáo viên / Sensei / Mentor (Đào tạo &amp; Thực tập: 学習内容・気づき・相談)</option>
+              <option value="kpt-retro">3. Agile / Startup (Khung KPT: Keep・Problem・Try)</option>
+              <option value="ywt-mentor">4. Fresher / Intern (Khung YWT: やった・わかった・つぎに)</option>
+              <option value="client-formal">5. Khách hàng / Quản lý cấp cao (Trang trọng Kính ngữ: 実施事項・対応状況)</option>
+            </select>
+            <small class="nippo-template-hint" id="nippo-template-hint">Phù hợp gửi Leader/PM hằng ngày: liệt kê đầu việc, tiến độ %, vấn đề cần báo cáo và kế hoạch ngày mai.</small>
+          </label>
+          <label class="mail-field">Người báo cáo (氏名)
+            <input type="text" id="nippo-reporter-name" maxlength="100" placeholder="Ví dụ: グエン・ミン">
+          </label>
+          <label class="mail-field">Hình thức làm việc (勤務形態)
+            <select id="nippo-work-location">
+              <option value="リモート">リモート (Làm từ xa)</option>
+              <option value="出社">出社 (Lên văn phòng)</option>
+              <option value="ハイブリッド">ハイブリッド (Kết hợp)</option>
+            </select>
+          </label>
+          <label class="mail-field is-full">Dự án / Nhóm công việc (案件・担当)
+            <input type="text" id="nippo-project-name" maxlength="150" placeholder="Ví dụ: ECサイト決済API開発 / システム運用保守">
+          </label>
+        </div>
+
+        <div class="nippo-recurring-panel" id="nippo-recurring-panel">
+          <div class="nippo-recurring-head">
+            <div>
+              <strong>Công việc lặp lại hằng ngày (bấm để thêm / bỏ nhanh)</strong>
+              <small>Chọn các đầu việc quen thuộc bên dưới hoặc tự thêm việc khác vào danh sách.</small>
+            </div>
+            <label class="import-ai" style="margin:0">
+              <input type="checkbox" id="nippo-preset-jp-toggle" checked> Điền sẵn tiếng Nhật
+            </label>
+          </div>
+          <div class="nippo-recurring-chips" id="nippo-recurring-chips"></div>
+          <div class="nippo-custom-preset-row">
+            <input type="text" id="nippo-custom-preset-input" maxlength="120" placeholder="Thêm việc lặp lại riêng của bạn (VD: Kiểm tra điểm danh sáng)...">
+            <button type="button" class="button button-outline button-small" id="nippo-add-custom-preset">＋ Lưu mẫu nhanh</button>
+          </div>
+        </div>
+
+        <div class="match-toolbar" style="margin-bottom:6px">
+          <strong style="font-size:13px">Danh sách công việc trong ngày (本日の業務内容)</strong>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="button button-outline button-small" id="nippo-copy-yesterday">📋 Copy việc hôm qua</button>
+            <button type="button" class="button button-outline button-small" id="nippo-add-task">＋ Thêm công việc khác</button>
+          </div>
+        </div>
+        <div class="nippo-task-list" id="nippo-task-list"></div>
+
+        <div class="mail-form-grid" style="margin-top:12px">
+          <label class="mail-field"><span id="nippo-issues-label">Vấn đề / Chia sẻ / Cảm nhận (課題・所感)</span>
+            <textarea id="nippo-issues" rows="3" maxlength="2000" placeholder="Ví dụ: Đã xử lý xong lỗi timeout ở môi trường staging, không có blocker."></textarea>
+          </label>
+          <label class="mail-field"><span id="nippo-next-plan-label">Kế hoạch ngày mai (翌営業日の予定)</span>
+            <textarea id="nippo-next-plan" rows="3" maxlength="2000" placeholder="Ví dụ: Tiếp tục viết unit test và tham gia review code buổi sáng."></textarea>
+          </label>
+        </div>
+
+        <div class="mail-actions-row">
+          <button type="button" class="button button-outline" id="nippo-save-draft">💾 Lưu nháp</button>
+          <button type="button" class="button button-primary" id="nippo-export-template">📄 Xuất Nippo chuẩn Nhật</button>
+          <button type="button" class="button button-outline" id="nippo-export-ai">✦ Xuất &amp; dịch bằng OpenAI</button>
+          <button type="button" class="button button-outline" id="nippo-delete-btn" hidden>🗑 Xóa ngày này</button>
+        </div>
+      </form>
+
+      <section class="nippo-preview-paper" id="nippo-output-card" hidden>
+        <div class="mail-output-header">
+          <div>
+            <p class="eyebrow" style="margin-bottom:4px">BẢN NIPPO ĐÃ XUẤT</p>
+            <span class="ai-provider-badge" id="nippo-output-meta">Sẵn sàng gửi</span>
+          </div>
+          <div class="answer-mini-actions">
+            <button type="button" class="mini-action-btn" id="nippo-copy-btn">📋 Sao chép Nippo</button>
+            <button type="button" class="mini-action-btn" id="nippo-download-btn">⬇ Tải file .txt</button>
+          </div>
+        </div>
+        <textarea id="nippo-output-text" class="nippo-preview-text" readonly></textarea>
+        <div class="mail-translation-box" id="nippo-output-translation" hidden style="margin-top:10px"></div>
+      </section>
+    </section>
+  </div>
+</section>

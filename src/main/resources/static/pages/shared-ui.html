@@ -1,0 +1,29 @@
+<div class="toast" id="toast" role="status" aria-live="polite">
+  <span class="toast-icon" id="toast-icon" aria-hidden="true">✦</span>
+  <span class="toast-message" id="toast-message"></span>
+  <button type="button" class="toast-close" id="toast-close" aria-label="Đóng thông báo">×</button>
+</div>
+<div class="logout-confirm-toast" id="logout-confirm-toast" role="alertdialog" aria-modal="false" aria-labelledby="logout-confirm-title" hidden>
+  <div class="logout-confirm-head">
+    <span class="logout-confirm-mark" aria-hidden="true">言</span>
+    <div>
+      <strong id="logout-confirm-title">Xác nhận đăng xuất?</strong>
+      <p>Bạn có chắc muốn rời khỏi phiên học hiện tại không?</p>
+    </div>
+  </div>
+  <div class="logout-confirm-actions">
+    <button type="button" class="button button-outline button-small" id="logout-confirm-no">Ở lại</button>
+    <button type="button" class="button button-primary button-small" id="logout-confirm-yes">Đăng xuất</button>
+  </div>
+</div>
+<div class="dictionary-selection-toast" id="dictionary-selection-toast" role="status" aria-live="polite" hidden></div>
+<div class="modal-backdrop" id="auth-modal" hidden>
+  <section class="auth-modal" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+    <button class="modal-close" id="modal-close" aria-label="Đóng">×</button>
+    <a class="brand modal-brand" href="#"><span class="brand-mark">言</span><span><strong>kotoba</strong><small>JAPANESE FOR IT</small></span></a>
+    <p class="eyebrow">TÀI KHOẢN CỦA BẠN</p><h2 id="auth-title">Chào mừng trở lại</h2><p class="auth-description">Đăng nhập để lưu hành trình học và từ vựng của riêng bạn.</p>
+    <div class="auth-tabs"><button class="active" data-auth-mode="login">Đăng nhập</button><button data-auth-mode="register">Tạo tài khoản</button></div>
+    <form id="auth-form" class="stack-form"><label id="name-field" hidden>Tên hiển thị<input name="name" maxlength="80" placeholder="Tên của bạn"></label><label>Email<input type="email" name="email" required autocomplete="email" placeholder="ban@email.com"></label><label>Mật khẩu<input type="password" name="password" required autocomplete="current-password" minlength="10" placeholder="Tối thiểu 10 ký tự"></label><button class="button button-primary button-full" id="auth-submit">Đăng nhập <span>→</span></button></form>
+    <p class="auth-note">Mật khẩu được mã hóa trước khi lưu. Dữ liệu học tập chỉ thuộc tài khoản của bạn.</p>
+  </section>
+</div>
