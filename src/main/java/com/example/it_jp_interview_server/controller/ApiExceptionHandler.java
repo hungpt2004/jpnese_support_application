@@ -1,0 +1,50 @@
+package com.example.it_jp_interview_server.controller;
+
+import com.example.it_jp_interview_server.exception.ApiException;
+import com.example.it_jp_interview_server.service.StudyRoomService.StudyRoomException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+
+import java.util.Map;
+
+@RestControllerAdvice
+public class ApiExceptionHandler {
+    private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
+
+    @ExceptionHandler(ApiException.class)
+    public ResponseEntity<Map<String, String>> handleApiException(ApiException exception) {
+        return error(exception.getStatus(), exception.getMessage());
+    }
+
+    @ExceptionHandler(StudyRoomException.class)
+    public ResponseEntity<Map<String, String>> handleStudyRoomException(StudyRoomException exception) {
+        return error(exception.getStatus(), exception.getMessage());
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<Map<String, String>> handleInvalidJson() {
+        return error(HttpStatus.BAD_REQUEST, "Dữ liệu gửi lên không hợp lệ.");
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<Map<String, String>> handleUploadTooLarge(MaxUploadSizeExceededException exception) {
+        log.warn("Multipart upload rejected because the file exceeds the configured size limit", exception);
+        return error(HttpStatus.CONTENT_TOO_LARGE, "File vượt quá giới hạn tải lên.");
+    }
+
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<Map<String, String>> handleUnexpected(Exception exception) {
+        log.error("Unhandled API request error", exception);
+        return error(HttpStatus.INTERNAL_SERVER_ERROR, "Đã xảy ra lỗi máy chủ. Vui lòng thử lại sau.");
+    }
+
+    private ResponseEntity<Map<String, String>> error(HttpStatus status, String message) {
+        return ResponseEntity.status(status).body(Map.of("error", message));
+    }
+}

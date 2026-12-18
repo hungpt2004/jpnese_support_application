@@ -34,7 +34,7 @@ public class VocabularyImportService {
         this.aiAnalysisService = aiAnalysisService;
     }
 
-    public ImportResult importFile(Long userId, MultipartFile file, String setName, boolean useAi) throws IOException {
+    public ImportResult previewFile(Long userId, MultipartFile file, String setName, boolean useAi) throws IOException {
         if (file.isEmpty() || file.getSize() > MAX_FILE_SIZE) {
             throw new IllegalArgumentException("Chọn file không rỗng và nhỏ hơn 5 MB.");
         }
@@ -118,16 +118,22 @@ public class VocabularyImportService {
                 duplicatesSkipped++;
                 continue;
             }
-            entries.add(vocabularyRepository.save(new VocabularyEntry(
+            entries.add(new VocabularyEntry(
                     userId,
                     limit(japanese, 200),
                     limit(setName == null || setName.isBlank() ? "Từ vựng đã nhập" : setName.trim(), 100),
                     limit(column(columns, mapping.get("reading")).trim(), 200),
                     limit(column(columns, mapping.get("vietnamese")).trim(), 500),
                     limit(column(columns, mapping.get("example")).trim(), 600)
-            )));
+            ));
         }
         return new ImportResult(entries, duplicatesSkipped);
+    }
+
+    public ImportResult importFile(Long userId, MultipartFile file, String setName, boolean useAi) throws IOException {
+        ImportResult preview = previewFile(userId, file, setName, useAi);
+        List<VocabularyEntry> savedEntries = preview.entries().stream().map(vocabularyRepository::save).toList();
+        return new ImportResult(savedEntries, preview.duplicatesSkipped());
     }
 
     private static Map<String, Integer> detectColumns(List<List<String>> rows, boolean hasHeader) {

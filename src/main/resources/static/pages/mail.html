@@ -1,0 +1,99 @@
+<section class="view" id="view-mail">
+  <div class="page-heading">
+    <div>
+      <p class="eyebrow"><span class="eyebrow-line"></span> 日本語メール作成アシスタント</p>
+      <h1>Soạn Mail chuẩn Nhật <span class="heading-accent">メール</span></h1>
+      <p class="lead">Chọn loại mail: mời đi chơi, chào theo mùa, mail công việc hoặc thư trang trọng — xuất mẫu chuẩn hoặc nhờ OpenAI trau chuốt.</p>
+    </div>
+  </div>
+
+  <div class="mail-layout">
+    <section class="mail-card">
+      <p class="eyebrow">1. CHỌN THỂ LOẠI MAIL</p>
+      <div class="mail-category-grid" id="mail-category-grid">
+        <button type="button" class="mail-cat-btn is-active" data-mail-cat="invite">
+          <strong>🍻 Mail mời đi chơi</strong>
+          <small>Ăn trưa, cà phê, đi chơi cuối tuần, tiệc 歓送迎会</small>
+        </button>
+        <button type="button" class="mail-cat-btn" data-mail-cat="seasonal">
+          <strong>🌸 Chào theo mùa</strong>
+          <small>Năm mới, mùa hè 暑中見舞い, mùa thu, cuối năm</small>
+        </button>
+        <button type="button" class="mail-cat-btn" data-mail-cat="work-mail">
+          <strong>💼 Mail công việc</strong>
+          <small>Báo cáo, nhờ hỗ trợ, xin lịch họp, xin lỗi, xin nghỉ</small>
+        </button>
+        <button type="button" class="mail-cat-btn" data-mail-cat="business-letter">
+          <strong>📜 Thư công việc trang trọng</strong>
+          <small>Chào đối tác, gửi tài liệu, cảm ơn phỏng vấn, bàn giao</small>
+        </button>
+      </div>
+
+      <form id="mail-composer-form" class="mail-form-grid">
+        <label class="mail-field is-full">Tình huống cụ thể
+          <select id="mail-scenario" name="scenario"></select>
+        </label>
+
+        <div class="mail-field is-full">Mức độ lịch sự
+          <div class="mail-politeness-group" id="mail-politeness-group">
+            <button type="button" class="mail-politeness-btn" data-mail-polite="casual">Thân mật (Bạn bè)</button>
+            <button type="button" class="mail-politeness-btn is-active" data-mail-polite="polite">Lịch sự (Đồng nghiệp)</button>
+            <button type="button" class="mail-politeness-btn" data-mail-polite="keigo">Kính ngữ (Sếp / Khách hàng)</button>
+          </div>
+        </div>
+
+        <label class="mail-field">Tên người nhận
+          <input type="text" id="mail-recipient-name" name="recipientName" maxlength="100" placeholder="Ví dụ: 田中 (Tanaka)">
+        </label>
+        <label class="mail-field">Công ty / Bộ phận người nhận
+          <input type="text" id="mail-recipient-org" name="recipientOrg" maxlength="120" placeholder="Ví dụ: 株式会社〇〇 開発部">
+        </label>
+
+        <label class="mail-field">Tên của bạn (người gửi)
+          <input type="text" id="mail-sender-name" name="senderName" maxlength="100" placeholder="Ví dụ: グエン・ミン">
+        </label>
+        <label class="mail-field">Công ty / Bộ phận của bạn
+          <input type="text" id="mail-sender-org" name="senderOrg" maxlength="120" placeholder="Ví dụ: システム開発課">
+        </label>
+
+        <label class="mail-field is-full">Thời gian / Địa điểm / Mốc hẹn (nếu có)
+          <input type="text" id="mail-schedule" name="scheduleInfo" maxlength="250" placeholder="Ví dụ: Thứ Sáu 19/12 lúc 19:00 tại ga Shibuya">
+        </label>
+
+        <label class="mail-field is-full">Nội dung chính hoặc ghi chú bằng tiếng Việt / Nhật
+          <textarea id="mail-details" name="details" rows="4" maxlength="2500" placeholder="Mô tả điều bạn muốn nói (ví dụ: rủ đi ăn ramen mừng hoàn thành sprint, hoặc báo cáo đã fix xong bug API thanh toán...)."></textarea>
+        </label>
+
+        <div class="mail-actions-row mail-field is-full">
+          <button type="button" class="button button-outline" id="mail-template-btn">⚡ Tạo từ mẫu chuẩn Nhật</button>
+          <button type="submit" class="button button-primary" id="mail-ai-btn">✦ Soạn &amp; trau chuốt bằng OpenAI</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="mail-card mail-output-sheet">
+      <div class="mail-output-header">
+        <div>
+          <p class="eyebrow" style="margin-bottom:4px">2. BẢN THẢO EMAIL TIẾNG NHẬT</p>
+          <span class="ai-provider-badge" id="mail-provider-badge">Mẫu chuẩn Kotoba</span>
+        </div>
+        <div class="answer-mini-actions">
+          <button type="button" class="mini-action-btn" id="mail-copy-subject">📋 Copy tiêu đề</button>
+          <button type="button" class="mini-action-btn" id="mail-copy-body">📋 Copy toàn bộ mail</button>
+        </div>
+      </div>
+
+      <label class="mail-field">Tiêu đề (件名)
+        <input type="text" id="mail-output-subject" class="mail-subject-input" placeholder="Tiêu đề mail sẽ hiện tại đây">
+      </label>
+
+      <label class="mail-field">Nội dung (本文 — có thể chỉnh sửa trực tiếp)
+        <textarea id="mail-output-body" class="mail-body-textarea" placeholder="Chọn tình huống và bấm Tạo từ mẫu hoặc Soạn bằng OpenAI..."></textarea>
+      </label>
+
+      <div class="mail-translation-box" id="mail-output-translation" hidden></div>
+      <div class="mail-manner-box" id="mail-output-manner" hidden></div>
+      <div class="phrase-chip-list" id="mail-output-phrases"></div>
+    </section>
+  </div>
+</section>

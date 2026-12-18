@@ -1,0 +1,247 @@
+<section class="view" id="view-study-rooms">
+  <div class="page-heading">
+    <div>
+      <p class="eyebrow"><span class="eyebrow-line"></span> 一緒に旅しよう・学びの旅</p>
+      <h1>Phòng học chung <span class="heading-accent">旅と禅</span></h1>
+      <p class="lead">Chọn hành trình tàu Shinkansen tại Nhật hoặc tàu hỏa xuyên Việt, giữ nhịp đồng hồ Zen và đóng dấu từng nhà ga để mở khóa tục ngữ – từ vựng Nhật.</p>
+    </div>
+  </div>
+
+  <section id="study-room-lobby" class="study-room-lobby">
+    <form id="study-room-create-form" class="study-room-create journey-create-form">
+      <div class="journey-create-header">
+        <div>
+          <strong>Tạo phòng học &amp; chọn tuyến tàu</strong>
+          <small>Chọn bản đồ Nhật Bản (Shinkansen) hoặc Việt Nam (Tàu hỏa) và ga đi – ga đến của phòng.</small>
+        </div>
+        <div class="country-pill-group" role="radiogroup" aria-label="Chọn bản đồ hành trình">
+          <button type="button" class="country-pill is-active" data-map-country="JP">🇯🇵 Nhật Bản · Shinkansen 🚄</button>
+          <button type="button" class="country-pill" data-map-country="VN">🇻🇳 Việt Nam · Tàu hỏa 🚂</button>
+        </div>
+        <input type="hidden" name="mapCountry" id="room-map-country" value="JP">
+      </div>
+
+      <div class="route-picker-grid">
+        <label class="mail-field">Tên phòng học
+          <input name="name" maxlength="100" required placeholder="Ví dụ: Chuyến tàu N2 tối nay">
+        </label>
+        <label class="mail-field">Mục tiêu chung (giờ)
+          <input name="goalHours" type="number" min="1" max="10000" value="25" required>
+        </label>
+        <label class="mail-field">Điểm xuất phát (発駅)
+          <select name="originStation" id="room-origin-select"></select>
+        </label>
+        <label class="mail-field">Điểm đích đến (着駅)
+          <select name="destinationStation" id="room-destination-select"></select>
+        </label>
+      </div>
+
+      <div class="route-preview-strip">
+        <span id="room-route-preview">🚄 Tuyến dự kiến: Tokyo → Yokohama → Shizuoka → Nagoya → Kyoto → Osaka</span>
+        <button class="button button-primary" type="submit">＋ Tạo phòng &amp; Khởi hành</button>
+      </div>
+    </form>
+
+    <div class="study-room-list-heading">
+      <div><p class="eyebrow">ĐANG KHỞI HÀNH</p><h2>Chọn chuyến tàu để tham gia</h2></div>
+      <button type="button" class="button button-outline button-small" id="study-room-refresh">Làm mới</button>
+    </div>
+    <div class="study-room-grid" id="study-room-list"></div>
+    <p class="study-room-empty" id="study-room-empty" hidden>Chưa có phòng học nào. Tạo chuyến tàu đầu tiên để bắt đầu cùng nhau.</p>
+  </section>
+
+  <section id="study-room-detail" class="study-room-detail" hidden>
+    <div class="study-room-detail-heading">
+      <button type="button" class="button button-outline" id="study-room-back">← Danh sách phòng</button>
+      <div>
+        <p class="eyebrow">CHUYẾN TÀU HỌC TẬP TRỰC TUYẾN</p>
+        <h2 id="study-room-title"></h2>
+        <span id="study-room-presence"></span>
+        <small id="study-room-live-time">--:--:--</small>
+      </div>
+      <button type="button" class="button button-outline" id="study-room-leave">Rời phòng</button>
+    </div>
+
+    <div class="study-room-columns">
+      <section class="room-focus-panel">
+        <!-- Zen Enso Focus Clock -->
+        <div class="zen-clock-deck" id="zen-clock-card">
+          <div class="zen-clock-wrap">
+            <svg class="zen-ring-svg" viewBox="0 0 180 180" aria-hidden="true">
+              <circle class="zen-ring-track" cx="90" cy="90" r="72"/>
+              <circle class="zen-ring-progress" id="zen-ring-progress" cx="90" cy="90" r="72" stroke-dasharray="452.39" stroke-dashoffset="0"/>
+            </svg>
+            <div class="zen-clock-center">
+              <span class="zen-clock-kanji" id="zen-clock-state">集中</span>
+              <strong id="room-timer-display">25:00</strong>
+              <small id="zen-clock-sub">Sẵn sàng khởi hành</small>
+            </div>
+          </div>
+
+          <div class="zen-clock-controls-side">
+            <span class="eyebrow">ĐỒNG HỒ ZEN · ポモドーロ</span>
+            <div class="room-timer-controls">
+              <select id="room-timer-minutes" aria-label="Thời lượng đồng hồ">
+                <option value="5">5 phút</option>
+                <option value="15">15 phút</option>
+                <option value="25" selected>25 phút</option>
+                <option value="50">50 phút</option>
+                <option value="90">90 phút</option>
+              </select>
+              <button type="button" class="button button-primary" id="room-timer-toggle">Bắt đầu</button>
+            </div>
+            <div class="room-timer-presets" aria-label="Chọn nhanh thời lượng">
+              <button type="button" class="preset-chip" data-timer-preset="5">5p</button>
+              <button type="button" class="preset-chip" data-timer-preset="15">15p</button>
+              <button type="button" class="preset-chip is-active" data-timer-preset="25">25p</button>
+              <button type="button" class="preset-chip" data-timer-preset="50">50p</button>
+              <button type="button" class="preset-chip" data-timer-preset="90">90p</button>
+            </div>
+            <div class="study-ambient-controls" style="margin-top:10px">
+              <select id="study-ambient-sound" aria-label="Âm thanh tập trung">
+                <option value="off">🔇 Không âm nền</option>
+                <option value="train">🚄 Nhịp tàu êm dịu</option>
+                <option value="rain">🌧 Tiếng mưa nhẹ</option>
+                <option value="breeze">🍃 Tiếng gió ấm</option>
+              </select>
+              <button type="button" class="button button-outline button-small" id="study-cheer-btn">👏 Cổ vũ ファイト!</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Interactive Japan / Vietnam Railway Map -->
+        <div class="journey-map-card" id="journey-stage-card">
+          <div class="journey-map-header">
+            <div>
+              <span class="ai-provider-badge" id="journey-route-badge">🚄 Shinkansen</span>
+              <strong class="journey-percent-big" id="journey-progress-label">0.0%</strong>
+            </div>
+            <div class="journey-meta-right">
+              <span id="journey-total-time">0 phút 00 giây đã học chung</span>
+              <small id="journey-live-rate">Realtime: chờ thành viên</small>
+              <small id="journey-next-station">Ga kế tiếp: ...</small>
+            </div>
+          </div>
+
+          <div class="journey-canvas-wrap" id="journey-canvas-wrap" role="progressbar" aria-label="Tiến độ chuyến tàu học tập" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <!-- Real Geographic Leaflet Railway Map -->
+            <div class="journey-leaflet-map" id="journey-leaflet-map"></div>
+
+            <!-- Live Map Telemetry HUD -->
+            <div class="journey-telemetry-hud">
+              <span class="telemetry-status-pill" id="train-motion-pill"><i></i> Đang chờ khởi hành</span>
+              <span class="telemetry-speed-pill" id="train-speed-readout">0 km/h</span>
+              <span class="telemetry-km-pill" id="train-km-readout">0.0 / 0.0 km</span>
+            </div>
+
+            <div class="journey-map-controls">
+              <button type="button" class="map-cam-btn is-active" id="map-follow-btn" title="Theo dõi vị trí tàu">🎯 Theo tàu</button>
+              <button type="button" class="map-cam-btn" id="map-fit-btn" title="Xem toàn tuyến">🗺 Toàn tuyến</button>
+            </div>
+
+            <!-- Offline SVG Fallback Maps (hidden automatically when Leaflet loads) -->
+            <svg class="journey-svg" id="map-svg-jp" viewBox="0 0 720 340" hidden role="img" aria-label="Bản đồ tuyến Shinkansen Nhật Bản">
+              <defs>
+                <linearGradient id="jp-ocean" x1="0" x2="1" y1="0" y2="1"><stop offset="0%" stop-color="#f3f7ff"/><stop offset="100%" stop-color="#eef5f7"/></linearGradient>
+                <linearGradient id="rail-grad" x1="0" x2="1" y1="0" y2="0"><stop offset="0%" stop-color="#6159b6"/><stop offset="100%" stop-color="#e6a956"/></linearGradient>
+              </defs>
+              <rect x="0" y="0" width="720" height="340" rx="16" fill="url(#jp-ocean)"/>
+              <g stroke="#dce6f5" stroke-width="1" stroke-dasharray="4 6" opacity="0.7">
+                <line x1="0" y1="110" x2="720" y2="110"/><line x1="0" y1="230" x2="720" y2="230"/>
+                <line x1="240" y1="0" x2="240" y2="340"/><line x1="480" y1="0" x2="480" y2="340"/>
+              </g>
+              <g fill="#f7efe2" stroke="#d8cbb8" stroke-width="2">
+                <path d="M552 34 Q598 18 636 42 Q646 70 612 88 Q572 90 554 70 Z"/>
+                <path d="M562 94 Q596 108 588 148 Q568 176 520 190 Q462 198 408 206 Q348 214 282 224 Q226 232 190 220 Q186 196 226 184 Q282 172 348 156 Q418 146 476 130 Q522 108 562 94 Z"/>
+                <path d="M242 234 Q286 226 306 246 Q290 268 250 262 Z"/>
+                <path d="M116 224 Q158 216 178 242 Q172 288 142 302 Q116 286 116 224 Z"/>
+              </g>
+              <text x="615" y="305" fill="#4f546b" font-size="11" font-weight="700" text-anchor="end">日本・新幹線ルート</text>
+              <polyline id="jp-track-bg" class="rail-track-bg" points=""/>
+              <polyline id="jp-track-done" class="rail-track-done" points=""/>
+              <g id="jp-stations-layer"></g>
+              <g id="train-marker-jp" class="train-marker" transform="translate(565,118)">
+                <circle class="train-pulse" cx="0" cy="0" r="18"/>
+                <rect x="-18" y="-9" width="32" height="18" rx="8" fill="#ffffff" stroke="#4c449d" stroke-width="2.2"/>
+                <path d="M-16 0h30" stroke="#6159b6" stroke-width="3"/>
+                <circle cx="10" cy="-3" r="2" fill="#e6a956"/>
+                <text x="0" y="-14" text-anchor="middle" font-size="11" font-weight="800" fill="#4c449d">🚄</text>
+              </g>
+            </svg>
+
+            <svg class="journey-svg" id="map-svg-vn" viewBox="0 0 720 340" hidden role="img" aria-label="Bản đồ tuyến tàu hỏa xuyên Việt">
+              <defs>
+                <linearGradient id="vn-ocean" x1="0" x2="1" y1="0" y2="1"><stop offset="0%" stop-color="#f2faf6"/><stop offset="100%" stop-color="#edf4fc"/></linearGradient>
+              </defs>
+              <rect x="0" y="0" width="720" height="340" rx="16" fill="url(#vn-ocean)"/>
+              <g stroke="#d8eae2" stroke-width="1" stroke-dasharray="4 6" opacity="0.75">
+                <line x1="0" y1="110" x2="720" y2="110"/><line x1="0" y1="230" x2="720" y2="230"/>
+                <line x1="240" y1="0" x2="240" y2="340"/><line x1="480" y1="0" x2="480" y2="340"/>
+              </g>
+              <path d="M210 24 Q278 14 316 42 Q328 74 300 104 Q306 134 364 156 Q434 182 446 226 Q442 272 384 294 Q326 322 274 314 Q256 286 284 256 Q332 232 332 194 Q310 162 246 138 Q226 104 236 74 Q208 54 210 24 Z" fill="#f7efe2" stroke="#cfe0cf" stroke-width="2.2"/>
+              <circle cx="242" cy="306" r="6" fill="#f7efe2" stroke="#cfe0cf" stroke-width="1.5"/>
+              <text x="688" y="308" fill="#4f546b" font-size="11" font-weight="700" text-anchor="end">VIỆT NAM · ĐƯỜNG SẮT THỐNG NHẤT</text>
+              <polyline id="vn-track-bg" class="rail-track-bg" points=""/>
+              <polyline id="vn-track-done" class="rail-track-done" points=""/>
+              <g id="vn-stations-layer"></g>
+              <g id="train-marker-vn" class="train-marker" transform="translate(268,48)">
+                <circle class="train-pulse" cx="0" cy="0" r="18"/>
+                <rect x="-17" y="-9" width="34" height="18" rx="6" fill="#ffffff" stroke="#b94e48" stroke-width="2.2"/>
+                <path d="M-15 2h30" stroke="#e6a956" stroke-width="3"/>
+                <text x="0" y="-14" text-anchor="middle" font-size="11" font-weight="800" fill="#b94e48">🚂</text>
+              </g>
+            </svg>
+
+            <div class="fuji-cheer-layer" id="journey-cheer-layer"></div>
+          </div>
+
+          <!-- Panoramic Live Train Motion & Scenery Strip -->
+          <div class="train-motion-stage" id="train-motion-stage" data-country="JP" aria-hidden="true">
+            <div class="scenery-sky"></div>
+            <div class="scenery-far" id="scenery-far"></div>
+            <div class="scenery-mid" id="scenery-mid"></div>
+            <div class="scenery-poles"></div>
+            <div class="scenery-wire"></div>
+            <div class="scenery-streaks"></div>
+            <div class="scenery-track-bed">
+              <div class="scenery-sleepers"></div>
+              <div class="scenery-rails"></div>
+            </div>
+            <div class="scenery-train-unit" id="scenery-train-unit"></div>
+            <div class="scenery-caption" id="scenery-caption">🚄 N700S Shinkansen · Đang lăn bánh</div>
+          </div>
+
+          <div class="micro-milestone-bar">
+            <div class="micro-milestone-head">
+              <span id="micro-milestone-label">Chặng mở dấu kế tiếp: 5 phút học chung</span>
+              <strong id="micro-milestone-pct">0%</strong>
+            </div>
+            <div class="game-timer-track"><div class="game-timer-bar" id="micro-milestone-fill" style="width:0%"></div></div>
+          </div>
+        </div>
+
+        <!-- Station Stamp Rally & Wisdom Card -->
+        <div class="stamp-rally-section">
+          <div class="match-toolbar" style="margin-bottom:8px">
+            <div>
+              <p class="eyebrow" style="margin-bottom:3px">駅スタンプラリー · BỘ SƯU TẬP DẤU GA</p>
+              <h3 style="margin:0;font-size:15px">Chạm vào con dấu đã mở để học tục ngữ &amp; từ vựng Nhật</h3>
+            </div>
+            <span class="ai-provider-badge" id="stamp-count-badge">1 / 6 dấu</span>
+          </div>
+          <div class="stamps-grid" id="station-stamps-grid"></div>
+          <article class="wisdom-card" id="station-wisdom-card"></article>
+        </div>
+      </section>
+
+      <aside class="room-leaderboard">
+        <div class="room-leaderboard-heading">
+          <div><span class="eyebrow">努力ランキング</span><h3>Bảng xếp hạng</h3></div>
+          <span>Thời gian học</span>
+        </div>
+        <div id="study-room-leaderboard"></div>
+        <p class="room-live-note" id="room-live-note"><i></i> Đồng bộ Realtime WebSocket &amp; xóa phòng tự động khi trống</p>
+      </aside>
+    </div>
+  </section>
+</section>

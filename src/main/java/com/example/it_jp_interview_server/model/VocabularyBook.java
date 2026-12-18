@@ -71,3 +71,4 @@ public class VocabularyBook {
         this.description = description;
     }
 }
+

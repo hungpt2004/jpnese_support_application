@@ -1,0 +1,61 @@
+<section class="view" id="view-interview">
+  <div class="interview-topbar">
+    <div class="interview-title-block">
+      <p class="eyebrow"><span class="eyebrow-line"></span> 面接の準備 · <strong id="interview-count">22</strong> CÂU HỎI</p>
+      <h1>Luyện phỏng vấn <span class="heading-accent">面接</span></h1>
+    </div>
+
+    <div class="interview-ai-controls">
+      <span class="ai-provider-badge" id="interview-ai-badge">✦ OpenAI Ready</span>
+      <label>Trình độ
+        <select id="interview-ai-level">
+          <option value="N3">JLPT N3</option>
+          <option value="N2" selected>JLPT N2</option>
+          <option value="N1">JLPT N1</option>
+        </select>
+      </label>
+      <label>Độ dài
+        <select id="interview-ai-tone">
+          <option value="concise">Ngắn (~30s)</option>
+          <option value="standard" selected>Chuẩn (~45s)</option>
+          <option value="detailed">Chi tiết (~60s)</option>
+        </select>
+      </label>
+      <label>Model
+        <select id="interview-ai-model">
+          <option value="gpt-4o-mini">gpt-4o-mini</option>
+          <option value="gpt-4o">gpt-4o</option>
+        </select>
+      </label>
+    </div>
+  </div>
+
+  <div class="interview-progress-card" id="interview-progress-card">
+    <div class="interview-progress-head">
+      <div>
+        <strong id="interview-progress-title">Tiến độ hoàn thành bộ câu hỏi</strong>
+        <small id="interview-progress-sub">0 / 0 câu đã luyện · mỗi câu +0%</small>
+      </div>
+      <div class="interview-progress-badges">
+        <span class="interview-progress-overall" id="interview-progress-overall">Toàn bộ: 0%</span>
+        <span class="interview-progress-pct" id="interview-progress-pct">0%</span>
+      </div>
+    </div>
+    <div class="interview-progress-track" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">
+      <div class="interview-progress-fill" id="interview-progress-fill" style="width:0%"></div>
+    </div>
+  </div>
+
+  <div class="interview-filter-bar">
+    <div class="interview-filters" id="question-categories"><button class="filter-chip active" data-category="all">Tất cả</button></div>
+    <div class="interview-search-tools">
+      <input type="search" id="interview-search" placeholder="Tìm nhanh câu hỏi..." aria-label="Tìm câu hỏi phỏng vấn">
+      <button type="button" class="button button-outline button-small" id="interview-random-btn">🎲 Ngẫu nhiên</button>
+    </div>
+  </div>
+
+  <div class="interview-workspace">
+    <div class="interview-list-pane" id="question-grid" role="listbox" aria-label="Danh sách câu hỏi phỏng vấn"></div>
+    <section class="interview-studio" id="interview-studio" aria-live="polite"></section>
+  </div>
+</section>

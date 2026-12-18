@@ -38,3 +38,20 @@ out/
 
 ### VS Code ###
 .vscode/
+
+### Local files ###
+*.log
+logs/
+*.tmp
+*.swp
+.DS_Store
+Thumbs.db
+
+### Spring local configuration ###
+**/application-local.properties
+**/application-local.yml
+**/application-local.yaml
+
+### Reference PDFs ###
+/TÀI LIỆU ĐẶC BIỆT-BẺ KHÓA ĐỌC HIỂU N2.pdf
+/VŨ KHÍ CUỐI CÙNG - CÔNG THỨC NGHE HIỂU N1.pdf

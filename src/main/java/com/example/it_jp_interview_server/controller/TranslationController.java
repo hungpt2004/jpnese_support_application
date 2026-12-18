@@ -1,0 +1,84 @@
+package com.example.it_jp_interview_server.controller;
+
+import com.example.it_jp_interview_server.model.AppUser;
+import com.example.it_jp_interview_server.service.SessionUserService;
+import com.example.it_jp_interview_server.service.TranslationService;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.Map;
+
+@RestController
+public class TranslationController extends ApiControllerSupport {
+    private final TranslationService translationService;
+
+    public TranslationController(SessionUserService sessionUserService, TranslationService translationService) {
+        super(sessionUserService);
+        this.translationService = translationService;
+    }
+
+    @GetMapping("/api/translation/month")
+    public ResponseEntity<?> monthCards(
+            @RequestParam(required = false) String month,
+            @RequestParam(defaultValue = "N2") String level,
+            HttpServletRequest request
+    ) {
+        AppUser user = requireUser(request);
+        YearMonth targetMonth;
+        try {
+            targetMonth = (month == null || month.isBlank()) ? YearMonth.now() : YearMonth.parse(month.trim());
+        } catch (Exception ex) {
+            return error(HttpStatus.BAD_REQUEST, "Định dạng tháng phải là YYYY-MM.");
+        }
+        return ResponseEntity.ok(translationService.getMonthCards(user, targetMonth, level));
+    }
+
+    @PostMapping("/api/translation/generate")
+    public ResponseEntity<?> generate(
+            @RequestBody(required = false) Map<String, String> body,
+            HttpServletRequest request
+    ) {
+        AppUser user = requireUser(request);
+        String jlptLevel = body == null ? "N2" : body.getOrDefault("jlptLevel", "N2");
+        String passageType = body == null ? "tanbun" : body.getOrDefault("passageType", "tanbun");
+        String rawDate = body == null ? "" : body.getOrDefault("date", "");
+        LocalDate date = null;
+        if (rawDate != null && !rawDate.isBlank()) {
+            try {
+                date = LocalDate.parse(rawDate.trim());
+            } catch (Exception ex) {
+                return error(HttpStatus.BAD_REQUEST, "Ngày không hợp lệ (YYYY-MM-DD).");
+            }
+        }
+        return ResponseEntity.ok(translationService.generateNow(user, jlptLevel, passageType, date));
+    }
+
+    @GetMapping("/api/translation/exercises/{id}")
+    public ResponseEntity<?> exercise(@PathVariable Long id, HttpServletRequest request) {
+        Long userId = requireUser(request).getId();
+        return ResponseEntity.ok(translationService.getExercise(userId, id));
+    }
+
+    @PostMapping("/api/translation/exercises/{id}/grade")
+    public ResponseEntity<?> grade(
+            @PathVariable Long id,
+            @RequestBody Map<String, String> body,
+            HttpServletRequest request
+    ) {
+        Long userId = requireUser(request).getId();
+        if (body == null) {
+            return error(HttpStatus.BAD_REQUEST, "Thiếu nội dung bài dịch.");
+        }
+        String userTranslation = value(body, "userTranslation");
+        return ResponseEntity.ok(translationService.gradeExercise(userId, id, userTranslation));
+    }
+}

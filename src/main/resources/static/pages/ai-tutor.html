@@ -1,0 +1,31 @@
+<section class="view" id="view-ai-tutor">
+  <div class="page-heading"><div><p class="eyebrow"><span class="eyebrow-line"></span> いつでも日本語の先生</p><h1>Gia sư tiếng Nhật <span class="heading-accent">AI</span></h1><p class="lead">Hỏi đáp bằng tiếng Việt hoặc tiếng Nhật, gửi ảnh bài tập và luyện theo mạch hội thoại.</p></div></div>
+  <div class="ai-chat-layout">
+    <aside class="ai-history-panel" aria-label="Lịch sử cuộc trò chuyện">
+      <div class="ai-history-heading"><strong>Lịch sử</strong><button type="button" id="ai-new-chat" aria-label="Cuộc trò chuyện mới" title="Cuộc trò chuyện mới">＋</button></div>
+      <div class="ai-conversation-list" id="ai-conversation-list"><p class="ai-history-empty">Các cuộc trò chuyện của bạn sẽ hiện ở đây.</p></div>
+    </aside>
+    <section class="ai-chat-panel" aria-label="Trò chuyện với gia sư AI">
+      <div class="ai-chat-toolbar"><span class="ai-chat-status"><i></i> Gia sư tiếng Nhật</span><span id="ai-current-title">Cuộc trò chuyện mới</span></div>
+      <div class="ai-chat-messages" id="ai-chat-messages" aria-live="polite"><div class="ai-chat-welcome"><span>言</span><h2>Hôm nay bạn muốn học gì?</h2><p>Thử hỏi về ngữ pháp, cách dùng từ, dịch câu hoặc tải ảnh bài tập lên.</p><div class="ai-prompt-chips"><button type="button" data-ai-prompt="Phân biệt は và が bằng ví dụ đơn giản">Phân biệt は và が</button><button type="button" data-ai-prompt="Hãy sửa câu tiếng Nhật này và giải thích lỗi:">Sửa câu tiếng Nhật</button><button type="button" data-ai-prompt="Giải thích mẫu ngữ pháp N3 này bằng tiếng Việt, kèm ví dụ:">Ngữ pháp JLPT</button></div></div></div>
+      <div class="ai-image-preview" id="ai-image-preview" hidden><img id="ai-image-thumb" alt="Tệp đính kèm"><span id="ai-image-name"></span><button type="button" id="ai-image-remove" aria-label="Gỡ tệp">×</button></div>
+      <form class="ai-chat-composer" id="ai-chat-form">
+        <div class="ai-attach-wrap">
+          <button type="button" class="ai-attach-button" id="ai-attach-toggle" aria-label="Thêm ảnh hoặc tệp" aria-expanded="false">＋</button>
+          <div class="ai-attach-menu" id="ai-attach-menu" hidden>
+            <button type="button" data-ai-picker="image"><span>▧</span> Chọn ảnh</button>
+            <button type="button" data-ai-picker="file"><span>↥</span> Chọn tệp</button>
+            <button type="button" data-ai-picker="camera"><span>◎</span> Chụp ảnh</button>
+          </div>
+          <input type="file" id="ai-chat-image" accept="image/jpeg,image/png,image/webp" hidden>
+          <input type="file" id="ai-chat-file" accept="image/jpeg,image/png,image/webp,.txt,.md,.csv,text/plain,text/markdown,text/csv" hidden>
+          <input type="file" id="ai-chat-camera" accept="image/*" capture="environment" hidden>
+        </div>
+        <textarea id="ai-chat-input" maxlength="4000" rows="1" placeholder="Nhắn tin cho gia sư AI…" aria-label="Tin nhắn"></textarea>
+        <button type="submit" class="ai-chat-send" id="ai-chat-send" aria-label="Gửi tin nhắn" title="Gửi">↑</button>
+        <button type="button" class="ai-chat-stop" id="ai-chat-stop" aria-label="Dừng trả lời" title="Dừng" hidden><span></span></button>
+      </form>
+      <p class="ai-chat-footnote">Ảnh JPEG, PNG hoặc WebP tối đa 4 MB; tệp TXT, MD, CSV tối đa 1 MB. AI có thể cần bạn kiểm chứng.</p>
+    </section>
+  </div>
+      </section>

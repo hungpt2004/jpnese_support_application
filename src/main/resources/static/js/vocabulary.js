@@ -1,0 +1,1194 @@
+async function loadVocabulary() {
+  if (!state.authenticated) return;
+  try {
+    state.vocabulary = await api("/api/vocabulary");
+    state.vocabularyBooks = await api("/api/vocabulary/books");
+    renderVocabulary();
+    renderVocabularyBooks();
+  } catch (error) {
+    toast(error.message, "error");
+  }
+}
+
+function computeMasteryStats(entries = []) {
+  const total = entries.length;
+  let mastered = 0;
+  let partial = 0;
+  let unlearned = 0;
+  entries.forEach((entry) => {
+    const status = (entry.masteryStatus || "UNLEARNED").toUpperCase();
+    if (status === "MASTERED") mastered++;
+    else if (status === "PARTIAL") partial++;
+    else unlearned++;
+  });
+  const percent = total ? Math.round(((mastered * 100) + (partial * 50)) / total) : 0;
+  return { total, mastered, partial, unlearned, percent };
+}
+
+function masteryLabelVi(status) {
+  switch ((status || "UNLEARNED").toUpperCase()) {
+    case "MASTERED":
+      return "Thuộc";
+    case "PARTIAL":
+      return "Sơ sơ";
+    default:
+      return "Chưa thuộc";
+  }
+}
+
+function renderBookMasteryBanner(bookEntries) {
+  const banner = $("#book-mastery-banner");
+  if (!banner) return;
+  if (!bookEntries.length) {
+    banner.hidden = true;
+    banner.innerHTML = "";
+    return;
+  }
+  const stats = computeMasteryStats(bookEntries);
+  const currentFilter = state.masteryFilter || "ALL";
+  const masteredW = stats.total ? (stats.mastered * 100) / stats.total : 0;
+  const partialW = stats.total ? (stats.partial * 100) / stats.total : 0;
+  const title = state.deckFilter ? `Tiến độ ghi nhớ sổ “${state.deckFilter}”` : "Tổng tiến độ ghi nhớ tất cả sổ từ";
+
+  banner.hidden = false;
+  banner.innerHTML = `
+    <div class="mastery-banner-head">
+      <div>
+        <strong>${escapeHtml(title)}</strong>
+        <small>${stats.mastered} thuộc (100%) · ${stats.partial} sơ sơ (50%) · ${stats.unlearned} chưa thuộc (0%) / ${stats.total} từ</small>
+      </div>
+      <div class="mastery-percent-badge">${stats.percent}%</div>
+    </div>
+    <div class="mastery-stacked-track" role="progressbar" aria-valuenow="${stats.percent}" aria-valuemin="0" aria-valuemax="100">
+      <span class="bar-mastered" style="width:${masteredW.toFixed(1)}%"></span>
+      <span class="bar-partial" style="width:${partialW.toFixed(1)}%"></span>
+    </div>
+    <div class="mastery-filter-row" role="group" aria-label="Lọc từ theo mức độ thuộc">
+      <button type="button" class="mastery-filter-pill ${currentFilter === "ALL" ? "is-active" : ""}" data-mastery-filter="ALL">Tất cả (${stats.total})</button>
+      <button type="button" class="mastery-filter-pill is-unlearned ${currentFilter === "UNLEARNED" ? "is-active" : ""}" data-mastery-filter="UNLEARNED">🔴 Chưa thuộc (${stats.unlearned})</button>
+      <button type="button" class="mastery-filter-pill is-partial ${currentFilter === "PARTIAL" ? "is-active" : ""}" data-mastery-filter="PARTIAL">🟡 Sơ sơ (${stats.partial})</button>
+      <button type="button" class="mastery-filter-pill is-mastered ${currentFilter === "MASTERED" ? "is-active" : ""}" data-mastery-filter="MASTERED">🟢 Thuộc (${stats.mastered})</button>
+    </div>`;
+}
+
+function renderVocabulary() {
+  const entries = state.vocabulary;
+  const deckNames = [...new Set([
+    ...state.vocabularyBooks.map((book) => book.name),
+    ...entries.map((entry) => entry.setName || "Từ vựng của tôi")
+  ])];
+  renderBookSelectors();
+  if (!deckNames.includes(state.deckFilter)) state.deckFilter = "";
+  $("#deck-filter").innerHTML = `<option value="">Tất cả bộ từ</option>${deckNames.map((name) => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join("")}`;
+  $("#deck-filter").value = state.deckFilter;
+
+  const bookEntries = activeVocabulary();
+  renderBookMasteryBanner(bookEntries);
+  const mFilter = state.masteryFilter || "ALL";
+  const visibleEntries = mFilter === "ALL"
+    ? bookEntries
+    : bookEntries.filter((entry) => (entry.masteryStatus || "UNLEARNED").toUpperCase() === mFilter);
+
+  const pageCount = Math.max(1, Math.ceil(visibleEntries.length / 12));
+  state.vocabPage = Math.min(state.vocabPage, pageCount);
+  const pageEntries = visibleEntries.slice((state.vocabPage - 1) * 12, state.vocabPage * 12);
+
+  $("#vocabulary-count").textContent = entries.length;
+  $("#nav-count").textContent = entries.length;
+  $("#list-count").textContent = visibleEntries.length;
+  $("#vocab-empty").hidden = visibleEntries.length > 0;
+  $("#vocab-empty").querySelector("h3").textContent = mFilter !== "ALL"
+    ? `Chưa có từ nào ở mục “${masteryLabelVi(mFilter)}”`
+    : state.deckFilter
+      ? `Sổ “${state.deckFilter}” chưa có từ`
+      : "Sổ từ của bạn đang chờ";
+  $("#vocab-empty").querySelector("p").textContent = mFilter !== "ALL"
+    ? "Thử chuyển bộ lọc mức độ thuộc hoặc đánh dấu thêm từ vựng."
+    : state.deckFilter
+      ? "Thêm từ hoặc nhập file vào sổ này để bắt đầu ôn tập."
+      : "Nhấn \"Thêm từ / Sổ từ\" để thêm thủ công, tải file hoặc gửi từ cho AI tự dịch.";
+
+  $("#vocab-list").innerHTML = pageEntries.map((entry) => {
+    const showBookTag = !state.deckFilter && entry.setName;
+    const status = (entry.masteryStatus || "UNLEARNED").toUpperCase();
+    return `
+      <article class="vocab-item is-mastery-${status.toLowerCase()}">
+        <div class="vocab-card-head">
+          <div class="vocab-word-main">
+            <strong lang="ja">${escapeHtml(entry.japanese)}</strong>
+            ${entry.reading ? `<span class="word-reading" lang="ja">${escapeHtml(entry.reading)}</span>` : ""}
+          </div>
+          ${showBookTag ? `<span class="vocab-book-pill">${escapeHtml(entry.setName)}</span>` : ""}
+        </div>
+        <div class="word-meaning">${escapeHtml(entry.vietnamese || "Chưa thêm nghĩa")}</div>
+        ${entry.example ? `<div class="word-example" lang="ja"><span class="example-tag">例</span><span>${escapeHtml(entry.example)}</span></div>` : ""}
+        <div class="word-mastery-row" role="group" aria-label="Mức độ ghi nhớ từ ${escapeHtml(entry.japanese)}">
+          <button type="button" class="mastery-chip is-unlearned ${status === "UNLEARNED" ? "is-active" : ""}" data-set-mastery-id="${entry.id}" data-mastery-value="UNLEARNED">Chưa thuộc</button>
+          <button type="button" class="mastery-chip is-partial ${status === "PARTIAL" ? "is-active" : ""}" data-set-mastery-id="${entry.id}" data-mastery-value="PARTIAL">Sơ sơ</button>
+          <button type="button" class="mastery-chip is-mastered ${status === "MASTERED" ? "is-active" : ""}" data-set-mastery-id="${entry.id}" data-mastery-value="MASTERED">Thuộc</button>
+        </div>
+        <div class="word-ai-result" data-ai-result hidden></div>
+        <div class="vocab-card-foot">
+          <div class="word-actions">
+            <button type="button" class="word-mini-btn" title="Phát âm tiếng Nhật" data-speak-word="${escapeHtml(entry.japanese)}">🔊 Nghe</button>
+            <button type="button" class="word-ai-button" title="Phân tích từ này bằng AI" data-analyze-word="${entry.id}">✦ AI</button>
+            <button type="button" class="word-mini-btn" title="Tra từ điển" data-lookup="${escapeHtml(entry.japanese)}">⌕ Tra</button>
+          </div>
+          <button type="button" class="delete-word" title="Xóa từ" data-delete="${entry.id}" aria-label="Xóa từ ${escapeHtml(entry.japanese)}">×</button>
+        </div>
+      </article>`;
+  }).join("");
+
+  $("#vocab-list").querySelectorAll("[data-delete]").forEach((button) => button.addEventListener("click", () => deleteVocabulary(button.dataset.delete)));
+  $("#vocab-list").querySelectorAll("[data-lookup]").forEach((button) => button.addEventListener("click", () => {
+    $("#dictionary-word").value = button.dataset.lookup;
+    navigate("home");
+    $("#dictionary-word").focus();
+    lookupDictionary(new Event("submit", { cancelable: true }));
+  }));
+
+  renderVocabularyPagination(pageCount);
+  renderFlashcard();
+  if (typeof updateSrsMasteryBar === "function") updateSrsMasteryBar();
+}
+
+function renderVocabularyPagination(pageCount) {
+  const pagination = $("#vocab-pagination");
+  if (pageCount <= 1) {
+    pagination.innerHTML = "";
+    pagination.hidden = true;
+    return;
+  }
+  pagination.hidden = false;
+  pagination.innerHTML = `
+    <button type="button" class="button button-outline" data-vocab-page="${state.vocabPage - 1}" ${state.vocabPage === 1 ? "disabled" : ""}>← Trước</button>
+    <span>Trang ${state.vocabPage} / ${pageCount}</span>
+    <button type="button" class="button button-outline" data-vocab-page="${state.vocabPage + 1}" ${state.vocabPage === pageCount ? "disabled" : ""}>Sau →</button>`;
+  pagination.querySelectorAll("[data-vocab-page]").forEach((button) => button.addEventListener("click", () => {
+    state.vocabPage = Number(button.dataset.vocabPage);
+    renderVocabulary();
+  }));
+}
+
+function renderBookSelectors() {
+  const books = state.vocabularyBooks;
+  const selectOptions = books.map((book) => `<option value="${escapeHtml(book.name)}">${escapeHtml(book.name)} (${book.entryCount})</option>`).join("");
+
+  ["manual", "file", "ai"].forEach((mode) => {
+    const picker = document.querySelector(`[data-book-target="${mode}"]`);
+    if (!picker) return;
+    const selectEl = picker.querySelector(".book-target-select");
+    const inputEl = picker.querySelector(".book-target-input");
+    if (!selectEl || !inputEl) return;
+
+    const prevSelected = selectEl.value;
+    selectEl.innerHTML = books.length
+      ? selectOptions
+      : `<option value="">Chưa có sổ từ — hãy tạo sổ mới</option>`;
+
+    if (books.some((b) => b.name === state.deckFilter)) {
+      selectEl.value = state.deckFilter;
+    } else if (books.some((b) => b.name === prevSelected)) {
+      selectEl.value = prevSelected;
+    } else if (books.length) {
+      selectEl.value = books[0].name;
+    }
+
+    if (!books.length) {
+      setBookTargetMode(mode, "new");
+    } else {
+      const currentMode = picker.dataset.bookMode || "existing";
+      setBookTargetMode(mode, currentMode);
+    }
+  });
+
+  const studySelectOptions = books.map((book) => `<option value="${escapeHtml(book.name)}">${escapeHtml(book.name)}</option>`).join("");
+  const studyOptions = `<option value="">Chọn sổ từ để ôn tập</option>${studySelectOptions}`;
+  ["#flashcard-book-select", "#quiz-book-select"].forEach((selector) => {
+    const studySelect = $(selector);
+    if (!studySelect) return;
+    studySelect.innerHTML = studyOptions;
+    if (books.some((book) => book.name === state.studyBook)) {
+      studySelect.value = state.studyBook;
+    } else {
+      state.studyBook = "";
+      studySelect.value = "";
+    }
+  });
+
+  const selectionBook = $("#dictionary-selection-toast")?.querySelector("[data-dictionary-book-select]");
+  if (selectionBook) {
+    const previousValue = selectionBook.value;
+    selectionBook.innerHTML = studySelectOptions || `<option value="Từ vựng của tôi">Từ vựng của tôi</option>`;
+    if ([...selectionBook.options].some((option) => option.value === previousValue)) selectionBook.value = previousValue;
+  }
+}
+
+function setBookTargetMode(addMode, targetMode) {
+  const picker = document.querySelector(`[data-book-target="${addMode}"]`);
+  if (!picker) return;
+  const hasBooks = state.vocabularyBooks.length > 0;
+  const effectiveMode = !hasBooks ? "new" : targetMode === "new" ? "new" : "existing";
+  picker.dataset.bookMode = effectiveMode;
+
+  const existingBtn = picker.querySelector('[data-book-mode-btn="existing"]');
+  const newBtn = picker.querySelector('[data-book-mode-btn="new"]');
+  const selectEl = picker.querySelector(".book-target-select");
+  const inputEl = picker.querySelector(".book-target-input");
+
+  if (existingBtn) {
+    existingBtn.disabled = !hasBooks;
+    existingBtn.classList.toggle("is-active", effectiveMode === "existing");
+  }
+  if (newBtn) newBtn.classList.toggle("is-active", effectiveMode === "new");
+  if (selectEl) selectEl.hidden = effectiveMode !== "existing";
+  if (inputEl) {
+    inputEl.hidden = effectiveMode !== "new";
+    if (effectiveMode === "new" && !hasBooks && !inputEl.value.trim()) {
+      inputEl.placeholder = "Nhập tên sổ mới (VD: Từ vựng IT N3)";
+    }
+  }
+}
+
+function resolveTargetBookName(addMode) {
+  const picker = document.querySelector(`[data-book-target="${addMode}"]`);
+  if (!picker) return "";
+  const mode = picker.dataset.bookMode || "existing";
+  if (mode === "new" || !state.vocabularyBooks.length) {
+    return (picker.querySelector(".book-target-input")?.value || "").trim();
+  }
+  return (picker.querySelector(".book-target-select")?.value || "").trim();
+}
+
+function renderVocabularyBooks() {
+  renderBookSelectors();
+  const totalStats = computeMasteryStats(state.vocabulary);
+  const allActive = !state.deckFilter;
+  const bookCards = state.vocabularyBooks.map((book) => {
+    const isActive = state.deckFilter === book.name;
+    const bookEntries = state.vocabulary.filter((entry) => (entry.setName || "Từ vựng của tôi") === book.name);
+    const liveStats = bookEntries.length || book.entryCount === 0
+      ? computeMasteryStats(bookEntries)
+      : { percent: Number(book.masteryPercent) || 0, mastered: Number(book.masteredCount) || 0, partial: Number(book.partialCount) || 0 };
+    return `
+      <article class="my-book-card ${isActive ? "is-selected" : ""}" data-select-book="${escapeHtml(book.name)}">
+        <div class="my-book-icon">言</div>
+        <div class="my-book-info">
+          <strong>${escapeHtml(book.name)}</strong>
+          <span>${book.entryCount} từ · Thuộc ${liveStats.percent}%</span>
+          <div class="my-book-progress-track"><i style="width:${liveStats.percent}%"></i></div>
+        </div>
+        <button type="button" class="book-visibility ${book.isPublic ? "is-public" : ""}" data-book-visibility="${book.id}" aria-pressed="${book.isPublic}" title="Đổi chế độ chia sẻ">
+          <span>${book.isPublic ? "◎" : "◉"}</span>${book.isPublic ? "Công khai" : "Riêng tư"}
+        </button>
+        <button type="button" class="book-delete" data-book-delete="${book.id}" aria-label="Xóa sổ ${escapeHtml(book.name)}">×</button>
+      </article>`;
+  }).join("");
+
+  $("#my-books-list").innerHTML = `
+    <button type="button" class="my-book-card my-book-all ${allActive ? "is-selected" : ""}" data-select-book="">
+      <div class="my-book-icon">全</div>
+      <div class="my-book-info">
+        <strong>Tất cả sổ từ</strong>
+        <span>${totalStats.total} từ · ${state.vocabularyBooks.length} sổ · Thuộc ${totalStats.percent}%</span>
+        <div class="my-book-progress-track"><i style="width:${totalStats.percent}%"></i></div>
+      </div>
+    </button>
+    ${bookCards}
+    <button type="button" class="my-book-card my-book-add-tile" data-open-new-book-add>
+      <div class="my-book-icon">＋</div>
+      <div class="my-book-info">
+        <strong>Tạo sổ / Thêm từ</strong>
+        <span>Thủ công, File hoặc AI</span>
+      </div>
+    </button>`;
+}
+
+async function updateVocabularyMastery(entryId, masteryStatus) {
+  if (!state.authenticated || !entryId) return;
+  try {
+    const res = await api(`/api/vocabulary/${encodeURIComponent(entryId)}/mastery`, {
+      method: "POST",
+      body: JSON.stringify({ masteryStatus })
+    });
+    const entry = state.vocabulary.find((item) => String(item.id) === String(entryId));
+    if (entry) entry.masteryStatus = res.entry?.masteryStatus || masteryStatus;
+    const book = state.vocabularyBooks.find((item) => item.name === res.setName);
+    if (book) {
+      book.masteredCount = res.masteredCount;
+      book.partialCount = res.partialCount;
+      book.unlearnedCount = res.unlearnedCount;
+      book.masteryPercent = res.masteryPercent;
+    }
+    renderVocabulary();
+    renderVocabularyBooks();
+    if (typeof updateSrsMasteryBar === "function") updateSrsMasteryBar();
+  } catch (error) {
+    toast(error.message, "error");
+  }
+}
+
+function handleMyBooksClick(event) {
+  if (event.target.closest("[data-book-visibility]")) {
+    updateBookVisibility(event);
+    return;
+  }
+  if (event.target.closest("[data-book-delete]")) {
+    deleteVocabularyBook(event);
+    return;
+  }
+  if (event.target.closest("[data-open-new-book-add]")) {
+    openVocabularyAdd("manual");
+    setBookTargetMode("manual", "new");
+    setTimeout(() => $("#manual-set-name")?.focus(), 40);
+    return;
+  }
+  const selectCard = event.target.closest("[data-select-book]");
+  if (selectCard) {
+    state.deckFilter = selectCard.dataset.selectBook || "";
+    state.vocabPage = 1;
+    state.cardIndex = 0;
+    resetQuiz();
+    renderVocabulary();
+    renderVocabularyBooks();
+  }
+}
+
+async function createVocabularyBook(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const values = Object.fromEntries(new FormData(form).entries());
+  try {
+    const book = await api("/api/vocabulary/books", { method: "POST", body: JSON.stringify(values) });
+    form.reset();
+    state.deckFilter = book.name;
+    await loadVocabulary();
+    openVocabularyAdd("manual");
+    toast("Đã tạo sổ từ mới.", "success");
+  } catch (error) {
+    toast(error.message, "error");
+  }
+}
+
+async function updateBookVisibility(event) {
+  const button = event.target.closest("[data-book-visibility]");
+  if (!button) return;
+  button.disabled = true;
+  try {
+    await api(`/api/vocabulary/books/${encodeURIComponent(button.dataset.bookVisibility)}/visibility`, {
+      method: "POST",
+      body: JSON.stringify({ isPublic: button.getAttribute("aria-pressed") !== "true" })
+    });
+    await loadVocabulary();
+    toast(button.getAttribute("aria-pressed") === "true"
+      ? "Sổ từ đã chuyển sang riêng tư."
+      : "Sổ từ đã được chia sẻ công khai.", "success");
+  } catch (error) {
+    button.disabled = false;
+    toast(error.message, "error");
+  }
+}
+
+async function deleteVocabularyBook(event) {
+  const button = event.target.closest("[data-book-delete]");
+  if (!button) return;
+  const book = state.vocabularyBooks.find((item) => String(item.id) === button.dataset.bookDelete);
+  if (!book || !confirm(`Xóa sổ "${book.name}" và toàn bộ từ vựng trong sổ này?`)) return;
+  button.disabled = true;
+  try {
+    await api(`/api/vocabulary/books/${encodeURIComponent(book.id)}`, { method: "DELETE" });
+    if (state.deckFilter === book.name) state.deckFilter = "";
+    if (state.studyBook === book.name) state.studyBook = "";
+    state.vocabPage = 1;
+    await loadVocabulary();
+    toast("Đã xóa sổ từ và các từ vựng trong sổ.", "success");
+  } catch (error) {
+    button.disabled = false;
+    toast(error.message, "error");
+  }
+}
+
+function activeVocabulary() {
+  return state.deckFilter
+    ? state.vocabulary.filter((entry) => (entry.setName || "Từ vựng của tôi") === state.deckFilter)
+    : state.vocabulary;
+}
+
+function studyVocabulary() {
+  return state.studyBook
+    ? state.vocabulary.filter((entry) => (entry.setName || "Từ vựng của tôi") === state.studyBook)
+    : [];
+}
+
+/* ===== Option 1: Direct Manual Save ===== */
+async function saveVocabulary(event) {
+  event.preventDefault();
+  const formElement = event.currentTarget;
+  const body = Object.fromEntries(new FormData(formElement).entries());
+  const setName = resolveTargetBookName("manual");
+  if (!setName) {
+    toast("Hãy chọn sổ có sẵn hoặc nhập tên sổ mới.", "error");
+    return;
+  }
+  const japanese = (body.japanese || "").trim();
+  if (!japanese) {
+    toast("Hãy nhập từ tiếng Nhật.", "error");
+    return;
+  }
+
+  const submitBtn = formElement.querySelector("button[type='submit']");
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = "Đang lưu…";
+  }
+
+  try {
+    await api("/api/vocabulary", {
+      method: "POST",
+      body: JSON.stringify({
+        setName,
+        japanese,
+        reading: (body.reading || "").trim(),
+        vietnamese: (body.vietnamese || "").trim(),
+        example: (body.example || "").trim()
+      })
+    });
+    state.deckFilter = setName;
+    state.vocabPage = 1;
+    formElement.querySelector("[name='japanese']").value = "";
+    formElement.querySelector("[name='reading']").value = "";
+    formElement.querySelector("[name='vietnamese']").value = "";
+    formElement.querySelector("[name='example']").value = "";
+    await loadVocabulary();
+    setBookTargetMode("manual", "existing");
+    const selectEl = document.querySelector('[data-book-target="manual"] .book-target-select');
+    if (selectEl) selectEl.value = setName;
+    formElement.querySelector("[name='japanese']").focus();
+    toast(`Đã thêm “${japanese}” vào sổ “${setName}”.`, "success");
+  } catch (error) {
+    toast(error.message, "error");
+  } finally {
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = "＋ Thêm từ vào sổ";
+    }
+  }
+}
+
+async function deleteVocabulary(id) {
+  if (!confirm("Xóa từ vựng này khỏi sổ của bạn?")) return;
+  toast("Đang xóa từ vựng…", "info", 0);
+  try {
+    await api(`/api/vocabulary/${encodeURIComponent(id)}`, { method: "DELETE" });
+    await loadVocabulary();
+    toast("Đã xóa từ vựng.", "success");
+  } catch (error) {
+    toast(error.message, "error");
+  }
+}
+
+/* ===== Option 2: File Import + Live Editable Preview ===== */
+async function importVocabulary(event) {
+  const fileInput = event.currentTarget || $("#file-input");
+  const file = fileInput?.files?.[0];
+  if (!file) return;
+  await processVocabularyImportFile(file, fileInput);
+}
+
+async function processVocabularyImportFile(file, fileInput = $("#file-input")) {
+  const setName = resolveTargetBookName("file") || "Từ vựng đã nhập";
+  const form = new FormData();
+  form.append("file", file);
+  form.append("setName", setName);
+  form.append("useAi", String(Boolean($("#file-ai")?.checked)));
+  toast("Đang đọc file để tạo bảng xem trước…", "info", 0);
+  try {
+    const result = await api("/api/vocabulary/import/preview", { method: "POST", body: form });
+    state.pendingImport = { ...result, source: "file" };
+    $("#import-preview-set-name").value = setName;
+    renderImportPreview();
+    $("#import-preview").hidden = false;
+    $("#import-preview").scrollIntoView({ behavior: "smooth", block: "start" });
+    toast(result.entries.length
+      ? `Đã đọc ${result.entries.length} từ. Kiểm tra và chỉnh sửa trực tiếp trước khi lưu.`
+      : "Không tìm thấy từ trong file; bạn có thể thêm dòng thủ công.", "info");
+  } catch (error) {
+    toast(error.message, "error");
+  } finally {
+    if (fileInput) fileInput.value = "";
+  }
+}
+
+function renderImportPreview() {
+  if (!state.pendingImport) return;
+  const { entries, duplicatesSkipped = 0 } = state.pendingImport;
+  const missingCount = entries.filter((e) => !e.reading?.trim() || !e.vietnamese?.trim() || !e.example?.trim()).length;
+  const sourceLabel = state.pendingImport.source === "ai"
+    ? "từ AI"
+    : state.pendingImport.source === "manual"
+      ? "thủ công"
+      : "từ file";
+
+  $("#import-preview-summary").textContent = `Kiểm tra kỹ trước khi bấm lưu: bạn có thể sửa trực tiếp từng ô, xóa dòng thừa hoặc dùng AI bổ sung ô còn thiếu.`;
+  $("#import-preview-title").textContent = `Bảng xem trước (${sourceLabel})`;
+
+  const badgesEl = $("#import-preview-badges");
+  if (badgesEl) {
+    badgesEl.innerHTML = `
+      <span class="preview-stat-chip">Tổng: <strong>${entries.length}</strong> từ</span>
+      ${duplicatesSkipped ? `<span class="preview-stat-chip is-muted">Trùng đã bỏ qua: <strong>${duplicatesSkipped}</strong></span>` : ""}
+      ${missingCount ? `<span class="preview-stat-chip is-warn">⚠ <strong>${missingCount}</strong> dòng còn thiếu ô</span>` : `<span class="preview-stat-chip is-ok">✓ Đầy đủ thông tin</span>`}`;
+  }
+
+  $("#import-preview-list").innerHTML = entries.length ? `
+    <table class="review-sheet">
+      <thead>
+        <tr>
+          <th scope="col" class="review-row-number">#</th>
+          <th scope="col">Tiếng Nhật *</th>
+          <th scope="col">Cách đọc</th>
+          <th scope="col">Nghĩa tiếng Việt</th>
+          <th scope="col">Câu ví dụ</th>
+          <th scope="col" class="review-row-action">Xóa</th>
+        </tr>
+      </thead>
+      <tbody>${entries.map((entry, index) => `
+        <tr data-import-row="${index}">
+          <th scope="row" class="review-row-number">${index + 1}</th>
+          <td><input data-import-field="japanese" class="${!entry.japanese?.trim() ? "cell-missing" : ""}" aria-label="Tiếng Nhật, dòng ${index + 1}" value="${escapeHtml(entry.japanese || "")}" maxlength="200" required spellcheck="false"></td>
+          <td><input data-import-field="reading" class="${!entry.reading?.trim() ? "cell-missing" : ""}" aria-label="Cách đọc, dòng ${index + 1}" value="${escapeHtml(entry.reading || "")}" maxlength="200" spellcheck="false"></td>
+          <td><input data-import-field="vietnamese" class="${!entry.vietnamese?.trim() ? "cell-missing" : ""}" aria-label="Nghĩa tiếng Việt, dòng ${index + 1}" value="${escapeHtml(entry.vietnamese || "")}" maxlength="500"></td>
+          <td><input data-import-field="example" class="${!entry.example?.trim() ? "cell-missing" : ""}" aria-label="Câu ví dụ, dòng ${index + 1}" value="${escapeHtml(entry.example || "")}" maxlength="600" spellcheck="false"></td>
+          <td class="review-row-action"><button type="button" class="preview-row-delete" data-remove-import-row="${index}" aria-label="Xóa dòng ${index + 1}">×</button></td>
+        </tr>`).join("")}</tbody>
+    </table>` : `<p class="book-list-empty">Chưa có mục nào. Thêm một dòng để nhập từ thủ công.</p>`;
+
+  $("#import-ai-enrich").disabled = entries.length === 0;
+  $("#import-confirm").disabled = entries.length === 0;
+}
+
+function readImportPreviewEntries() {
+  return [...$("#import-preview-list").querySelectorAll("[data-import-row]")].map((row) =>
+    Object.fromEntries([...row.querySelectorAll("[data-import-field]")].map((input) => [input.dataset.importField, input.value.trim()]))
+  );
+}
+
+function closeImportPreview() {
+  state.pendingImport = null;
+  $("#import-preview").hidden = true;
+  if ($("#file-input")) $("#file-input").value = "";
+  if ($("#import-preview-set-name")) $("#import-preview-set-name").value = "";
+}
+
+async function enrichImportPreview() {
+  const rows = [...$("#import-preview-list").querySelectorAll("[data-import-row]")];
+  const missing = rows.map((row, index) => ({
+    index,
+    values: Object.fromEntries([...row.querySelectorAll("[data-import-field]")].map((input) => [input.dataset.importField, input.value.trim()]))
+  })).filter(({ values }) => values.japanese && (!values.reading || !values.vietnamese || !values.example));
+  if (!missing.length) {
+    toast("Các mục đều đã có đủ cách đọc, nghĩa và ví dụ.", "info");
+    return;
+  }
+  const button = $("#import-ai-enrich");
+  button.disabled = true;
+  button.textContent = "AI đang bổ sung…";
+  try {
+    for (let start = 0; start < missing.length; start += 20) {
+      const batch = missing.slice(start, start + 20);
+      const result = await api("/api/ai/vocabulary/enrich", {
+        method: "POST",
+        body: JSON.stringify({ entries: batch.map(({ values }) => values) })
+      });
+      batch.forEach(({ index, values }, batchIndex) => {
+        const row = rows[index];
+        const fields = result.entries[batchIndex];
+        for (const field of ["reading", "vietnamese", "example"]) {
+          const input = row.querySelector(`[data-import-field="${field}"]`);
+          if (!values[field] && fields[field]) {
+            input.value = fields[field];
+            input.classList.remove("cell-missing");
+          }
+        }
+      });
+    }
+    if (state.pendingImport) state.pendingImport.entries = readImportPreviewEntries();
+    toast("AI đã bổ sung các ô còn thiếu. Hãy kiểm tra lại trước khi lưu.", "success");
+  } catch (error) {
+    toast(error.message, "error");
+  } finally {
+    button.disabled = false;
+    button.textContent = "✦ AI bổ sung ô còn thiếu";
+  }
+}
+
+async function confirmVocabularyImport() {
+  const rows = [...$("#import-preview-list").querySelectorAll("[data-import-row]")];
+  const entries = rows.map((row) => Object.fromEntries(
+    [...row.querySelectorAll("[data-import-field]")].map((input) => [input.dataset.importField, input.value.trim()])
+  ));
+  if (!entries.length || entries.some((entry) => !entry.japanese)) {
+    toast("Hãy nhập từ tiếng Nhật cho mỗi dòng trước khi lưu.", "error");
+    return;
+  }
+  const setName = $("#import-preview-set-name").value.trim();
+  if (!setName) {
+    toast("Vui lòng nhập tên sổ từ trước khi lưu.", "error");
+    return;
+  }
+  const button = $("#import-confirm");
+  button.disabled = true;
+  button.textContent = "Đang lưu…";
+  try {
+    const result = await api("/api/vocabulary/import/confirm", {
+      method: "POST",
+      body: JSON.stringify({ setName, entries })
+    });
+    state.deckFilter = setName;
+    state.vocabPage = 1;
+    closeImportPreview();
+    $("#vocabulary-form")?.reset();
+    $("#vocabulary-ai-form")?.reset();
+    updateAiDetectedTermsPreview();
+    await loadVocabulary();
+    closeVocabularyAdd();
+    const skipped = result.duplicatesSkipped || 0;
+    toast(`Đã lưu ${result.imported} từ vào sổ “${setName}”${skipped ? ` (bỏ qua ${skipped} từ trùng)` : ""}.`, "success");
+  } catch (error) {
+    toast(error.message, "error");
+  } finally {
+    button.disabled = false;
+    button.textContent = "✓ Lưu vào sổ từ";
+  }
+}
+
+function setVocabTab(tab) {
+  state.vocabTab = tab;
+  $("#view-vocabulary").classList.toggle("flashcard-mode", tab === "cards");
+  $("#view-vocabulary").classList.toggle("quiz-mode", tab === "quiz");
+  if (tab === "quiz") resetQuiz();
+  document.querySelectorAll("[data-vocab-tab]").forEach((button) => button.classList.toggle("active", button.dataset.vocabTab === tab));
+  $("#vocab-list-panel").hidden = tab !== "list";
+  $("#book-management").hidden = tab !== "list";
+  $("#vocab-add-workspace").hidden = tab !== "list" || !state.vocabAddOpen;
+  if (tab !== "list") $("#import-preview").hidden = true;
+  $(".deck-filter-row").hidden = tab !== "list";
+  $("#flashcard-panel").hidden = tab !== "cards";
+  $("#quiz-panel").hidden = tab !== "quiz";
+  if ($("#rewards-panel")) $("#rewards-panel").hidden = tab !== "rewards";
+  if (tab === "rewards" && typeof loadRewardsSummary === "function") loadRewardsSummary();
+  renderFlashcard();
+  renderQuiz();
+}
+
+function setVocabularyAddMode(mode) {
+  state.vocabAddMode = mode;
+  document.querySelectorAll("[data-add-mode]").forEach((button) => {
+    const active = button.dataset.addMode === mode;
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-selected", String(active));
+  });
+  document.querySelectorAll("[data-add-panel]").forEach((panel) => {
+    panel.hidden = panel.dataset.addPanel !== mode;
+  });
+}
+
+function openVocabularyAdd(defaultMode = "manual") {
+  state.vocabAddOpen = true;
+  const mode = typeof defaultMode === "string" && defaultMode ? defaultMode : "manual";
+  setVocabularyAddMode(mode);
+  renderBookSelectors();
+  $("#vocab-add-workspace").hidden = state.vocabTab !== "list";
+  $("#vocab-add-workspace").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function closeVocabularyAdd() {
+  state.vocabAddOpen = false;
+  $("#vocab-add-workspace").hidden = true;
+}
+
+/* ===== Option 3: AI Smart Auto-Translate, Example Generation & Direct Save ===== */
+function parseJapaneseInputTerms(rawText) {
+  const cleaned = String(rawText || "")
+    .replace(/[•・●▪\-–—]/g, "\n")
+    .replace(/^\s*\d+[.)、]\s*/gm, "");
+  const parts = cleaned
+    .split(/[\r\n,;、；\t]+/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+  const tokens = [];
+  parts.forEach((part) => {
+    if (/\s+/.test(part) && !/[a-zA-Z]/.test(part)) {
+      part.split(/\s+/).forEach((sub) => {
+        const s = sub.trim();
+        if (s) tokens.push(s);
+      });
+    } else {
+      tokens.push(part);
+    }
+  });
+  return [...new Set(tokens)];
+}
+
+function updateAiDetectedTermsPreview() {
+  const input = $("#ai-vocab-input");
+  const pill = $("#ai-term-count-pill");
+  const chips = $("#ai-term-chips");
+  if (!input || !pill || !chips) return;
+  const terms = parseJapaneseInputTerms(input.value);
+  if (!terms.length) {
+    pill.textContent = "Chưa có từ nào";
+    chips.hidden = true;
+    chips.innerHTML = "";
+    return;
+  }
+  pill.textContent = `Đã nhận diện ${terms.length} từ tiếng Nhật`;
+  chips.hidden = false;
+  chips.innerHTML = terms.slice(0, 24).map((term) => `<span class="ai-term-chip" lang="ja">${escapeHtml(term)}</span>`).join("")
+    + (terms.length > 24 ? `<span class="ai-term-chip is-more">+${terms.length - 24} từ nữa</span>` : "");
+}
+
+async function buildAiPreview(event) {
+  event.preventDefault();
+  const setName = resolveTargetBookName("ai");
+  if (!setName) {
+    toast("Hãy chọn sổ có sẵn hoặc nhập tên sổ mới cho danh sách AI.", "error");
+    return;
+  }
+  const uniqueTerms = parseJapaneseInputTerms($("#ai-vocab-input").value);
+  if (!uniqueTerms.length) {
+    toast("Hãy nhập ít nhất 1 từ tiếng Nhật để AI tự dịch và thêm ví dụ.", "error");
+    return;
+  }
+  if (uniqueTerms.length > 100) {
+    toast("Mỗi lần gửi tối đa 100 từ. Hãy chia danh sách thành nhiều lần.", "error");
+    return;
+  }
+
+  const previewOnly = Boolean($("#ai-preview-only")?.checked);
+  const submitButton = event.currentTarget.querySelector("button[type='submit'], button:not([type])");
+  if (submitButton) {
+    submitButton.disabled = true;
+    submitButton.textContent = "AI đang dịch nghĩa & tạo ví dụ…";
+  }
+
+  const enrichedEntries = [];
+  toast("AI đang tự động dịch nghĩa, lấy cách đọc và tạo câu ví dụ…", "info", 0);
+  try {
+    for (let start = 0; start < uniqueTerms.length; start += 20) {
+      const terms = uniqueTerms.slice(start, start + 20);
+      if (submitButton) submitButton.textContent = `AI đang xử lý ${Math.min(start + terms.length, uniqueTerms.length)} / ${uniqueTerms.length}…`;
+      const result = await api("/api/ai/vocabulary/enrich", {
+        method: "POST",
+        body: JSON.stringify({
+          entries: terms.map((term) => ({ japanese: term, reading: "", vietnamese: "", example: "" }))
+        })
+      });
+      if (!Array.isArray(result.entries) || result.entries.length !== terms.length) {
+        throw new Error("AI chưa trả về đủ từ vựng. Hãy thử lại.");
+      }
+      enrichedEntries.push(...terms.map((term, index) => ({
+        japanese: term,
+        reading: result.entries[index].reading || "",
+        vietnamese: result.entries[index].vietnamese || "",
+        example: result.entries[index].example || ""
+      })));
+    }
+
+    if (previewOnly) {
+      state.pendingImport = { source: "ai", entries: enrichedEntries, duplicatesSkipped: 0 };
+      $("#import-preview-set-name").value = setName;
+      renderImportPreview();
+      $("#import-preview").hidden = false;
+      $("#import-preview").scrollIntoView({ behavior: "smooth", block: "start" });
+      toast("AI đã dịch xong. Kiểm tra bảng xem trước rồi bấm Lưu.", "success");
+      return;
+    }
+
+    if (submitButton) submitButton.textContent = "Đang lưu vào sổ từ…";
+    const saved = await api("/api/vocabulary/import/confirm", {
+      method: "POST",
+      body: JSON.stringify({ setName, entries: enrichedEntries })
+    });
+
+    state.deckFilter = setName;
+    state.vocabPage = 1;
+    $("#ai-vocab-input").value = "";
+    updateAiDetectedTermsPreview();
+
+    const summaryBox = $("#ai-added-summary");
+    if (summaryBox) {
+      const items = saved.entries || enrichedEntries;
+      summaryBox.hidden = false;
+      summaryBox.innerHTML = `
+        <div class="ai-added-head">
+          <strong>✨ AI đã tự dịch &amp; thêm ${saved.imported} từ vào sổ “${escapeHtml(setName)}”</strong>
+          <button type="button" class="mini-action-btn" data-close-ai-summary>Ẩn</button>
+        </div>
+        <div class="ai-added-list">
+          ${items.map((item) => `
+            <div class="ai-added-row">
+              <div><strong lang="ja">${escapeHtml(item.japanese)}</strong> <small lang="ja">${escapeHtml(item.reading || "")}</small></div>
+              <span>${escapeHtml(item.vietnamese || "")}</span>
+              ${item.example ? `<em lang="ja">${escapeHtml(item.example)}</em>` : ""}
+            </div>
+          `).join("")}
+        </div>`;
+    }
+
+    await loadVocabulary();
+    const skipped = saved.duplicatesSkipped || 0;
+    toast(`✨ AI đã tự dịch & thêm ${saved.imported} từ vào sổ “${setName}”${skipped ? ` (bỏ qua ${skipped} từ trùng)` : ""}!`, "success", 4200);
+  } catch (error) {
+    toast(error.message, "error");
+  } finally {
+    if (submitButton) {
+      submitButton.disabled = false;
+      submitButton.textContent = "✨ AI dịch nghĩa, thêm ví dụ & lưu vào sổ";
+    }
+  }
+}
+
+function bindVocabularyWorkspaceExtras() {
+  document.addEventListener("click", (event) => {
+    const modeBtn = event.target.closest("[data-book-mode-btn]");
+    if (modeBtn) {
+      const picker = modeBtn.closest("[data-book-target]");
+      if (picker) setBookTargetMode(picker.dataset.bookTarget, modeBtn.dataset.bookModeBtn);
+      return;
+    }
+
+    const delRow = event.target.closest("[data-remove-import-row]");
+    if (delRow && state.pendingImport) {
+      const idx = Number(delRow.dataset.removeImportRow);
+      const current = readImportPreviewEntries();
+      current.splice(idx, 1);
+      state.pendingImport.entries = current;
+      renderImportPreview();
+      return;
+    }
+
+    if (event.target.closest("[data-close-ai-summary]") && $("#ai-added-summary")) {
+      $("#ai-added-summary").hidden = true;
+      return;
+    }
+
+    const masteryFilterBtn = event.target.closest("[data-mastery-filter]");
+    if (masteryFilterBtn) {
+      state.masteryFilter = masteryFilterBtn.dataset.masteryFilter || "ALL";
+      state.vocabPage = 1;
+      renderVocabulary();
+      return;
+    }
+
+    const wordMasteryBtn = event.target.closest("[data-set-mastery-id]");
+    if (wordMasteryBtn) {
+      updateVocabularyMastery(wordMasteryBtn.dataset.setMasteryId, wordMasteryBtn.dataset.masteryValue);
+      return;
+    }
+
+    const cardMasteryBtn = event.target.closest("[data-flashcard-mastery]");
+    if (cardMasteryBtn) {
+      const entries = studyVocabulary();
+      const current = entries[state.cardIndex];
+      if (current) updateVocabularyMastery(current.id, cardMasteryBtn.dataset.flashcardMastery);
+    }
+  });
+
+  $("#card-flip-btn")?.addEventListener("click", () => $("#flashcard")?.click());
+
+  document.addEventListener("keydown", (event) => {
+    const vocabView = $("#view-vocabulary");
+    if (!vocabView?.classList.contains("active") || state.vocabTab !== "cards") return;
+    if ($("#auth-modal") && !$("#auth-modal").hidden) return;
+    const active = document.activeElement;
+    if (active && (["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName) || active.isContentEditable)) return;
+
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      moveCard(-1);
+    } else if (event.key === "ArrowRight") {
+      event.preventDefault();
+      moveCard(1);
+    } else if (event.key === " " || event.code === "Space") {
+      event.preventDefault();
+      $("#flashcard")?.click();
+    } else if (event.key === "1" || event.key === "2" || event.key === "3") {
+      const entries = studyVocabulary();
+      const current = entries[state.cardIndex];
+      if (!current) return;
+      const statusMap = { "1": "UNLEARNED", "2": "PARTIAL", "3": "MASTERED" };
+      updateVocabularyMastery(current.id, statusMap[event.key]);
+    }
+  });
+
+  $("#import-preview-list")?.addEventListener("input", (event) => {
+    const input = event.target.closest("[data-import-field]");
+    if (!input) return;
+    input.classList.toggle("cell-missing", !input.value.trim());
+  });
+
+  $("#ai-vocab-input")?.addEventListener("input", updateAiDetectedTermsPreview);
+
+  const dropzone = $("#file-dropzone");
+  if (dropzone) {
+    ["dragenter", "dragover"].forEach((evt) => {
+      dropzone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        dropzone.classList.add("is-dragover");
+      });
+    });
+    ["dragleave", "drop"].forEach((evt) => {
+      dropzone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        dropzone.classList.remove("is-dragover");
+      });
+    });
+    dropzone.addEventListener("drop", (e) => {
+      const file = e.dataTransfer?.files?.[0];
+      if (file) processVocabularyImportFile(file, $("#file-input"));
+    });
+  }
+}
+
+document.addEventListener("DOMContentLoaded", bindVocabularyWorkspaceExtras);
+
+function moveCard(direction) {
+  const entries = studyVocabulary();
+  if (!entries.length) return;
+  state.cardIndex = (state.cardIndex + direction + entries.length) % entries.length;
+  $("#flashcard").classList.remove("flipped");
+  renderFlashcard();
+}
+
+function renderFlashcard() {
+  $("#flashcard .card-hint").textContent = "NHẤN ĐỂ XEM ĐÁP ÁN";
+  const entries = studyVocabulary();
+  const stats = computeMasteryStats(entries);
+  const summaryEl = $("#flashcard-mastery-summary");
+  if (summaryEl) {
+    summaryEl.textContent = entries.length ? `Thuộc ${stats.percent}% (${stats.mastered}/${entries.length})` : "Chưa chọn sổ";
+  }
+  const controlsBar = $("#flashcard-mastery-controls");
+  if (!entries.length) {
+    $("#card-progress").textContent = "0 / 0";
+    $("#card-front").textContent = state.studyBook ? "Sổ từ này chưa có từ" : "Hãy chọn một sổ từ";
+    $("#card-reading").textContent = state.studyBook ? "Thêm từ vào sổ để bắt đầu ôn tập" : "Chọn sổ từ bên trên để bắt đầu";
+    $("#card-back").textContent = "";
+    $("#card-example").textContent = "";
+    if (controlsBar) {
+      controlsBar.querySelectorAll("[data-flashcard-mastery]").forEach((btn) => {
+        btn.disabled = true;
+        btn.classList.remove("is-active");
+      });
+    }
+    return;
+  }
+  state.cardIndex %= entries.length;
+  const entry = entries[state.cardIndex];
+  const status = (entry.masteryStatus || "UNLEARNED").toUpperCase();
+  $("#card-progress").textContent = `${state.cardIndex + 1} / ${entries.length}`;
+  $("#card-front").textContent = entry.japanese;
+  $("#card-reading").textContent = entry.reading || "Thử nhớ cách đọc";
+  $("#card-back").textContent = entry.vietnamese || "Chưa thêm nghĩa";
+  $("#card-example").textContent = entry.example || "";
+  if (controlsBar) {
+    controlsBar.querySelectorAll("[data-flashcard-mastery]").forEach((btn) => {
+      btn.disabled = false;
+      btn.classList.toggle("is-active", btn.dataset.flashcardMastery === status);
+    });
+  }
+}
+
+function renderQuiz() {
+  const allEntries = state.quizEntries;
+  const feedback = $("#quiz-feedback");
+  const prompt = $("#quiz-prompt");
+  const options = $("#quiz-options");
+  const summary = $("#quiz-summary");
+  const nextButton = $("#quiz-next");
+  feedback.textContent = "";
+  if (state.quizCompleted) {
+    const total = allEntries.length;
+    const correctPercent = total ? Math.round((state.quizCorrectCount / total) * 100) : 0;
+    const wrongPercent = 100 - correctPercent;
+    const mistakeRows = state.quizMistakeEntries.length
+      ? `<ul class="quiz-review-list">${state.quizMistakeEntries.map((entry) => `
+          <li><strong lang="ja">${escapeHtml(entry.japanese)}</strong><span>${escapeHtml(entry.reading || "Chưa có cách đọc")} · ${escapeHtml(entry.vietnamese || "Chưa có nghĩa")}</span></li>
+        `).join("")}</ul>`
+      : `<p class="quiz-no-mistakes">Không có câu sai ở lượt đầu. Làm tốt lắm!</p>`;
+    $("#quiz-progress").textContent = "Hoàn tất";
+    prompt.hidden = true;
+    options.hidden = true;
+    feedback.hidden = true;
+    summary.hidden = false;
+    summary.innerHTML = `
+      <div class="quiz-result-heading"><p class="eyebrow">KẾT QUẢ LƯỢT ĐẦU</p><h3>Bạn đã hoàn thành bài quiz</h3></div>
+      <div class="quiz-result-grid">
+        <div class="quiz-result-stat is-correct"><span>Đúng</span><strong>${correctPercent}%</strong><small>${state.quizCorrectCount} / ${total} câu</small></div>
+        <div class="quiz-result-stat is-wrong"><span>Sai</span><strong>${wrongPercent}%</strong><small>${state.quizMistakeEntries.length} / ${total} câu</small></div>
+      </div>
+      <section class="quiz-attention"><h4>Câu nên chú ý</h4>${mistakeRows}</section>
+      <p class="quiz-retry-note">Tỉ lệ tính theo lượt đầu. Các câu sai đã được làm lại và trả lời đúng trước khi kết thúc.</p>`;
+    nextButton.disabled = false;
+    nextButton.textContent = "Làm lại bài kiểm tra";
+    return;
+  }
+  prompt.hidden = false;
+  options.hidden = false;
+  feedback.hidden = false;
+  summary.hidden = true;
+  if (state.quizRound === "initial" && allEntries.length < 2) {
+    $("#quiz-progress").textContent = "";
+    $("#quiz-word").textContent = state.studyBook
+      ? allEntries.length ? allEntries[0].japanese : "Sổ từ cần thêm nghĩa"
+      : "Hãy chọn một sổ từ";
+    $("#quiz-reading").textContent = state.studyBook
+      ? "Thêm nghĩa tiếng Việt cho ít nhất 2 từ trong sổ đã chọn để bắt đầu trắc nghiệm."
+      : "Chọn sổ từ bên trên để bắt đầu trắc nghiệm.";
+    options.innerHTML = "";
+    nextButton.disabled = true;
+    return;
+  }
+  if (state.quizRound === "initial" && state.quizIndex >= allEntries.length) {
+    if (state.quizMistakeEntries.length) {
+      state.quizRound = "retry";
+      state.quizRetryEntries = [...state.quizMistakeEntries];
+      state.quizIndex = 0;
+    } else {
+      state.quizCompleted = true;
+      renderQuiz();
+      return;
+    }
+  }
+  if (state.quizRound === "retry" && !state.quizRetryEntries.length) {
+    state.quizCompleted = true;
+    renderQuiz();
+    return;
+  }
+  const entries = state.quizRound === "retry" ? state.quizRetryEntries : allEntries;
+  state.quizIndex %= entries.length;
+  state.quizAnswered = false;
+  state.quizLastAnswerCorrect = false;
+  nextButton.disabled = true;
+  nextButton.textContent = state.quizRound === "retry"
+    ? "Câu tiếp theo →"
+    : state.quizIndex === entries.length - 1 ? "Hoàn thành lượt này" : "Câu tiếp theo →";
+  const answer = entries[state.quizIndex];
+  const distractors = shuffled(allEntries.filter((entry) => entry.id !== answer.id)).slice(0, 3);
+  state.quizOptions = shuffled([{ entry: answer, correct: true }, ...distractors.map((entry) => ({ entry, correct: false }))]);
+  $("#quiz-progress").textContent = state.quizRound === "retry"
+    ? `Ôn câu sai ${state.quizIndex + 1} / ${entries.length}`
+    : `${state.quizIndex + 1} / ${entries.length}`;
+  $("#quiz-word").textContent = answer.japanese;
+  $("#quiz-reading").textContent = answer.reading || "Chọn nghĩa tiếng Việt phù hợp";
+  options.innerHTML = state.quizOptions.map((option, index) =>
+    `<button class="quiz-option" type="button" data-option="${index}">${escapeHtml(option.entry.vietnamese || "Chưa có nghĩa")}</button>`
+  ).join("");
+}
+
+function answerQuiz(event) {
+  const button = event.target.closest("[data-option]");
+  if (!button || button.disabled || state.quizAnswered || state.quizCompleted) return;
+  state.quizAnswered = true;
+  const option = state.quizOptions[Number(button.dataset.option)];
+  if (!option) return;
+  const correct = state.quizOptions.find((item) => item.correct)?.entry;
+  if (!correct) return;
+  state.quizLastAnswerCorrect = option.correct;
+  const buttons = [...$("#quiz-options").querySelectorAll(".quiz-option")];
+  buttons.forEach((item) => { item.disabled = true; });
+  button.classList.add(option.correct ? "correct" : "incorrect");
+  if (option.correct && state.quizRound === "initial") state.quizCorrectCount++;
+  if (!option.correct) {
+    const correctIndex = state.quizOptions.findIndex((item) => item.correct);
+    buttons[correctIndex]?.classList.add("correct");
+    if (state.quizRound === "initial" && !state.quizMistakeEntries.some((entry) => entry.id === correct.id)) {
+      state.quizMistakeEntries.push(correct);
+    }
+  }
+  $("#quiz-feedback").textContent = option.correct
+    ? state.quizRound === "retry"
+      ? `Chính xác! Đã hoàn thành câu cần ôn. ${correct.example || ""}`
+      : `Chính xác! ${correct.example || "Tiếp tục ôn tập để ghi nhớ lâu hơn."}`
+    : state.quizRound === "retry"
+      ? `Chưa đúng — đáp án là: ${correct.vietnamese || correct.japanese}. Câu này vẫn cần làm lại.`
+      : `Chưa đúng — đáp án là: ${correct.vietnamese || correct.japanese}. Câu này sẽ xuất hiện ở lượt ôn lại.`;
+  if (state.quizRound === "initial" && state.quizIndex === state.quizEntries.length - 1) {
+    $("#quiz-next").textContent = state.quizMistakeEntries.length ? "Làm lại câu sai" : "Xem kết quả";
+  } else if (state.quizRound === "retry" && option.correct && state.quizRetryEntries.length === 1) {
+    $("#quiz-next").textContent = "Xem kết quả";
+  }
+  $("#quiz-next").disabled = false;
+}
+
+function advanceQuiz() {
+  if (state.quizCompleted) {
+    resetQuiz();
+  } else if (state.quizAnswered) {
+    if (state.quizRound === "retry") {
+      if (state.quizLastAnswerCorrect) {
+        state.quizRetryEntries.splice(state.quizIndex, 1);
+        if (!state.quizRetryEntries.length) state.quizCompleted = true;
+        else if (state.quizIndex >= state.quizRetryEntries.length) state.quizIndex = 0;
+      } else {
+        state.quizIndex = (state.quizIndex + 1) % state.quizRetryEntries.length;
+      }
+    } else {
+      state.quizIndex++;
+    }
+  } else {
+    return;
+  }
+  renderQuiz();
+}
+
+function resetQuiz() {
+  state.quizIndex = 0;
+  state.quizCorrectCount = 0;
+  state.quizAnswered = false;
+  state.quizCompleted = false;
+  state.quizRound = "initial";
+  state.quizEntries = studyVocabulary().filter((entry) => entry.vietnamese?.trim());
+  state.quizMistakeEntries = [];
+  state.quizRetryEntries = [];
+  state.quizLastAnswerCorrect = false;
+}
+
+async function analyzeVocabularyEntry(button) {
+  const entry = state.vocabulary.find((item) => String(item.id) === button.dataset.analyzeWord);
+  if (!entry) return toast("Không tìm thấy từ cần phân tích.", "error");
+  const card = button.closest(".vocab-item");
+  const result = card.querySelector("[data-ai-result]");
+  button.disabled = true;
+  button.textContent = "Đang phân tích…";
+  result.hidden = false;
+  result.textContent = "Đang phân tích riêng từ này theo ngữ cảnh JLPT…";
+  try {
+    const response = await api("/api/ai/analyze", {
+      method: "POST",
+      body: JSON.stringify({
+        terms: [[entry.japanese, entry.reading, entry.vietnamese].filter(Boolean).join(" — ")]
+      })
+    });
+    const item = response.items?.[0];
+    if (!item) throw new Error("AI không trả về nội dung phân tích cho từ này.");
+    result.innerHTML = `
+      <strong lang="ja">${escapeHtml(item.term)} <span>${escapeHtml(item.reading)}</span></strong>
+      <dl>
+        <div><dt>Hán Việt</dt><dd>${escapeHtml(item.hanViet)}</dd></div>
+        <div><dt>Âm On</dt><dd>${escapeHtml(item.onYomi)}</dd></div>
+        <div><dt>Âm Kun</dt><dd>${escapeHtml(item.kunYomi)}</dd></div>
+      </dl>
+      <p lang="ja">${escapeHtml(item.exampleJa)}</p>
+      <p>${escapeHtml(item.exampleVi)}</p>
+      <small><b>Ngữ cảnh Mondai JLPT:</b> ${escapeHtml(item.jlptContext)}</small>`;
+    toast(`Đã phân tích từ ${entry.japanese}.`, "success");
+  } catch (error) {
+    result.textContent = error.message;
+    toast(error.message, "error");
+  } finally {
+    button.disabled = false;
+    button.textContent = "✦ Phân tích lại";
+  }
+}
