@@ -514,7 +514,7 @@ function bindStudyRoomExtras() {
     studyExtras.selectedWisdomStationId = btn.dataset.stampId;
     const elapsed = Math.max(0, Math.floor((Date.now() - (state.roomTotalSnapshotAt || Date.now())) / 1000));
     const projectedTotal = state.roomTotalStudySeconds + (elapsed * (state.roomActiveCount || 0));
-    renderStationStamps(projectedTotal);
+    renderStationStamps(projectedTotal, state.roomGoalHours);
   });
 
   $("#station-wisdom-card")?.addEventListener("click", (event) => {
@@ -1107,10 +1107,12 @@ function renderJourneyProgress(totalSeconds, goalHours) {
     $("#micro-milestone-fill").style.width = `${Math.round(stepPct)}%`;
   }
 
-  renderStationStamps(safeTotal);
+  renderStationStamps(safeTotal, safeGoal);
 }
 
-function renderStationStamps(totalSeconds) {
+function renderStationStamps(totalSeconds, goalHours) {
+  const safeGoal = Math.max(1, Number(goalHours ?? state.roomGoalHours) || 25);
+  totalSeconds = Math.max(0, Number(totalSeconds) || 0);
   const country = studyExtras.roomCountry;
   const route = buildRouteStations(country, studyExtras.originStation, studyExtras.destinationStation);
   const liveRatio = currentLiveTrainRatio();
@@ -1243,11 +1245,12 @@ async function joinStudyRoom(roomId) {
     $("#study-room-lobby").hidden = true;
     $("#study-room-detail").hidden = false;
     window.kotobaRealtime?.send({ type: "study-subscribe", roomId });
-    renderStudyRoom(room);
+    // Start presence heartbeat + clocks BEFORE rendering so a render error can never stop them.
     clearInterval(state.studyRoomPoll);
     state.studyRoomPoll = setInterval(refreshStudyRoom, 8000);
     clearInterval(state.studyRoomClockInterval);
     state.studyRoomClockInterval = setInterval(updateStudyRoomLiveClock, 1000);
+    renderStudyRoom(room);
     updateStudyRoomLiveClock();
     toast("Bạn đã lên tàu học tập. Thời gian học đang được ghi nhận!", "success");
   } catch (error) {
@@ -1319,8 +1322,17 @@ function renderStudyRoom(room) {
   if (room.myUserId != null) state.roomMyUserId = room.myUserId;
 
   $("#journey-total-time").textContent = `${formatStudyDuration(state.roomTotalStudySeconds)} đã học chung`;
-  renderJourneyProgress(state.roomTotalStudySeconds, state.roomGoalHours);
   renderStudyRoomLeaderboard(state.roomMyUserId);
+  safeRenderJourney(state.roomTotalStudySeconds, state.roomGoalHours);
+}
+
+function safeRenderJourney(totalSeconds, goalHours) {
+  try {
+    renderJourneyProgress(totalSeconds, goalHours);
+  } catch (error) {
+    console.error("Study room journey render error:", error);
+    startTrainAnimationLoop();
+  }
 }
 
 function renderStudyRoomLeaderboard(myUserId) {
@@ -1356,8 +1368,8 @@ function updateRoomTimerDisplay() {
   const elapsedRealtimeSeconds = Math.max(0, Math.floor((Date.now() - (state.roomTotalSnapshotAt || Date.now())) / 1000));
   const projectedTotal = state.roomTotalStudySeconds + (elapsedRealtimeSeconds * (state.roomActiveCount || 0));
   $("#journey-total-time").textContent = `${formatStudyDuration(projectedTotal)} đã học chung`;
-  renderJourneyProgress(projectedTotal, state.roomGoalHours);
   renderStudyRoomLeaderboard(state.roomMyUserId);
+  safeRenderJourney(projectedTotal, state.roomGoalHours);
 }
 
 async function toggleStudyRoomTimer() {

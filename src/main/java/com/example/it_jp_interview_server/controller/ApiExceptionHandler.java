@@ -10,6 +10,10 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.Map;
 
@@ -36,6 +40,23 @@ public class ApiExceptionHandler {
     public ResponseEntity<Map<String, String>> handleUploadTooLarge(MaxUploadSizeExceededException exception) {
         log.warn("Multipart upload rejected because the file exceeds the configured size limit", exception);
         return error(HttpStatus.CONTENT_TOO_LARGE, "File vượt quá giới hạn tải lên.");
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<Map<String, String>> handleNotFound(NoResourceFoundException exception) {
+        log.warn("No endpoint/resource for {}", exception.getResourcePath());
+        return error(HttpStatus.NOT_FOUND,
+                "Không tìm thấy API/tài nguyên. Nếu vừa cập nhật code, hãy khởi động lại server.");
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<Map<String, String>> handleMethodNotAllowed(HttpRequestMethodNotSupportedException exception) {
+        return error(HttpStatus.METHOD_NOT_ALLOWED, "Phương thức HTTP không được hỗ trợ cho API này.");
+    }
+
+    @ExceptionHandler({MissingServletRequestParameterException.class, MethodArgumentTypeMismatchException.class})
+    public ResponseEntity<Map<String, String>> handleBadParam(Exception exception) {
+        return error(HttpStatus.BAD_REQUEST, "Tham số yêu cầu không hợp lệ.");
     }
 
     @ExceptionHandler(Exception.class)

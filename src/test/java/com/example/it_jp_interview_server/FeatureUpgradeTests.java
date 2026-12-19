@@ -881,6 +881,68 @@ class FeatureUpgradeTests {
                 .andExpect(jsonPath("$.replyJa").isNotEmpty());
     }
 
+    @Test
+    void kaiwaRtcConfigAndConsistentRoomTopicAnd404Work() throws Exception {
+        MvcResult u1 = register("rtc-a@example.com", "Hung");
+        MockHttpSession s1 = (MockHttpSession) u1.getRequest().getSession(false);
+        String c1 = objectMapper.readTree(u1.getResponse().getContentAsString()).path("csrfToken").asString();
+
+        MvcResult u2 = register("rtc-b@example.com", "Quynh");
+        MockHttpSession s2 = (MockHttpSession) u2.getRequest().getSession(false);
+        String c2 = objectMapper.readTree(u2.getResponse().getContentAsString()).path("csrfToken").asString();
+
+        mockMvc.perform(get("/api/kaiwa/rtc-config").session(s1))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.iceServers.length()").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)))
+                .andExpect(jsonPath("$.adaptiveProfiles.duo.maxVideoKbps").value(1200))
+                .andExpect(jsonPath("$.maxP2pPeers").value(4));
+
+        // Deterministic starterTopic across both matched peers
+        mockMvc.perform(post("/api/kaiwa/match/start")
+                        .session(s1).header("X-CSRF-TOKEN", c1).contentType(APPLICATION_JSON)
+                        .content("""
+                                {"jlptLevel":"ANY","callMode":"VIDEO","topic":""}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SEARCHING"));
+
+        MvcResult m2 = mockMvc.perform(post("/api/kaiwa/match/start")
+                        .session(s2).header("X-CSRF-TOKEN", c2).contentType(APPLICATION_JSON)
+                        .content("""
+                                {"jlptLevel":"ANY","callMode":"VIDEO","topic":""}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("MATCHED"))
+                .andReturn();
+
+        JsonNode m2Json = objectMapper.readTree(m2.getResponse().getContentAsString());
+        long roomId = m2Json.path("room").path("id").asLong();
+        String topicForUser2 = m2Json.path("room").path("starterTopic").path("id").asString();
+
+        MvcResult pollU1 = mockMvc.perform(get("/api/kaiwa/match/status").session(s1))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("MATCHED"))
+                .andReturn();
+        String topicForUser1 = objectMapper.readTree(pollU1.getResponse().getContentAsString())
+                .path("room").path("starterTopic").path("id").asString();
+
+        org.junit.jupiter.api.Assertions.assertFalse(topicForUser1.isBlank());
+        org.junit.jupiter.api.Assertions.assertEquals(topicForUser2, topicForUser1);
+
+        // Missing API route returns 404 (not 500)
+        mockMvc.perform(get("/api/non-existent-endpoint-check").session(s1))
+                .andExpect(status().isNotFound());
+
+        // Public health check returns UP + db UP (no auth required)
+        mockMvc.perform(get("/api/health"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UP"))
+                .andExpect(jsonPath("$.db").value("UP"));
+
+        mockMvc.perform(post("/api/kaiwa/rooms/" + roomId + "/leave").session(s1).header("X-CSRF-TOKEN", c1))
+                .andExpect(status().isOk());
+    }
+
     private MvcResult register(String email, String name) throws Exception {
         return mockMvc.perform(post("/api/auth/register")
                         .contentType(APPLICATION_JSON)

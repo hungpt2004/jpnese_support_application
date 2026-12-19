@@ -3,17 +3,18 @@ services:
     image: mysql:8.4
     restart: unless-stopped
     environment:
-      MYSQL_DATABASE: itjp_interview
-      MYSQL_USER: kotoba
+      MYSQL_DATABASE: ${DB_NAME:-itjp_interview}
+      MYSQL_USER: ${DB_USERNAME:-kotoba}
       MYSQL_PASSWORD: ${DB_PASSWORD:?Set a strong DB_PASSWORD in .env}
-      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:?Set a strong DB_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-${DB_PASSWORD:?Set a strong DB_PASSWORD in .env}}
     volumes:
       - mysql-data:/var/lib/mysql
+      - ./deploy/mysql/my.cnf:/etc/mysql/conf.d/kotoba.cnf:ro
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
       interval: 10s
       timeout: 5s
-      retries: 12
+      retries: 15
       start_period: 30s
 
   app:
@@ -23,9 +24,11 @@ services:
     restart: unless-stopped
     environment:
       PORT: 8080
-      DB_URL: jdbc:mysql://mysql:3306/itjp_interview?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Tokyo
-      DB_USERNAME: kotoba
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-render}
+      DB_URL: jdbc:mysql://mysql:3306/${DB_NAME:-itjp_interview}?useSSL=false&allowPublicKeyRetrieval=true&useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Tokyo
+      DB_USERNAME: ${DB_USERNAME:-kotoba}
       DB_PASSWORD: ${DB_PASSWORD:?Set a strong DB_PASSWORD in .env}
+      DB_POOL_MAX: ${DB_POOL_MAX:-10}
       AI_API_KEY: ${AI_API_KEY:-}
       AI_BASE_URL: ${AI_BASE_URL:-https://api.cohere.ai/compatibility/v1}
       AI_MODEL: ${AI_MODEL:-command-a-plus-05-2026}
@@ -35,11 +38,27 @@ services:
       CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
       CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
       CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
+      CARTO_MAP_API_KEY: ${CARTO_MAP_API_KEY:-cb1_5sag_1_f47d6d96d75743d44e126ba7}
+      RTC_STUN_URLS: ${RTC_STUN_URLS:-stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302,stun:stun2.l.google.com:19302}
+      RTC_TURN_URL: ${RTC_TURN_URL:-}
+      RTC_TURN_USERNAME: ${RTC_TURN_USERNAME:-}
+      RTC_TURN_CREDENTIAL: ${RTC_TURN_CREDENTIAL:-}
+      RTC_SFU_MODE: ${RTC_SFU_MODE:-auto}
+      RTC_SFU_URL: ${RTC_SFU_URL:-}
+      RTC_MAX_P2P_PEERS: ${RTC_MAX_P2P_PEERS:-4}
+      WS_ALLOWED_ORIGINS: ${WS_ALLOWED_ORIGINS:-}
       COOKIE_SECURE: "true"
       SERVER_FORWARD_HEADERS_STRATEGY: framework
+      JAVA_OPTS: ${JAVA_OPTS:--XX:MaxRAMPercentage=75.0 -XX:+UseG1GC}
     depends_on:
       mysql:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/api/health >/dev/null || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
 
   caddy:
     image: caddy:2-alpine
@@ -55,7 +74,25 @@ services:
       - caddy-data:/data
       - caddy-config:/config
     depends_on:
-      - app
+      app:
+        condition: service_healthy
+
+  # Optional self-hosted TURN server for FaceTime over 4G / strict corporate firewalls.
+  # Enable with: docker compose --env-file .env -f docker-compose.prod.yml --profile turn up -d
+  coturn:
+    image: coturn/coturn:4.6-alpine
+    profiles: ["turn"]
+    restart: unless-stopped
+    network_mode: host
+    command:
+      - -n
+      - --log-file=stdout
+      - --lt-cred-mech
+      - --fingerprint
+      - --realm=${DOMAIN:?Set DOMAIN in .env}
+      - --user=${RTC_TURN_USERNAME:-kotoba}:${RTC_TURN_CREDENTIAL:-change-me-turn-secret}
+      - --min-port=49160
+      - --max-port=49200
 
 volumes:
   mysql-data:

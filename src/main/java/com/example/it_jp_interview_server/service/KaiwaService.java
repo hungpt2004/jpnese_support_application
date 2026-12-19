@@ -13,6 +13,7 @@ import com.example.it_jp_interview_server.repository.KaiwaRoomMemberRepository;
 import com.example.it_jp_interview_server.repository.KaiwaRoomRepository;
 import com.example.it_jp_interview_server.repository.UserKaiwaWalletRepository;
 import com.example.it_jp_interview_server.repository.UserRewardWalletRepository;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -248,6 +249,14 @@ public class KaiwaService {
     private final Object matchLock = new Object();
     private final List<MatchTicket> waitingQueue = new ArrayList<>();
 
+    private final String stunUrlsRaw;
+    private final String turnUrl;
+    private final String turnUsername;
+    private final String turnCredential;
+    private final String sfuMode;
+    private final String sfuUrl;
+    private final int maxP2pPeers;
+
     public KaiwaService(
             KaiwaRoomRepository roomRepository,
             KaiwaRoomMemberRepository memberRepository,
@@ -255,7 +264,14 @@ public class KaiwaService {
             KaiwaBookingRepository bookingRepository,
             UserRewardWalletRepository rewardWalletRepository,
             RealtimeSessionRegistry realtimeRegistry,
-            OpenAiService openAiService
+            OpenAiService openAiService,
+            @Value("${app.rtc.stun-urls:stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302,stun:stun2.l.google.com:19302}") String stunUrlsRaw,
+            @Value("${app.rtc.turn-url:}") String turnUrl,
+            @Value("${app.rtc.turn-username:}") String turnUsername,
+            @Value("${app.rtc.turn-credential:}") String turnCredential,
+            @Value("${app.rtc.sfu-mode:auto}") String sfuMode,
+            @Value("${app.rtc.sfu-url:}") String sfuUrl,
+            @Value("${app.rtc.max-p2p-peers:4}") int maxP2pPeers
     ) {
         this.roomRepository = roomRepository;
         this.memberRepository = memberRepository;
@@ -264,6 +280,54 @@ public class KaiwaService {
         this.rewardWalletRepository = rewardWalletRepository;
         this.realtimeRegistry = realtimeRegistry;
         this.openAiService = openAiService;
+        this.stunUrlsRaw = stunUrlsRaw == null ? "" : stunUrlsRaw.trim();
+        this.turnUrl = turnUrl == null ? "" : turnUrl.trim();
+        this.turnUsername = turnUsername == null ? "" : turnUsername.trim();
+        this.turnCredential = turnCredential == null ? "" : turnCredential.trim();
+        this.sfuMode = sfuMode == null || sfuMode.isBlank() ? "auto" : sfuMode.trim().toLowerCase(Locale.ROOT);
+        this.sfuUrl = sfuUrl == null ? "" : sfuUrl.trim();
+        this.maxP2pPeers = Math.max(2, Math.min(8, maxP2pPeers));
+    }
+
+    public Map<String, Object> rtcConfig() {
+        List<Map<String, Object>> iceServers = new ArrayList<>();
+        List<String> stunList = new ArrayList<>();
+        if (!stunUrlsRaw.isBlank()) {
+            for (String item : stunUrlsRaw.split(",")) {
+                String trimmed = item.trim();
+                if (!trimmed.isBlank()) stunList.add(trimmed);
+            }
+        }
+        if (stunList.isEmpty()) {
+            stunList.add("stun:stun.l.google.com:19302");
+            stunList.add("stun:stun1.l.google.com:19302");
+        }
+        iceServers.add(Map.of("urls", stunList));
+
+        boolean turnConfigured = !turnUrl.isBlank();
+        if (turnConfigured) {
+            Map<String, Object> turnEntry = new LinkedHashMap<>();
+            turnEntry.put("urls", turnUrl);
+            if (!turnUsername.isBlank()) turnEntry.put("username", turnUsername);
+            if (!turnCredential.isBlank()) turnEntry.put("credential", turnCredential);
+            iceServers.add(turnEntry);
+        }
+
+        Map<String, Object> config = new LinkedHashMap<>();
+        config.put("iceServers", iceServers);
+        config.put("iceCandidatePoolSize", 4);
+        config.put("turnConfigured", turnConfigured);
+        config.put("sfuMode", sfuMode);
+        config.put("sfuConfigured", !sfuUrl.isBlank());
+        config.put("sfuUrl", sfuUrl);
+        config.put("maxP2pPeers", maxP2pPeers);
+        config.put("adaptiveProfiles", Map.of(
+                "duo", Map.of("width", 1280, "height", 720, "fps", 30, "maxVideoKbps", 1200, "maxAudioKbps", 48),
+                "smallGroup", Map.of("width", 640, "height", 480, "fps", 24, "maxVideoKbps", 500, "maxAudioKbps", 36),
+                "largeGroup", Map.of("width", 480, "height", 360, "fps", 15, "maxVideoKbps", 250, "maxAudioKbps", 28),
+                "saver", Map.of("width", 480, "height", 270, "fps", 15, "maxVideoKbps", 220, "maxAudioKbps", 24)
+        ));
+        return config;
     }
 
     @Transactional
@@ -557,6 +621,7 @@ public class KaiwaService {
             String topic,
             Long avoidPartnerId
     ) {
+        recentMatchesByUserId.remove(user.getId());
         String level = normalizeLevel(jlptLevel, "ANY");
         String mode = normalizeCallMode(callMode);
         String cleanTopic = limit(topic == null || topic.isBlank() ? pickRandomTopic(level).title() : topic, 180);
@@ -625,18 +690,26 @@ public class KaiwaService {
         Map<String, Object> roomForSecond = roomDetails(room, user.getId());
         roomForSecond.put("initiatorUserId", initiatorUserId);
 
-        realtimeRegistry.sendToUser(matchedTicket.userId(), Map.of(
+        Map<String, Object> firstPayload = Map.of(
                 "type", "kaiwa-match-found",
                 "room", roomForFirst,
                 "initiatorUserId", initiatorUserId,
                 "partner", Map.of("userId", user.getId(), "name", user.getDisplayName())
-        ));
-        realtimeRegistry.sendToUser(user.getId(), Map.of(
+        );
+        Map<String, Object> secondPayload = Map.of(
                 "type", "kaiwa-match-found",
                 "room", roomForSecond,
                 "initiatorUserId", initiatorUserId,
                 "partner", Map.of("userId", matchedTicket.userId(), "name", matchedTicket.displayName())
-        ));
+        );
+        long expiresAt = System.currentTimeMillis() + 60_000L;
+        recentMatchesByUserId.put(matchedTicket.userId(), new PendingMatch(firstPayload, expiresAt));
+        Long firstUserId = matchedTicket.userId();
+        Long secondUserId = user.getId();
+        afterCommit(() -> {
+            realtimeRegistry.sendToUser(firstUserId, firstPayload);
+            realtimeRegistry.sendToUser(secondUserId, secondPayload);
+        });
 
         return Map.of(
                 "status", "MATCHED",
@@ -647,13 +720,40 @@ public class KaiwaService {
     }
 
     public Map<String, Object> cancelRandomMatch(Long userId) {
+        recentMatchesByUserId.remove(userId);
         synchronized (matchLock) {
             waitingQueue.removeIf(ticket -> Objects.equals(ticket.userId(), userId));
         }
         return Map.of("status", "CANCELLED");
     }
 
+    private record PendingMatch(Map<String, Object> payload, long expiresAtEpochMs) {
+    }
+
+    private final java.util.concurrent.ConcurrentHashMap<Long, PendingMatch> recentMatchesByUserId =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static void afterCommit(Runnable action) {
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            action.run();
+                        }
+                    });
+        } else {
+            action.run();
+        }
+    }
+
     public Map<String, Object> matchStatus(Long userId) {
+        PendingMatch pending = recentMatchesByUserId.remove(userId);
+        if (pending != null && pending.expiresAtEpochMs() > System.currentTimeMillis()) {
+            Map<String, Object> result = new java.util.LinkedHashMap<>(pending.payload());
+            result.put("status", "MATCHED");
+            return result;
+        }
         synchronized (matchLock) {
             for (MatchTicket ticket : waitingQueue) {
                 if (Objects.equals(ticket.userId(), userId)) {
@@ -953,7 +1053,7 @@ public class KaiwaService {
         map.put("myUserId", currentUserId);
         map.put("peers", peers);
         map.put("pendingRequests", pendingRequests);
-        map.put("starterTopic", pickRandomTopic(room.getJlptLevel()));
+        map.put("starterTopic", pickTopicForRoom(room));
         if (room.getCelebrityCode() != null) {
             CELEBRITIES.stream()
                     .filter(c -> c.code().equals(room.getCelebrityCode()))
@@ -994,6 +1094,23 @@ public class KaiwaService {
         map.put("status", b.getStatus());
         map.put("createdAt", b.getCreatedAt());
         return map;
+    }
+
+    private TopicCard pickTopicForRoom(KaiwaRoom room) {
+        if (room != null && room.getTopic() != null && !room.getTopic().isBlank()) {
+            for (TopicCard card : TOPICS) {
+                if (card.title().equalsIgnoreCase(room.getTopic().trim())) {
+                    return card;
+                }
+            }
+        }
+        String level = room == null ? "N3" : room.getJlptLevel();
+        List<TopicCard> matching = TOPICS.stream()
+                .filter(t -> t.level().equalsIgnoreCase(level))
+                .toList();
+        List<TopicCard> pool = matching.isEmpty() ? TOPICS : matching;
+        long seed = room != null && room.getId() != null ? Math.abs(room.getId()) : 0L;
+        return pool.get((int) (seed % pool.size()));
     }
 
     private TopicCard pickRandomTopic(String level) {

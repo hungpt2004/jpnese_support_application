@@ -43,6 +43,8 @@ public class RealtimeWebSocketHandler extends TextWebSocketHandler {
             session.close(CloseStatus.POLICY_VIOLATION);
             return;
         }
+        session.setTextMessageSizeLimit(256 * 1024);
+        session.setBinaryMessageSizeLimit(256 * 1024);
         registry.register(session, userId);
         registry.sendToSession(session.getId(), Map.of(
                 "type", "connected",
@@ -90,7 +92,10 @@ public class RealtimeWebSocketHandler extends TextWebSocketHandler {
                     if (roomId > 0) registry.unsubscribeKaiwaRoom(session.getId(), roomId);
                 }
                 case "webrtc-offer", "webrtc-answer", "webrtc-ice" -> handleWebRtcSignaling(userId, type, payload);
+                case "kaiwa-peer-ready" -> handlePeerReady(session, userId, payload);
                 case "kaiwa-media-state" -> handleMediaState(userId, payload);
+                case "kaiwa-hand-raise" -> handleHandRaise(userId, payload);
+                case "kaiwa-subtitle" -> handleKaiwaSubtitle(userId, payload);
                 case "kaiwa-chat" -> handleKaiwaChat(userId, payload);
                 case "kaiwa-reaction" -> handleKaiwaReaction(userId, payload);
                 case "kaiwa-topic" -> handleKaiwaTopic(userId, payload);
@@ -151,6 +156,25 @@ public class RealtimeWebSocketHandler extends TextWebSocketHandler {
         registry.sendToUser(targetUserId, relay);
     }
 
+    private void handlePeerReady(WebSocketSession session, Long userId, JsonNode payload) {
+        long roomId = payload.path("roomId").asLong(-1);
+        if (roomId <= 0) return;
+        KaiwaService kaiwa = kaiwaServiceProvider.getIfAvailable();
+        if (kaiwa == null || !kaiwa.isApprovedMember(roomId, userId)) return;
+
+        registry.subscribeKaiwaRoom(session.getId(), roomId);
+        registry.broadcastToKaiwaRoom(roomId, Map.of(
+                "type", "kaiwa-peer-ready",
+                "roomId", roomId,
+                "userId", userId,
+                "name", kaiwa.displayNameFor(roomId, userId),
+                "micOn", payload.path("micOn").asBoolean(true),
+                "camOn", payload.path("camOn").asBoolean(false),
+                "screenSharing", payload.path("screenSharing").asBoolean(false),
+                "handRaised", payload.path("handRaised").asBoolean(false)
+        ), userId);
+    }
+
     private void handleMediaState(Long userId, JsonNode payload) {
         long roomId = payload.path("roomId").asLong(-1);
         if (roomId <= 0) return;
@@ -163,8 +187,41 @@ public class RealtimeWebSocketHandler extends TextWebSocketHandler {
                 "userId", userId,
                 "micOn", payload.path("micOn").asBoolean(true),
                 "camOn", payload.path("camOn").asBoolean(true),
-                "screenSharing", payload.path("screenSharing").asBoolean(false)
+                "screenSharing", payload.path("screenSharing").asBoolean(false),
+                "handRaised", payload.path("handRaised").asBoolean(false)
         ), userId);
+    }
+
+    private void handleHandRaise(Long userId, JsonNode payload) {
+        long roomId = payload.path("roomId").asLong(-1);
+        if (roomId <= 0) return;
+        KaiwaService kaiwa = kaiwaServiceProvider.getIfAvailable();
+        if (kaiwa == null || !kaiwa.isApprovedMember(roomId, userId)) return;
+
+        registry.broadcastToKaiwaRoom(roomId, Map.of(
+                "type", "kaiwa-hand-raise",
+                "roomId", roomId,
+                "userId", userId,
+                "name", kaiwa.displayNameFor(roomId, userId),
+                "raised", payload.path("raised").asBoolean(false)
+        ), null);
+    }
+
+    private void handleKaiwaSubtitle(Long userId, JsonNode payload) {
+        long roomId = payload.path("roomId").asLong(-1);
+        String text = safeText(payload.path("text").asString(""), 240);
+        if (roomId <= 0 || text.isBlank()) return;
+        KaiwaService kaiwa = kaiwaServiceProvider.getIfAvailable();
+        if (kaiwa == null || !kaiwa.isApprovedMember(roomId, userId)) return;
+
+        registry.broadcastToKaiwaRoom(roomId, Map.of(
+                "type", "kaiwa-subtitle",
+                "roomId", roomId,
+                "senderId", userId,
+                "senderName", kaiwa.displayNameFor(roomId, userId),
+                "text", text,
+                "isFinal", payload.path("isFinal").asBoolean(false)
+        ), null);
     }
 
     private void handleKaiwaChat(Long userId, JsonNode payload) {

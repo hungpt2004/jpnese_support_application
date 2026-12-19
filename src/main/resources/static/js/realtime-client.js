@@ -18,6 +18,13 @@
     });
   }
 
+  function offlineLabel() {
+    if (reconnectAttempt >= 3) {
+      return `🔴 Không kết nối được máy chủ realtime — đang thử lại (lần ${reconnectAttempt})… Hãy kiểm tra backend đã chạy chưa.`;
+    }
+    return "🟡 Đang kết nối Realtime…";
+  }
+
   function updateStatusIndicators(connected) {
     const note = document.querySelector("#room-live-note");
     if (note) {
@@ -28,7 +35,9 @@
     const kaiwaWs = document.querySelector("#kaiwa-ws-pill");
     if (kaiwaWs) {
       kaiwaWs.classList.toggle("is-online", connected);
-      kaiwaWs.textContent = connected ? "🟢 Realtime WebSocket đã kết nối" : "🟡 Đang kết nối Realtime…";
+      kaiwaWs.classList.toggle("is-offline", !connected && reconnectAttempt >= 3);
+      kaiwaWs.textContent = connected ? "🟢 Realtime WebSocket đã kết nối" : offlineLabel();
+      kaiwaWs.title = connected ? "" : "Bấm để thử kết nối lại ngay";
     }
   }
 
@@ -84,8 +93,9 @@
 
   function scheduleReconnect() {
     clearTimeout(reconnectTimer);
-    reconnectAttempt = Math.min(reconnectAttempt + 1, 5);
-    const delay = Math.min(6000, 1200 * reconnectAttempt);
+    reconnectAttempt += 1;
+    updateStatusIndicators(false);
+    const delay = Math.min(10000, 1200 * Math.min(reconnectAttempt, 8));
     reconnectTimer = setTimeout(() => connect(), delay);
   }
 
@@ -125,7 +135,22 @@
     return Boolean(socket && socket.readyState === WebSocket.OPEN);
   }
 
+  function reconnectNow() {
+    if (isConnected()) return;
+    clearTimeout(reconnectTimer);
+    connect();
+  }
+
+  window.addEventListener("online", reconnectNow);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") reconnectNow();
+  });
+  document.addEventListener("click", (event) => {
+    if (event.target?.closest?.("#kaiwa-ws-pill")) reconnectNow();
+  });
+
   window.kotobaRealtime = {
+    reconnectNow,
     connect,
     disconnect,
     send,

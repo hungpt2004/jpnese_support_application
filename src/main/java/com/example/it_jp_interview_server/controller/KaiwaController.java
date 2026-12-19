@@ -29,6 +29,12 @@ public class KaiwaController extends ApiControllerSupport {
         return kaiwaService.hub(userId);
     }
 
+    @GetMapping("/api/kaiwa/rtc-config")
+    public Map<String, Object> rtcConfig(HttpServletRequest request) {
+        requireUser(request);
+        return kaiwaService.rtcConfig();
+    }
+
     @PostMapping("/api/kaiwa/rooms")
     public ResponseEntity<?> createRoom(@RequestBody Map<String, Object> body, HttpServletRequest request) {
         AppUser user = requireUser(request);

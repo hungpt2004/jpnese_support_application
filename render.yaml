@@ -3,10 +3,10 @@ services:
     name: kotoba
     runtime: docker
     plan: free
-    region: oregon
+    region: singapore
     dockerfilePath: ./Dockerfile
     dockerContext: .
-    healthCheckPath: /
+    healthCheckPath: /api/health
     envVars:
       - key: SPRING_PROFILES_ACTIVE
         value: render
@@ -14,6 +14,10 @@ services:
         value: "true"
       - key: SERVER_FORWARD_HEADERS_STRATEGY
         value: framework
+      - key: DB_POOL_MAX
+        value: "5"
+      - key: JAVA_OPTS
+        value: -Xms96m -Xmx256m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+UseSerialGC -Djava.security.egd=file:/dev/./urandom
       - key: DB_URL
         sync: false
       - key: DB_USERNAME
@@ -31,4 +35,18 @@ services:
       - key: CLOUDINARY_API_SECRET
         sync: false
       - key: CARTO_MAP_API_KEY
+        sync: false
+      - key: RTC_STUN_URLS
+        value: stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302,stun:stun2.l.google.com:19302
+      - key: RTC_TURN_URL
+        sync: false
+      - key: RTC_TURN_USERNAME
+        sync: false
+      - key: RTC_TURN_CREDENTIAL
+        sync: false
+      - key: RTC_SFU_MODE
+        value: auto
+      - key: RTC_SFU_URL
+        sync: false
+      - key: WS_ALLOWED_ORIGINS
         sync: false

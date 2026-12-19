@@ -165,17 +165,24 @@
         </div>
       </div>
       <div class="kaiwa-call-topactions">
+        <button type="button" class="kaiwa-net-pill" id="kaiwa-net-pill" title="Xem chất lượng mạng & thiết bị">📡 Sẵn sàng</button>
         <button type="button" class="kaiwa-code-chip" id="kaiwa-copy-code-btn" title="Sao chép mã phòng">🔑 <span id="kaiwa-call-code">------</span></button>
         <button type="button" class="kaiwa-pending-pill" id="kaiwa-host-pending-pill" hidden>🔔 <b id="kaiwa-pending-count">0</b> xin vào phòng</button>
         <span class="kaiwa-duration-pill" id="kaiwa-call-timer">00:00</span>
+        <button type="button" class="kaiwa-code-chip" id="kaiwa-fullscreen-btn" title="Toàn màn hình">⛶</button>
       </div>
     </div>
 
     <div class="kaiwa-call-body">
       <!-- Video Stage -->
       <div class="kaiwa-stage-main">
+        <div class="kaiwa-autoplay-banner" id="kaiwa-autoplay-banner" hidden>
+          <span>🔇 Trình duyệt đang chặn tự phát âm thanh cuộc gọi.</span>
+          <button type="button" class="button button-primary button-small" id="kaiwa-autoplay-unlock-btn">🔊 Bấm để bật âm thanh ngay</button>
+        </div>
         <div class="kaiwa-reaction-layer" id="kaiwa-reaction-layer" aria-hidden="true"></div>
         <div class="kaiwa-video-grid" id="kaiwa-video-grid"></div>
+        <div class="kaiwa-subtitle-bar" id="kaiwa-subtitle-bar" hidden></div>
         <div class="kaiwa-topic-ribbon" id="kaiwa-topic-ribbon" hidden></div>
       </div>
 
@@ -237,6 +244,9 @@
       <button type="button" class="kaiwa-dock-btn is-on" id="kaiwa-mic-btn" title="Bật / Tắt Micro">🎙<span>Mic bật</span></button>
       <button type="button" class="kaiwa-dock-btn is-on" id="kaiwa-cam-btn" title="Bật / Tắt Camera">📹<span>Cam bật</span></button>
       <button type="button" class="kaiwa-dock-btn" id="kaiwa-screen-btn" title="Chia sẻ màn hình">🖥<span>Chia sẻ</span></button>
+      <button type="button" class="kaiwa-dock-btn" id="kaiwa-hand-btn" title="Giơ tay muốn nói">✋<span>Giơ tay</span></button>
+      <button type="button" class="kaiwa-dock-btn" id="kaiwa-subtitle-btn" title="Phụ đề tiếng Nhật trực tiếp (CC)">🇯🇵<span>Phụ đề Nhật</span></button>
+      <button type="button" class="kaiwa-dock-btn" id="kaiwa-settings-btn" title="Thiết bị, chất lượng video & mạng">⚙<span>Thiết bị</span></button>
       <div class="kaiwa-reaction-picker">
         <button type="button" data-kaiwa-react="👏">👏</button>
         <button type="button" data-kaiwa-react="❤️">❤️</button>
@@ -298,5 +308,42 @@
       <div class="kaiwa-book-total" id="kaiwa-book-total">Tổng chi phí: <strong>60 Xu</strong></div>
       <button type="submit" class="button button-primary button-full">📞 Thanh toán &amp; Bắt đầu gọi ngay</button>
     </form>
+  </div>
+
+  <!-- 6. In-Call Device, Quality & WebRTC Network Diagnostics Modal -->
+  <div class="kaiwa-overlay-backdrop" id="kaiwa-settings-modal" hidden>
+    <div class="kaiwa-match-dialog kaiwa-settings-dialog">
+      <button type="button" class="modal-close" id="kaiwa-settings-close" aria-label="Đóng">×</button>
+      <h3 style="margin:0 0 4px;text-align:left">⚙ Thiết bị, Chống giật lag &amp; Kết nối</h3>
+      <p class="lead" style="margin:0 0 12px;font-size:12.5px;text-align:left">Chuyển camera/micro không ngắt cuộc gọi và tự động tối ưu băng thông theo số người trong phòng.</p>
+
+      <div class="kaiwa-settings-grid">
+        <label class="mail-field">Chất lượng video (Chống lag)
+          <select id="kaiwa-quality-select">
+            <option value="auto" selected>⚡ Tự động thích ứng (Khuyên dùng)</option>
+            <option value="hd">🎬 HD 720p (1200 kbps)</option>
+            <option value="saver">📶 Tiết kiệm mạng 360p (220 kbps)</option>
+            <option value="audio">🎧 Chỉ âm thanh (Tắt video)</option>
+          </select>
+        </label>
+        <label class="mail-field">Camera
+          <select id="kaiwa-cam-select"></select>
+        </label>
+        <label class="mail-field">Micro
+          <select id="kaiwa-mic-select"></select>
+        </label>
+        <label class="mail-field">Loa phát
+          <select id="kaiwa-speaker-select"></select>
+        </label>
+      </div>
+
+      <div class="kaiwa-diag-box">
+        <div class="kaiwa-diag-head">
+          <strong>📊 Chẩn đoán kết nối WebRTC thời gian thực</strong>
+          <button type="button" class="button button-outline button-small" id="kaiwa-force-reconnect-btn">🔄 Kết nối lại (ICE Restart)</button>
+        </div>
+        <div id="kaiwa-diag-list" class="kaiwa-diag-list"></div>
+      </div>
+    </div>
   </div>
 </section>
