@@ -85,23 +85,25 @@ public class StudyRoomService {
         Instant now = Instant.now();
         List<Map<String, Object>> result = new ArrayList<>();
         for (StudyRoom room : roomRepository.findTop100ByOrderByCreatedAtDesc()) {
-            if (deleteIfEmpty(room, now, false)) {
+            List<StudyRoomMember> members = expireStaleMembers(room.getId(), now);
+            if (deleteIfEmptyWithMembers(room, members, now, false)) {
                 continue;
             }
             if (room.syncExpiredTimer(now)) {
                 roomRepository.save(room);
             }
-            result.add(roomSummary(room, now));
+            result.add(roomSummaryWithMembers(room, members, now));
         }
         return result;
     }
 
-    @Scheduled(fixedDelay = 30000)
+    @Scheduled(fixedDelay = 60000)
     @Transactional
     public void cleanupEmptyRooms() {
         Instant now = Instant.now();
         for (StudyRoom room : roomRepository.findAll()) {
-            deleteIfEmpty(room, now, false);
+            List<StudyRoomMember> members = expireStaleMembers(room.getId(), now);
+            deleteIfEmptyWithMembers(room, members, now, false);
         }
     }
 
@@ -184,8 +186,11 @@ public class StudyRoomService {
     }
 
     private boolean deleteIfEmpty(StudyRoom room, Instant now, boolean forceWhenZeroActive) {
-        cleanupStaleMembers(room.getId(), now);
-        List<StudyRoomMember> members = memberRepository.findAllByRoomId(room.getId());
+        List<StudyRoomMember> members = expireStaleMembers(room.getId(), now);
+        return deleteIfEmptyWithMembers(room, members, now, forceWhenZeroActive);
+    }
+
+    private boolean deleteIfEmptyWithMembers(StudyRoom room, List<StudyRoomMember> members, Instant now, boolean forceWhenZeroActive) {
         long activeCount = members.stream().filter(StudyRoomMember::isActive).count();
         if (activeCount > 0) {
             return false;
@@ -207,13 +212,21 @@ public class StudyRoomService {
     }
 
     private void cleanupStaleMembers(Long roomId, Instant now) {
-        List<StudyRoomMember> stale = memberRepository.findAllByRoomId(roomId).stream()
+        expireStaleMembers(roomId, now);
+    }
+
+    private List<StudyRoomMember> expireStaleMembers(Long roomId, Instant now) {
+        List<StudyRoomMember> all = memberRepository.findAllByRoomId(roomId);
+        List<StudyRoomMember> stale = all.stream()
                 .filter(StudyRoomMember::isActive)
                 .filter(member -> member.getLastSeenAt() == null
                         || member.getLastSeenAt().plus(PRESENCE_TIMEOUT).isBefore(now))
                 .toList();
-        stale.forEach(StudyRoomMember::expire);
-        if (!stale.isEmpty()) memberRepository.saveAll(stale);
+        if (!stale.isEmpty()) {
+            stale.forEach(StudyRoomMember::expire);
+            memberRepository.saveAll(stale);
+        }
+        return all;
     }
 
     private double legSpanFor(StudyRoom room) {
@@ -232,8 +245,11 @@ public class StudyRoomService {
     }
 
     private Map<String, Object> roomSummary(StudyRoom room, Instant now) {
-        cleanupStaleMembers(room.getId(), now);
-        List<StudyRoomMember> members = memberRepository.findAllByRoomId(room.getId());
+        List<StudyRoomMember> members = expireStaleMembers(room.getId(), now);
+        return roomSummaryWithMembers(room, members, now);
+    }
+
+    private Map<String, Object> roomSummaryWithMembers(StudyRoom room, List<StudyRoomMember> members, Instant now) {
         long activeCount = members.stream().filter(StudyRoomMember::isActive).count();
         long totalSeconds = members.stream().mapToLong(member -> member.secondsStudied(now)).sum();
         double liveProgress = room.computeLiveRouteProgress(now);
@@ -254,7 +270,8 @@ public class StudyRoomService {
     }
 
     private Map<String, Object> roomDetails(StudyRoom room, Long userId, Instant now) {
-        List<Map<String, Object>> leaderboard = memberRepository.findAllByRoomId(room.getId()).stream()
+        List<StudyRoomMember> members = expireStaleMembers(room.getId(), now);
+        List<Map<String, Object>> leaderboard = members.stream()
                 .map(member -> memberSummary(member, now))
                 .sorted(Comparator.comparingLong((Map<String, Object> entry) -> (long) entry.get("studySeconds")).reversed()
                         .thenComparing(entry -> String.valueOf(entry.get("name")), String.CASE_INSENSITIVE_ORDER))
@@ -269,11 +286,12 @@ public class StudyRoomService {
                 : Math.max(timerSeconds, 25L * 60);
         double liveProgress = room.computeLiveRouteProgress(now);
 
-        Map<String, Object> details = new LinkedHashMap<>(roomSummary(room, now));
+        Map<String, Object> details = new LinkedHashMap<>(roomSummaryWithMembers(room, members, now));
         details.put("members", leaderboard);
         details.put("myUserId", userId);
-        details.put("myActive", userId != null && memberRepository.findByRoomIdAndUserId(room.getId(), userId)
-                .map(StudyRoomMember::isActive).orElse(false));
+        details.put("myActive", userId != null && members.stream()
+                .filter(m -> m.getUserId().equals(userId))
+                .map(StudyRoomMember::isActive).findFirst().orElse(false));
         details.put("timerRunning", isRunning);
         details.put("timerSeconds", timerSeconds);
         details.put("timerDurationSeconds", timerDuration);

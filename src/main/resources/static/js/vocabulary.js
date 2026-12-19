@@ -1,8 +1,12 @@
 async function loadVocabulary() {
   if (!state.authenticated) return;
   try {
-    state.vocabulary = await api("/api/vocabulary");
-    state.vocabularyBooks = await api("/api/vocabulary/books");
+    const [entries, books] = await Promise.all([
+      api("/api/vocabulary"),
+      api("/api/vocabulary/books")
+    ]);
+    state.vocabulary = entries;
+    state.vocabularyBooks = books;
     renderVocabulary();
     renderVocabularyBooks();
   } catch (error) {
@@ -889,13 +893,34 @@ function bindVocabularyWorkspaceExtras() {
 
     const cardMasteryBtn = event.target.closest("[data-flashcard-mastery]");
     if (cardMasteryBtn) {
-      const entries = studyVocabulary();
+      commitFlashcardSwipe(cardMasteryBtn.dataset.flashcardMastery);
+      return;
+    }
+
+    const speakBtn = event.target.closest("[data-fc-speak]");
+    if (speakBtn) {
+      event.stopPropagation();
+      const entries = getFlashcardDeck();
       const current = entries[state.cardIndex];
-      if (current) updateVocabularyMastery(current.id, cardMasteryBtn.dataset.flashcardMastery);
+      if (current?.japanese && typeof speakJapaneseText === "function") {
+        speakJapaneseText(current.japanese);
+      }
     }
   });
 
-  $("#card-flip-btn")?.addEventListener("click", () => $("#flashcard")?.click());
+  document.addEventListener("click", (event) => {
+    if (event.target.closest("#card-flip-btn")) {
+      toggleFlashcardFlip();
+    } else if (event.target.closest("#card-undo-btn")) {
+      undoLastFlashcardSwipe();
+    } else if (event.target.closest("#card-shuffle-btn")) {
+      shuffleFlashcardDeck();
+    } else if (event.target.closest("#fc-review-weak-btn")) {
+      startFlashcardWeakRound();
+    } else if (event.target.closest("#fc-restart-all-btn")) {
+      restartFlashcardFullRound();
+    }
+  });
 
   document.addEventListener("keydown", (event) => {
     const vocabView = $("#view-vocabulary");
@@ -906,19 +931,23 @@ function bindVocabularyWorkspaceExtras() {
 
     if (event.key === "ArrowLeft") {
       event.preventDefault();
-      moveCard(-1);
+      commitFlashcardSwipe("UNLEARNED");
     } else if (event.key === "ArrowRight") {
       event.preventDefault();
-      moveCard(1);
-    } else if (event.key === " " || event.code === "Space") {
+      commitFlashcardSwipe("MASTERED");
+    } else if (event.key === "ArrowDown") {
       event.preventDefault();
-      $("#flashcard")?.click();
+      commitFlashcardSwipe("PARTIAL");
+    } else if (event.key === "ArrowUp" || event.key === " " || event.code === "Space") {
+      event.preventDefault();
+      toggleFlashcardFlip();
+    } else if (event.key === "z" || event.key === "Z" || event.key === "Backspace") {
+      if (!fcSwipe.history.length) return;
+      event.preventDefault();
+      undoLastFlashcardSwipe();
     } else if (event.key === "1" || event.key === "2" || event.key === "3") {
-      const entries = studyVocabulary();
-      const current = entries[state.cardIndex];
-      if (!current) return;
       const statusMap = { "1": "UNLEARNED", "2": "PARTIAL", "3": "MASTERED" };
-      updateVocabularyMastery(current.id, statusMap[event.key]);
+      commitFlashcardSwipe(statusMap[event.key]);
     }
   });
 
@@ -953,29 +982,413 @@ function bindVocabularyWorkspaceExtras() {
 
 document.addEventListener("DOMContentLoaded", bindVocabularyWorkspaceExtras);
 
+/* =====================================================================
+   QUIZLET-STYLE 3D SWIPE FLASHCARD ENGINE (GPU TRANSFORM + OPTIMISTIC SYNC)
+   Right = MASTERED (Thuộc) | Left = UNLEARNED (Chưa thuộc) | Down = PARTIAL (Sơ sơ)
+   ===================================================================== */
+const fcSwipe = {
+  boundEl: null,
+  bookKey: null,
+  orderIds: [],
+  roundFilterWeak: false,
+  roundCompleted: false,
+  history: [], // { entryId, prevIndex, prevStatus, newStatus }
+  animating: false,
+  dragging: false,
+  pointerId: null,
+  startX: 0,
+  startY: 0,
+  startTs: 0,
+  dx: 0,
+  dy: 0,
+  rafId: null
+};
+
+function getFlashcardDeck() {
+  const base = studyVocabulary();
+  const key = `${state.studyBook || "__ALL__"}:${fcSwipe.roundFilterWeak ? "weak" : "all"}`;
+  if (fcSwipe.bookKey !== key) {
+    fcSwipe.bookKey = key;
+    fcSwipe.roundCompleted = false;
+    fcSwipe.history = [];
+    const filtered = fcSwipe.roundFilterWeak
+      ? base.filter((e) => (e.masteryStatus || "UNLEARNED").toUpperCase() !== "MASTERED")
+      : base;
+    fcSwipe.orderIds = filtered.map((e) => String(e.id));
+    state.cardIndex = 0;
+  }
+  const byId = new Map(base.map((e) => [String(e.id), e]));
+  const ordered = [];
+  for (const id of fcSwipe.orderIds) {
+    const item = byId.get(id);
+    if (item) ordered.push(item);
+  }
+  if (!fcSwipe.roundFilterWeak && ordered.length !== base.length) {
+    const present = new Set(ordered.map((e) => String(e.id)));
+    base.forEach((e) => { if (!present.has(String(e.id))) ordered.push(e); });
+    fcSwipe.orderIds = ordered.map((e) => String(e.id));
+  }
+  return ordered;
+}
+
+function toggleFlashcardFlip() {
+  const card = $("#flashcard");
+  if (!card || fcSwipe.roundCompleted) return;
+  card.classList.toggle("flipped");
+}
+
+function bindFlashcardSwipeGesture() {
+  const card = $("#flashcard");
+  if (!card || fcSwipe.boundEl === card) return;
+  fcSwipe.boundEl = card;
+
+  const stamp = () => $("#fc-stamp");
+  const nextCard = () => $("#fc-next-card");
+  const gLeft = () => $("#fc-guide-left");
+  const gRight = () => $("#fc-guide-right");
+  const gDown = () => $("#fc-guide-down");
+
+  const clearFeedback = () => {
+    const st = stamp();
+    if (st) {
+      st.style.opacity = "0";
+      st.textContent = "";
+      st.classList.remove("is-mastered", "is-unlearned", "is-partial");
+    }
+    const nx = nextCard();
+    if (nx) {
+      nx.style.transform = "";
+      nx.style.opacity = "";
+    }
+    gLeft()?.classList.remove("is-lit");
+    gRight()?.classList.remove("is-lit");
+    gDown()?.classList.remove("is-lit");
+  };
+
+  const detectIntent = (dx, dy) => {
+    const absX = Math.abs(dx);
+    const absY = Math.abs(dy);
+    if (absX < 18 && dy < 18) return null;
+    if (dy > 0 && dy >= absX * 0.85) return "PARTIAL";
+    if (dx > 0 && absX > absY * 0.75) return "MASTERED";
+    if (dx < 0 && absX > absY * 0.75) return "UNLEARNED";
+    return null;
+  };
+
+  const paintDragFrame = () => {
+    fcSwipe.rafId = null;
+    if (!fcSwipe.dragging) return;
+    const dx = fcSwipe.dx;
+    const dy = fcSwipe.dy;
+    const rot = Math.max(-18, Math.min(18, dx * 0.055));
+    card.style.transform = `translate3d(${dx}px, ${dy}px, 0) rotate(${rot.toFixed(2)}deg)`;
+
+    const dist = Math.max(Math.abs(dx), Math.max(0, dy));
+    const progress = Math.max(0, Math.min(1, dist / 95));
+    const intent = detectIntent(dx, dy);
+
+    const st = stamp();
+    if (st) {
+      st.classList.remove("is-mastered", "is-unlearned", "is-partial");
+      if (intent === "MASTERED") {
+        st.classList.add("is-mastered");
+        st.textContent = "✓ THUỘC";
+        st.style.opacity = String(progress);
+      } else if (intent === "UNLEARNED") {
+        st.classList.add("is-unlearned");
+        st.textContent = "✕ CHƯA THUỘC";
+        st.style.opacity = String(progress);
+      } else if (intent === "PARTIAL") {
+        st.classList.add("is-partial");
+        st.textContent = "◐ SƠ SƠ";
+        st.style.opacity = String(progress);
+      } else {
+        st.style.opacity = "0";
+      }
+    }
+
+    gRight()?.classList.toggle("is-lit", intent === "MASTERED" && progress > 0.25);
+    gLeft()?.classList.toggle("is-lit", intent === "UNLEARNED" && progress > 0.25);
+    gDown()?.classList.toggle("is-lit", intent === "PARTIAL" && progress > 0.25);
+
+    const nx = nextCard();
+    if (nx && !nx.hidden) {
+      const s = 0.94 + progress * 0.06;
+      const y = 10 - progress * 10;
+      const op = 0.65 + progress * 0.35;
+      nx.style.transform = `translate3d(0, ${y.toFixed(1)}px, 0) scale(${s.toFixed(3)})`;
+      nx.style.opacity = op.toFixed(2);
+    }
+  };
+
+  card.addEventListener("pointerdown", (e) => {
+    if (fcSwipe.animating || fcSwipe.roundCompleted) return;
+    if (e.target.closest("[data-fc-speak]")) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const entries = getFlashcardDeck();
+    if (!entries.length) return;
+
+    fcSwipe.dragging = true;
+    fcSwipe.pointerId = e.pointerId;
+    fcSwipe.startX = e.clientX;
+    fcSwipe.startY = e.clientY;
+    fcSwipe.startTs = performance.now();
+    fcSwipe.dx = 0;
+    fcSwipe.dy = 0;
+    card.classList.add("is-dragging");
+    try { card.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+  });
+
+  card.addEventListener("pointermove", (e) => {
+    if (!fcSwipe.dragging || e.pointerId !== fcSwipe.pointerId) return;
+    fcSwipe.dx = e.clientX - fcSwipe.startX;
+    fcSwipe.dy = e.clientY - fcSwipe.startY;
+    if (!fcSwipe.rafId) {
+      fcSwipe.rafId = requestAnimationFrame(paintDragFrame);
+    }
+  });
+
+  const endDrag = (e) => {
+    if (!fcSwipe.dragging || e.pointerId !== fcSwipe.pointerId) return;
+    fcSwipe.dragging = false;
+    if (fcSwipe.rafId) {
+      cancelAnimationFrame(fcSwipe.rafId);
+      fcSwipe.rafId = null;
+    }
+    card.classList.remove("is-dragging");
+    try { card.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+
+    const dx = fcSwipe.dx;
+    const dy = fcSwipe.dy;
+    const elapsed = Math.max(1, performance.now() - fcSwipe.startTs);
+    const totalMove = Math.hypot(dx, dy);
+
+    // Clean tap -> 3D flip
+    if (totalMove < 8 && elapsed < 350) {
+      card.style.transform = "";
+      clearFeedback();
+      toggleFlashcardFlip();
+      return;
+    }
+
+    const intent = detectIntent(dx, dy);
+    const velocity = totalMove / elapsed;
+    const commitDist = intent === "PARTIAL" ? Math.max(0, dy) : Math.abs(dx);
+    if (intent && (commitDist >= 85 || (commitDist >= 42 && velocity >= 0.55))) {
+      commitFlashcardSwipe(intent);
+    } else {
+      // Smooth spring snap-back
+      card.style.transform = "";
+      clearFeedback();
+    }
+  };
+
+  card.addEventListener("pointerup", endDrag);
+  card.addEventListener("pointercancel", endDrag);
+}
+
+function commitFlashcardSwipe(masteryStatus) {
+  if (fcSwipe.animating || fcSwipe.roundCompleted) return;
+  const entries = getFlashcardDeck();
+  const card = $("#flashcard");
+  if (!entries.length || !card) return;
+  const idx = Math.max(0, Math.min(state.cardIndex, entries.length - 1));
+  const entry = entries[idx];
+  if (!entry) return;
+
+  const prevStatus = (entry.masteryStatus || "UNLEARNED").toUpperCase();
+  const targetStatus = String(masteryStatus || "UNLEARNED").toUpperCase();
+  const exitClass = targetStatus === "MASTERED"
+    ? "is-exit-right"
+    : targetStatus === "PARTIAL"
+      ? "is-exit-down"
+      : "is-exit-left";
+
+  // Light up stamp immediately (for button / keyboard triggers too)
+  const st = $("#fc-stamp");
+  if (st) {
+    st.classList.remove("is-mastered", "is-unlearned", "is-partial");
+    st.classList.add(targetStatus === "MASTERED" ? "is-mastered" : targetStatus === "PARTIAL" ? "is-partial" : "is-unlearned");
+    st.textContent = targetStatus === "MASTERED" ? "✓ THUỘC" : targetStatus === "PARTIAL" ? "◐ SƠ SƠ" : "✕ CHƯA THUỘC";
+    st.style.opacity = "1";
+  }
+
+  // Record undo entry & optimistic local update (zero UI lag!)
+  fcSwipe.history.push({ entryId: entry.id, prevIndex: idx, prevStatus, newStatus: targetStatus });
+  entry.masteryStatus = targetStatus;
+  bumpCounterPill(targetStatus);
+  syncFlashcardUndoButton();
+
+  // Persist to backend asynchronously without blocking card transition
+  persistMasteryOptimistic(entry.id, targetStatus, prevStatus);
+
+  fcSwipe.animating = true;
+  card.style.transform = "";
+  card.classList.add(exitClass);
+
+  setTimeout(() => {
+    card.classList.remove(exitClass, "flipped");
+    if (st) {
+      st.style.opacity = "0";
+      st.textContent = "";
+      st.classList.remove("is-mastered", "is-unlearned", "is-partial");
+    }
+    const nx = $("#fc-next-card");
+    if (nx) { nx.style.transform = ""; nx.style.opacity = ""; }
+    $("#fc-guide-left")?.classList.remove("is-lit");
+    $("#fc-guide-right")?.classList.remove("is-lit");
+    $("#fc-guide-down")?.classList.remove("is-lit");
+
+    if (idx + 1 >= entries.length) {
+      fcSwipe.roundCompleted = true;
+    } else {
+      state.cardIndex = idx + 1;
+    }
+    renderFlashcard();
+    if (!fcSwipe.roundCompleted) {
+      card.classList.add("is-entering");
+      setTimeout(() => card.classList.remove("is-entering"), 300);
+    }
+    fcSwipe.animating = false;
+  }, 280);
+}
+
+function bumpCounterPill(status) {
+  const cls = status === "MASTERED" ? ".fc-counter.is-mastered" : status === "PARTIAL" ? ".fc-counter.is-partial" : ".fc-counter.is-unlearned";
+  const el = document.querySelector(cls);
+  if (!el) return;
+  el.classList.remove("is-bump");
+  void el.offsetWidth;
+  el.classList.add("is-bump");
+  setTimeout(() => el.classList.remove("is-bump"), 220);
+}
+
+async function persistMasteryOptimistic(entryId, newStatus, rollbackStatus) {
+  if (!state.authenticated || !entryId) return;
+  try {
+    const res = await api(`/api/vocabulary/${encodeURIComponent(entryId)}/mastery`, {
+      method: "POST",
+      body: JSON.stringify({ masteryStatus: newStatus })
+    });
+    const book = state.vocabularyBooks.find((item) => item.name === res.setName);
+    if (book) {
+      book.masteredCount = res.masteredCount;
+      book.partialCount = res.partialCount;
+      book.unlearnedCount = res.unlearnedCount;
+      book.masteryPercent = res.masteryPercent;
+    }
+    renderVocabularyBooks();
+    if (typeof updateSrsMasteryBar === "function") updateSrsMasteryBar();
+  } catch (error) {
+    const entry = state.vocabulary.find((item) => String(item.id) === String(entryId));
+    if (entry && rollbackStatus) entry.masteryStatus = rollbackStatus;
+    renderFlashcard();
+    toast(error.message || "Không lưu được trạng thái thẻ.", "error");
+  }
+}
+
+function undoLastFlashcardSwipe() {
+  if (fcSwipe.animating || !fcSwipe.history.length) return;
+  const last = fcSwipe.history.pop();
+  const entry = state.vocabulary.find((item) => String(item.id) === String(last.entryId));
+  if (entry) {
+    entry.masteryStatus = last.prevStatus;
+    persistMasteryOptimistic(entry.id, last.prevStatus, last.newStatus);
+  }
+  fcSwipe.roundCompleted = false;
+  state.cardIndex = Math.max(0, last.prevIndex);
+  const card = $("#flashcard");
+  card?.classList.remove("flipped");
+  syncFlashcardUndoButton();
+  renderFlashcard();
+  if (card) {
+    card.classList.add("is-entering");
+    setTimeout(() => card.classList.remove("is-entering"), 300);
+  }
+}
+
+function shuffleFlashcardDeck() {
+  const entries = getFlashcardDeck();
+  if (entries.length < 2) return;
+  fcSwipe.orderIds = shuffled(entries.map((e) => String(e.id)));
+  fcSwipe.roundCompleted = false;
+  fcSwipe.history = [];
+  state.cardIndex = 0;
+  $("#flashcard")?.classList.remove("flipped");
+  syncFlashcardUndoButton();
+  renderFlashcard();
+  toast("🔀 Đã trộn ngẫu nhiên thứ tự thẻ!", "info", 1800);
+}
+
+function startFlashcardWeakRound() {
+  fcSwipe.roundFilterWeak = true;
+  fcSwipe.bookKey = null;
+  fcSwipe.roundCompleted = false;
+  fcSwipe.history = [];
+  state.cardIndex = 0;
+  renderFlashcard();
+}
+
+function restartFlashcardFullRound() {
+  fcSwipe.roundFilterWeak = false;
+  fcSwipe.bookKey = null;
+  fcSwipe.roundCompleted = false;
+  fcSwipe.history = [];
+  state.cardIndex = 0;
+  renderFlashcard();
+}
+
+function syncFlashcardUndoButton() {
+  const btn = $("#card-undo-btn");
+  if (btn) btn.disabled = fcSwipe.history.length === 0;
+}
+
 function moveCard(direction) {
-  const entries = studyVocabulary();
+  const entries = getFlashcardDeck();
   if (!entries.length) return;
+  fcSwipe.roundCompleted = false;
   state.cardIndex = (state.cardIndex + direction + entries.length) % entries.length;
-  $("#flashcard").classList.remove("flipped");
+  $("#flashcard")?.classList.remove("flipped");
   renderFlashcard();
 }
 
 function renderFlashcard() {
-  $("#flashcard .card-hint").textContent = "NHẤN ĐỂ XEM ĐÁP ÁN";
-  const entries = studyVocabulary();
-  const stats = computeMasteryStats(entries);
+  bindFlashcardSwipeGesture();
+  syncFlashcardUndoButton();
+
+  const entries = getFlashcardDeck();
+  const baseAll = studyVocabulary();
+  const stats = computeMasteryStats(baseAll);
   const summaryEl = $("#flashcard-mastery-summary");
   if (summaryEl) {
-    summaryEl.textContent = entries.length ? `Thuộc ${stats.percent}% (${stats.mastered}/${entries.length})` : "Chưa chọn sổ";
+    summaryEl.textContent = baseAll.length ? `Thuộc ${stats.percent}% (${stats.mastered}/${baseAll.length})` : "Chưa chọn sổ";
   }
+
+  if ($("#fc-count-unlearned")) $("#fc-count-unlearned").textContent = String(stats.unlearned || 0);
+  if ($("#fc-count-partial")) $("#fc-count-partial").textContent = String(stats.partial || 0);
+  if ($("#fc-count-mastered")) $("#fc-count-mastered").textContent = String(stats.mastered || 0);
+
+  const stage = $("#fc-stage");
+  const summaryCard = $("#flashcard-summary");
   const controlsBar = $("#flashcard-mastery-controls");
+  const progressFill = $("#fc-progress-fill");
+
   if (!entries.length) {
+    if (stage) stage.hidden = false;
+    if (summaryCard) summaryCard.hidden = true;
+    if ($("#fc-next-card")) $("#fc-next-card").hidden = true;
+    if (progressFill) progressFill.style.width = "0%";
     $("#card-progress").textContent = "0 / 0";
-    $("#card-front").textContent = state.studyBook ? "Sổ từ này chưa có từ" : "Hãy chọn một sổ từ";
-    $("#card-reading").textContent = state.studyBook ? "Thêm từ vào sổ để bắt đầu ôn tập" : "Chọn sổ từ bên trên để bắt đầu";
+    $("#card-front").textContent = fcSwipe.roundFilterWeak
+      ? "🎉 Tuyệt vời! Bạn đã thuộc hết sổ này!"
+      : state.studyBook ? "Sổ từ này chưa có từ" : "Hãy chọn một sổ từ";
+    $("#card-reading").textContent = fcSwipe.roundFilterWeak
+      ? "Bấm “Ôn lại toàn bộ sổ từ” để luyện thêm"
+      : state.studyBook ? "Thêm từ vào sổ để bắt đầu ôn tập" : "Chọn sổ từ bên trên để bắt đầu";
     $("#card-back").textContent = "";
     $("#card-example").textContent = "";
+    const statusBadge = $("#fc-status-badge");
+    if (statusBadge) { statusBadge.textContent = ""; statusBadge.className = "fc-status-dot"; }
     if (controlsBar) {
       controlsBar.querySelectorAll("[data-flashcard-mastery]").forEach((btn) => {
         btn.disabled = true;
@@ -984,14 +1397,60 @@ function renderFlashcard() {
     }
     return;
   }
-  state.cardIndex %= entries.length;
+
+  if (fcSwipe.roundCompleted) {
+    if (stage) stage.hidden = true;
+    if (summaryCard) summaryCard.hidden = false;
+    if (progressFill) progressFill.style.width = "100%";
+    $("#card-progress").textContent = `${entries.length} / ${entries.length}`;
+    if ($("#fc-sum-mastered")) $("#fc-sum-mastered").textContent = String(stats.mastered || 0);
+    if ($("#fc-sum-partial")) $("#fc-sum-partial").textContent = String(stats.partial || 0);
+    if ($("#fc-sum-unlearned")) $("#fc-sum-unlearned").textContent = String(stats.unlearned || 0);
+    const weakBtn = $("#fc-review-weak-btn");
+    if (weakBtn) {
+      const weakCount = (stats.unlearned || 0) + (stats.partial || 0);
+      weakBtn.hidden = weakCount === 0;
+      weakBtn.textContent = `↻ Ôn tiếp ${weakCount} từ chưa thuộc & sơ sơ`;
+    }
+    if (controlsBar) controlsBar.hidden = true;
+    return;
+  }
+
+  if (stage) stage.hidden = false;
+  if (summaryCard) summaryCard.hidden = true;
+  if (controlsBar) controlsBar.hidden = false;
+
+  state.cardIndex = Math.max(0, Math.min(state.cardIndex, entries.length - 1));
   const entry = entries[state.cardIndex];
   const status = (entry.masteryStatus || "UNLEARNED").toUpperCase();
+  const pct = Math.round(((state.cardIndex + 1) / entries.length) * 100);
+  if (progressFill) progressFill.style.width = `${pct}%`;
+
   $("#card-progress").textContent = `${state.cardIndex + 1} / ${entries.length}`;
   $("#card-front").textContent = entry.japanese;
   $("#card-reading").textContent = entry.reading || "Thử nhớ cách đọc";
   $("#card-back").textContent = entry.vietnamese || "Chưa thêm nghĩa";
   $("#card-example").textContent = entry.example || "";
+
+  const statusBadge = $("#fc-status-badge");
+  if (statusBadge) {
+    statusBadge.className = `fc-status-dot ${status === "MASTERED" ? "is-mastered" : status === "PARTIAL" ? "is-partial" : "is-unlearned"}`;
+    statusBadge.textContent = status === "MASTERED" ? "✓ Đã thuộc" : status === "PARTIAL" ? "◐ Thuộc sơ sơ" : "Chưa thuộc";
+  }
+
+  // Next-card peek stack preview
+  const nextEntry = entries[state.cardIndex + 1];
+  const nextCardEl = $("#fc-next-card");
+  if (nextCardEl) {
+    if (nextEntry) {
+      nextCardEl.hidden = false;
+      $("#fc-next-front").textContent = nextEntry.japanese;
+      $("#fc-next-hint").textContent = `Tiếp theo (${state.cardIndex + 2}/${entries.length})`;
+    } else {
+      nextCardEl.hidden = true;
+    }
+  }
+
   if (controlsBar) {
     controlsBar.querySelectorAll("[data-flashcard-mastery]").forEach((btn) => {
       btn.disabled = false;

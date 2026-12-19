@@ -5,13 +5,16 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 
 import java.time.Instant;
 import java.time.LocalDate;
 
 @Entity
-@Table(name = "reward_point_events")
+@Table(name = "reward_point_events", indexes = {
+        @Index(name = "idx_reward_evt_user_date", columnList = "user_id,event_date")
+})
 public class RewardPointEvent {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

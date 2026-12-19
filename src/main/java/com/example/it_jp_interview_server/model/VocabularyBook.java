@@ -5,12 +5,16 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 
 import java.time.Instant;
 
 @Entity
-@Table(name = "vocabulary_books")
+@Table(name = "vocabulary_books", indexes = {
+        @Index(name = "idx_vbook_user_created", columnList = "user_id,created_at"),
+        @Index(name = "idx_vbook_public_created", columnList = "is_public,created_at")
+})
 public class VocabularyBook {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

@@ -253,9 +253,17 @@ public class KaiwaService {
     private final String turnUrl;
     private final String turnUsername;
     private final String turnCredential;
+    private final String turnCredentialsUrl;
     private final String sfuMode;
     private final String sfuUrl;
     private final int maxP2pPeers;
+
+    private final java.net.http.HttpClient rtcHttpClient = java.net.http.HttpClient.newBuilder()
+            .connectTimeout(java.time.Duration.ofSeconds(4))
+            .build();
+    private final tools.jackson.databind.ObjectMapper rtcObjectMapper = new tools.jackson.databind.ObjectMapper();
+    private volatile List<Map<String, Object>> cachedDynamicIceServers = List.of();
+    private volatile long cachedDynamicIceExpiresAtMs = 0L;
 
     public KaiwaService(
             KaiwaRoomRepository roomRepository,
@@ -269,6 +277,7 @@ public class KaiwaService {
             @Value("${app.rtc.turn-url:}") String turnUrl,
             @Value("${app.rtc.turn-username:}") String turnUsername,
             @Value("${app.rtc.turn-credential:}") String turnCredential,
+            @Value("${app.rtc.turn-credentials-url:}") String turnCredentialsUrl,
             @Value("${app.rtc.sfu-mode:auto}") String sfuMode,
             @Value("${app.rtc.sfu-url:}") String sfuUrl,
             @Value("${app.rtc.max-p2p-peers:4}") int maxP2pPeers
@@ -284,6 +293,7 @@ public class KaiwaService {
         this.turnUrl = turnUrl == null ? "" : turnUrl.trim();
         this.turnUsername = turnUsername == null ? "" : turnUsername.trim();
         this.turnCredential = turnCredential == null ? "" : turnCredential.trim();
+        this.turnCredentialsUrl = turnCredentialsUrl == null ? "" : turnCredentialsUrl.trim();
         this.sfuMode = sfuMode == null || sfuMode.isBlank() ? "auto" : sfuMode.trim().toLowerCase(Locale.ROOT);
         this.sfuUrl = sfuUrl == null ? "" : sfuUrl.trim();
         this.maxP2pPeers = Math.max(2, Math.min(8, maxP2pPeers));
@@ -304,18 +314,41 @@ public class KaiwaService {
         }
         iceServers.add(Map.of("urls", stunList));
 
-        boolean turnConfigured = !turnUrl.isBlank();
-        if (turnConfigured) {
-            Map<String, Object> turnEntry = new LinkedHashMap<>();
-            turnEntry.put("urls", turnUrl);
-            if (!turnUsername.isBlank()) turnEntry.put("username", turnUsername);
-            if (!turnCredential.isBlank()) turnEntry.put("credential", turnCredential);
-            iceServers.add(turnEntry);
+        boolean turnConfigured = false;
+
+        // 1. Optional dynamic TURN credentials API (e.g. Metered /api/v1/turn/credentials?apiKey=...)
+        if (!turnCredentialsUrl.isBlank()) {
+            List<Map<String, Object>> dynamicServers = fetchDynamicIceServers();
+            if (!dynamicServers.isEmpty()) {
+                iceServers.addAll(dynamicServers);
+                turnConfigured = dynamicServers.stream().anyMatch(entry -> {
+                    Object u = entry.get("urls");
+                    String txt = String.valueOf(u).toLowerCase(Locale.ROOT);
+                    return txt.contains("turn:") || txt.contains("turns:");
+                });
+            }
+        }
+
+        // 2. Static TURN server(s) from RTC_TURN_URL (supports single URL or comma-separated UDP/TCP/TLS URLs)
+        if (!turnUrl.isBlank()) {
+            List<String> turnUrls = new ArrayList<>();
+            for (String item : turnUrl.split(",")) {
+                String trimmed = item.trim();
+                if (!trimmed.isBlank()) turnUrls.add(trimmed);
+            }
+            if (!turnUrls.isEmpty()) {
+                Map<String, Object> turnEntry = new LinkedHashMap<>();
+                turnEntry.put("urls", turnUrls.size() == 1 ? turnUrls.get(0) : turnUrls);
+                if (!turnUsername.isBlank()) turnEntry.put("username", turnUsername);
+                if (!turnCredential.isBlank()) turnEntry.put("credential", turnCredential);
+                iceServers.add(turnEntry);
+                turnConfigured = true;
+            }
         }
 
         Map<String, Object> config = new LinkedHashMap<>();
         config.put("iceServers", iceServers);
-        config.put("iceCandidatePoolSize", 4);
+        config.put("iceCandidatePoolSize", 6);
         config.put("turnConfigured", turnConfigured);
         config.put("sfuMode", sfuMode);
         config.put("sfuConfigured", !sfuUrl.isBlank());
@@ -328,6 +361,50 @@ public class KaiwaService {
                 "saver", Map.of("width", 480, "height", 270, "fps", 15, "maxVideoKbps", 220, "maxAudioKbps", 24)
         ));
         return config;
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> fetchDynamicIceServers() {
+        long now = System.currentTimeMillis();
+        if (now < cachedDynamicIceExpiresAtMs && !cachedDynamicIceServers.isEmpty()) {
+            return cachedDynamicIceServers;
+        }
+        try {
+            java.net.http.HttpRequest req = java.net.http.HttpRequest.newBuilder(java.net.URI.create(turnCredentialsUrl))
+                    .timeout(java.time.Duration.ofSeconds(5))
+                    .GET()
+                    .build();
+            java.net.http.HttpResponse<String> res = rtcHttpClient.send(req, java.net.http.HttpResponse.BodyHandlers.ofString());
+            if (res.statusCode() >= 200 && res.statusCode() < 300 && res.body() != null) {
+                Object parsed = rtcObjectMapper.readValue(res.body(), Object.class);
+                List<?> rawList = null;
+                if (parsed instanceof List<?> list) {
+                    rawList = list;
+                } else if (parsed instanceof Map<?, ?> map && map.get("iceServers") instanceof List<?> nested) {
+                    rawList = nested;
+                }
+                if (rawList != null) {
+                    List<Map<String, Object>> cleaned = new ArrayList<>();
+                    for (Object item : rawList) {
+                        if (item instanceof Map<?, ?> m && m.containsKey("urls")) {
+                            Map<String, Object> copy = new LinkedHashMap<>();
+                            copy.put("urls", m.get("urls"));
+                            if (m.get("username") != null) copy.put("username", String.valueOf(m.get("username")));
+                            if (m.get("credential") != null) copy.put("credential", String.valueOf(m.get("credential")));
+                            cleaned.add(copy);
+                        }
+                    }
+                    if (!cleaned.isEmpty()) {
+                        cachedDynamicIceServers = cleaned;
+                        cachedDynamicIceExpiresAtMs = now + 5 * 60_000L;
+                        return cleaned;
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            // Fall back safely to STUN / static TURN if external credential endpoint fails
+        }
+        return cachedDynamicIceServers;
     }
 
     @Transactional

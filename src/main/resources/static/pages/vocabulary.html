@@ -183,26 +183,107 @@
   </div>
 
   <div class="flashcard-panel" id="flashcard-panel" hidden>
-    <button type="button" class="flashcard-exit" data-vocab-back>← Quay lại sổ từ</button>
-    <label class="study-book-select">Sổ từ ôn tập<select id="flashcard-book-select" class="deck-filter"><option value="">Chọn sổ từ để ôn tập</option></select></label>
+    <div class="fc-head-row">
+      <button type="button" class="flashcard-exit" data-vocab-back>← Quay lại sổ từ</button>
+      <label class="study-book-select" style="margin:0">Sổ từ ôn tập<select id="flashcard-book-select" class="deck-filter"><option value="">Chọn sổ từ để ôn tập</option></select></label>
+    </div>
+
     <div class="flashcard-top">
       <div>
-        <p class="eyebrow">ÔN TẬP CHỦ ĐỘNG</p>
-        <h2>Nhớ từ, nhớ cách dùng.</h2>
+        <p class="eyebrow">ÔN TẬP CHỦ ĐỘNG · QUIZLET SWIPE</p>
+        <h2>Kéo thả để nhớ từ nhanh.</h2>
       </div>
       <div class="flashcard-top-meta">
         <span class="flashcard-mastery-pill" id="flashcard-mastery-summary">Thuộc 0%</span>
         <span id="card-progress">0 / 0</span>
       </div>
     </div>
-    <button class="flashcard" id="flashcard" aria-label="Lật thẻ flashcard"><span class="card-hint">NHẤN ĐỂ LẬT THẺ</span><strong id="card-front"></strong><small id="card-reading"></small><span class="card-divider"></span><span id="card-back" class="card-back"></span><span id="card-example" class="card-example"></span></button>
-    <div class="flashcard-mastery-bar" id="flashcard-mastery-controls" role="group" aria-label="Đánh dấu mức độ thuộc">
-      <button type="button" class="mastery-chip is-unlearned" data-flashcard-mastery="UNLEARNED">🔴 1 · Chưa thuộc</button>
-      <button type="button" class="mastery-chip is-partial" data-flashcard-mastery="PARTIAL">🟡 2 · Sơ sơ</button>
-      <button type="button" class="mastery-chip is-mastered" data-flashcard-mastery="MASTERED">🟢 3 · Thuộc</button>
+
+    <div class="fc-progress-track" aria-hidden="true">
+      <div class="fc-progress-fill" id="fc-progress-fill" style="width:0%"></div>
     </div>
-    <div class="card-controls"><button class="button button-outline" id="card-prev">← Trước</button><button type="button" class="button button-outline" id="card-flip-btn">↻ Lật thẻ</button><button class="button button-primary" id="card-next">Tiếp theo →</button></div>
-    <p class="flashcard-kbd-hint">Phím tắt: <kbd>←</kbd> <kbd>→</kbd> chuyển thẻ · <kbd>Space</kbd> lật thẻ · <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> đánh dấu mức độ</p>
+
+    <div class="fc-counters-row" id="fc-counters-row">
+      <span class="fc-counter is-unlearned"><span>←</span> Chưa thuộc: <b id="fc-count-unlearned">0</b></span>
+      <span class="fc-counter is-partial"><span>↓</span> Sơ sơ: <b id="fc-count-partial">0</b></span>
+      <span class="fc-counter is-mastered"><span>→</span> Thuộc: <b id="fc-count-mastered">0</b></span>
+    </div>
+
+    <div class="fc-stage" id="fc-stage">
+      <span class="fc-guide is-left" id="fc-guide-left" aria-hidden="true">← Chưa thuộc</span>
+      <span class="fc-guide is-right" id="fc-guide-right" aria-hidden="true">Thuộc →</span>
+
+      <div class="fc-deck-stack">
+        <div class="fc-next-card" id="fc-next-card" aria-hidden="true" hidden>
+          <strong id="fc-next-front" lang="ja"></strong>
+          <small id="fc-next-hint">Thẻ tiếp theo</small>
+        </div>
+
+        <div class="flashcard fc-card" id="flashcard" role="button" tabindex="0" aria-label="Thẻ flashcard — nhấn để lật, kéo trái chưa thuộc, kéo xuống sơ sơ, kéo phải thuộc">
+          <div class="fc-stamp" id="fc-stamp" aria-hidden="true"></div>
+          <div class="fc-inner" id="fc-inner">
+            <div class="fc-face fc-front">
+              <div class="fc-face-top">
+                <span class="card-hint">NHẤN ĐỂ LẬT · KÉO ĐỂ ĐÁNH DẤU</span>
+                <button type="button" class="fc-speak-btn" data-fc-speak aria-label="Nghe phát âm tiếng Nhật" title="Nghe phát âm">🔊</button>
+              </div>
+              <div class="fc-face-body">
+                <strong id="card-front" lang="ja"></strong>
+              </div>
+              <div class="fc-face-foot">
+                <span class="fc-status-dot" id="fc-status-badge"></span>
+              </div>
+            </div>
+            <div class="fc-face fc-back">
+              <div class="fc-face-top">
+                <span class="card-hint">NHẤN ĐỂ XEM TỪ</span>
+                <button type="button" class="fc-speak-btn" data-fc-speak aria-label="Nghe phát âm tiếng Nhật" title="Nghe phát âm">🔊</button>
+              </div>
+              <div class="fc-face-body">
+                <small id="card-reading" lang="ja"></small>
+                <span class="card-divider"></span>
+                <span id="card-back" class="card-back"></span>
+                <span id="card-example" class="card-example" lang="ja"></span>
+              </div>
+              <div class="fc-face-foot">
+                <span class="fc-back-tip">← Chưa thuộc · ↓ Sơ sơ · Thuộc →</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <span class="fc-guide is-down" id="fc-guide-down" aria-hidden="true">↓ Thuộc sơ sơ</span>
+    </div>
+
+    <div class="fc-summary-card" id="flashcard-summary" hidden>
+      <p class="eyebrow">HOÀN THÀNH VÒNG ÔN TẬP 🎉</p>
+      <h3>Bạn đã đi hết lượt thẻ trong sổ này!</h3>
+      <div class="fc-summary-stats">
+        <div class="fc-sum-stat is-mastered"><strong id="fc-sum-mastered">0</strong><span>Thuộc</span></div>
+        <div class="fc-sum-stat is-partial"><strong id="fc-sum-partial">0</strong><span>Sơ sơ</span></div>
+        <div class="fc-sum-stat is-unlearned"><strong id="fc-sum-unlearned">0</strong><span>Chưa thuộc</span></div>
+      </div>
+      <div class="fc-summary-actions">
+        <button type="button" class="button button-primary" id="fc-review-weak-btn">↻ Ôn tiếp từ chưa thuộc &amp; sơ sơ</button>
+        <button type="button" class="button button-outline" id="fc-restart-all-btn">↺ Ôn lại toàn bộ sổ từ</button>
+      </div>
+    </div>
+
+    <div class="flashcard-mastery-bar" id="flashcard-mastery-controls" role="group" aria-label="Đánh dấu mức độ thuộc">
+      <button type="button" class="mastery-chip is-unlearned fc-action-btn" data-flashcard-mastery="UNLEARNED">✕ Chưa thuộc <kbd>←</kbd></button>
+      <button type="button" class="mastery-chip is-partial fc-action-btn" data-flashcard-mastery="PARTIAL">◐ Sơ sơ <kbd>↓</kbd></button>
+      <button type="button" class="mastery-chip is-mastered fc-action-btn" data-flashcard-mastery="MASTERED">✓ Thuộc <kbd>→</kbd></button>
+    </div>
+
+    <div class="card-controls fc-nav-controls">
+      <button type="button" class="button button-outline" id="card-undo-btn" disabled title="Hoàn tác thẻ vừa vuốt (Z)">↶ Hoàn tác</button>
+      <button type="button" class="button button-outline" id="card-prev">← Trước</button>
+      <button type="button" class="button button-outline" id="card-flip-btn">↻ Lật thẻ</button>
+      <button type="button" class="button button-outline" id="card-shuffle-btn" title="Trộn ngẫu nhiên thứ tự thẻ">🔀 Trộn</button>
+      <button type="button" class="button button-primary" id="card-next">Tiếp theo →</button>
+    </div>
+    <p class="flashcard-kbd-hint">Vuốt/kéo thẻ: <kbd>←</kbd> Chưa thuộc · <kbd>↓</kbd> Sơ sơ · <kbd>→</kbd> Thuộc · <kbd>Space</kbd> Lật thẻ · <kbd>Z</kbd> Hoàn tác</p>
   </div>
 
   <div class="quiz-panel" id="quiz-panel" hidden>

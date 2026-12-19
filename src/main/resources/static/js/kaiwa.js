@@ -212,6 +212,12 @@ function bindKaiwaEvents() {
   $("#kaiwa-fullscreen-btn")?.addEventListener("click", toggleCallFullscreen);
   $("#kaiwa-net-pill")?.addEventListener("click", openKaiwaSettingsModal);
   $("#kaiwa-autoplay-unlock-btn")?.addEventListener("click", unlockAllRemoteAudio);
+  $("#kaiwa-ice-retry-btn")?.addEventListener("click", reconnectAllPeers);
+  $("#kaiwa-call-stage")?.addEventListener("pointerdown", () => {
+    if (kaiwaState.autoplayBlocked || (kaiwaState.audioCtx && kaiwaState.audioCtx.state === "suspended")) {
+      unlockAllRemoteAudio();
+    }
+  }, { passive: true });
   $("#kaiwa-next-topic-btn")?.addEventListener("click", cycleKaiwaTopic);
   $("#kaiwa-next-partner-btn")?.addEventListener("click", switchToNextRandomPartner);
   $("#kaiwa-leave-call-btn")?.addEventListener("click", leaveKaiwaCall);
@@ -582,6 +588,10 @@ function renderKaiwaHub(hub) {
 /* ===== Game-Style Random Matchmaking Ring ===== */
 async function startRandomKaiwaMatch() {
   if (!state.authenticated) return showAuth();
+  try {
+    const ctx = getAudioContext();
+    if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
+  } catch { /* ignore */ }
   window.kotobaRealtime?.connect();
   const jlptLevel = $("#kaiwa-match-level")?.value || "ANY";
   const callMode = $("#kaiwa-match-mode")?.value || "VIDEO";
@@ -687,6 +697,10 @@ function showMatchSuccessAndEnter(room, initiatorUserId) {
 /* ===== Multi-User Rooms, Host Approval & Kick ===== */
 async function createGroupKaiwaRoom(event) {
   event.preventDefault();
+  try {
+    const ctx = getAudioContext();
+    if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
+  } catch { /* ignore */ }
   const form = event.currentTarget;
   const fd = new FormData(form);
   const payload = {
@@ -720,6 +734,10 @@ async function joinKaiwaRoomByCode(event) {
 }
 
 async function requestJoinKaiwaRoom(roomId) {
+  try {
+    const ctx = getAudioContext();
+    if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
+  } catch { /* ignore */ }
   try {
     const res = await api(`/api/kaiwa/rooms/${encodeURIComponent(roomId)}/request-join`, { method: "POST" });
     handleJoinRoomResult(res);
@@ -1167,11 +1185,15 @@ async function ensurePeerConnection(peerUserId, peerName) {
   });
 
   const remoteStream = new MediaStream();
+  const remoteAudioStream = new MediaStream();
+  const remoteVideoStream = new MediaStream();
   const peerObj = {
     userId: Number(peerUserId),
     name: peerName || `Bạn học #${peerUserId}`,
     pc,
     stream: remoteStream,
+    audioStream: remoteAudioStream,
+    videoStream: remoteVideoStream,
     polite: myId < Number(peerUserId),
     makingOffer: false,
     ignoreOffer: false,
@@ -1179,6 +1201,8 @@ async function ensurePeerConnection(peerUserId, peerName) {
     pendingCandidates: [],
     iceRestartAttempts: 0,
     disconnectTimerId: null,
+    iceWatchdogTimerId: null,
+    hasShownIceWarning: false,
     audioTransceiver: null,
     videoTransceiver: null,
     hasReceivedMediaState: false,
@@ -1219,7 +1243,7 @@ async function ensurePeerConnection(peerUserId, peerName) {
     peerObj.videoTransceiver = pc.addTransceiver("video", { direction: "sendrecv" });
   }
 
-  applyAdaptiveEncoding(peerObj);
+  // Note: applyAdaptiveEncoding is called after ICE connects so WebKit/mobile negotiation stays clean.
 
   pc.ontrack = (event) => {
     const track = event.track;
@@ -1228,18 +1252,41 @@ async function ensurePeerConnection(peerUserId, peerName) {
       remoteStream.addTrack(track);
     }
 
+    // Separate audio-only & video-only MediaStreams for iOS Safari & Android Chrome compatibility
     if (track.kind === "audio") {
-      attachRemoteVad(peerObj);
+      remoteAudioStream.getAudioTracks().forEach((old) => {
+        if (old.id !== track.id && old.readyState === "ended") remoteAudioStream.removeTrack(old);
+      });
+      if (!remoteAudioStream.getAudioTracks().some((t) => t.id === track.id)) {
+        remoteAudioStream.addTrack(track);
+      }
+      if (kaiwaState.audioCtx && kaiwaState.audioCtx.state === "running") {
+        attachRemoteVad(peerObj);
+      }
+    } else if (track.kind === "video") {
+      remoteVideoStream.getVideoTracks().forEach((old) => {
+        if (old.id !== track.id && old.readyState === "ended") remoteVideoStream.removeTrack(old);
+      });
+      if (!remoteVideoStream.getVideoTracks().some((t) => t.id === track.id)) {
+        remoteVideoStream.addTrack(track);
+      }
     }
 
     track.onunmute = () => {
       syncVideoGridDom();
+      const tile = document.querySelector(`.kaiwa-video-tile[data-tile-key="peer-${peerObj.userId}"]`);
+      if (tile) {
+        if (track.kind === "audio") safePlayMediaElement(tile.querySelector("audio"));
+        if (track.kind === "video") safePlayMediaElement(tile.querySelector("video"));
+      }
     };
     track.onmute = () => {
       syncVideoGridDom();
     };
     track.onended = () => {
       remoteStream.removeTrack(track);
+      if (track.kind === "audio") remoteAudioStream.removeTrack(track);
+      if (track.kind === "video") remoteVideoStream.removeTrack(track);
       syncVideoGridDom();
     };
 
@@ -1273,11 +1320,16 @@ async function ensurePeerConnection(peerUserId, peerName) {
     if (cs === "connected" || ics === "connected" || ics === "completed") {
       peerObj.connectionState = "connected";
       peerObj.iceRestartAttempts = 0;
+      peerObj.hasShownIceWarning = false;
       clearTimeout(peerObj.disconnectTimerId);
+      clearTimeout(peerObj.iceWatchdogTimerId);
       peerObj.disconnectTimerId = null;
+      peerObj.iceWatchdogTimerId = null;
+      if ($("#kaiwa-ice-warning")) $("#kaiwa-ice-warning").hidden = true;
       applyAdaptiveEncoding(peerObj);
     } else if (cs === "failed" || ics === "failed") {
       peerObj.connectionState = "reconnecting";
+      updateIceWarningBanner(peerObj);
       scheduleIceRestart(peerObj, 400);
     } else if (cs === "disconnected" || ics === "disconnected") {
       peerObj.connectionState = "reconnecting";
@@ -1286,8 +1338,10 @@ async function ensurePeerConnection(peerUserId, peerName) {
     } else if (cs === "closed") {
       peerObj.connectionState = "closed";
       clearTimeout(peerObj.disconnectTimerId);
+      clearTimeout(peerObj.iceWatchdogTimerId);
     } else {
       peerObj.connectionState = "connecting";
+      armIceWatchdog(peerObj);
     }
     syncVideoGridDom();
     updateTopNetworkPill();
@@ -1295,8 +1349,45 @@ async function ensurePeerConnection(peerUserId, peerName) {
 
   pc.onconnectionstatechange = handleStateChange;
   pc.oniceconnectionstatechange = handleStateChange;
+  armIceWatchdog(peerObj);
 
   return peerObj;
+}
+
+function armIceWatchdog(peer) {
+  if (!peer || peer.iceWatchdogTimerId) return;
+  peer.iceWatchdogTimerId = setTimeout(async () => {
+    peer.iceWatchdogTimerId = null;
+    if (!kaiwaState.activeRoom || !kaiwaState.peers.has(String(peer.userId))) return;
+    const cs = peer.pc.connectionState;
+    const ics = peer.pc.iceConnectionState;
+    if (cs === "connected" || ics === "connected" || ics === "completed") return;
+
+    if (peer.iceRestartAttempts === 0) {
+      peer.iceRestartAttempts = 1;
+      if (!peer.polite) {
+        await negotiatePeerOffer(peer, true);
+      }
+      armIceWatchdog(peer);
+      return;
+    }
+    updateIceWarningBanner(peer);
+  }, 9000);
+}
+
+function updateIceWarningBanner(peer) {
+  const banner = $("#kaiwa-ice-warning");
+  const textEl = $("#kaiwa-ice-warning-text");
+  if (!banner || !textEl || !peer) return;
+  const turnOn = Boolean((kaiwaState.rtcConfig || FALLBACK_RTC_CONFIG).turnConfigured);
+  textEl.textContent = turnOn
+    ? "⚠️ Kết nối media giữa 2 thiết bị đang chậm/gián đoạn. Bấm “Thử kết nối lại” để tạo lại đường truyền TURN."
+    : "⚠️ Không thể nối trực tiếp camera/mic giữa 2 thiết bị (thường do điện thoại dùng 4G hoặc khác mạng Wi-Fi mà server chưa bật TURN). Hãy thử cùng 1 Wi-Fi hoặc cấu hình RTC_TURN_URL trên Render.";
+  banner.hidden = false;
+  if (!peer.hasShownIceWarning) {
+    peer.hasShownIceWarning = true;
+    toast(turnOn ? "Đường truyền WebRTC đang chậm — đang thử kết nối lại…" : "Khác mạng 4G/Wi-Fi cần cấu hình TURN server (RTC_TURN_URL) để truyền cam & tiếng!", "info", 6000);
+  }
 }
 
 async function negotiatePeerOffer(peer, iceRestart) {
@@ -1340,11 +1431,9 @@ async function handleIncomingSessionDescription(fromUserId, fromName, sdp) {
 
     peer.isSettingRemoteAnswerPending = sdp.type === "answer";
     if (offerCollision && pc.signalingState !== "stable") {
-      // Polite peer rolls back local offer before accepting remote offer
-      await Promise.all([
-        pc.setLocalDescription({ type: "rollback" }),
-        pc.setRemoteDescription(new RTCSessionDescription(sdp))
-      ]);
+      // Sequential rollback + remote description for iOS Safari / WebKit reliability
+      await pc.setLocalDescription({ type: "rollback" });
+      await pc.setRemoteDescription(new RTCSessionDescription(sdp));
     } else {
       await pc.setRemoteDescription(new RTCSessionDescription(sdp));
     }
@@ -1608,7 +1697,16 @@ function attachLocalVad() {
 
 function attachRemoteVad(peer) {
   if (!peer || peer.audioAnalyser) return;
-  peer.audioAnalyser = createStreamAnalyser(peer.stream);
+  if (!kaiwaState.audioCtx || kaiwaState.audioCtx.state !== "running") return;
+  try {
+    const audioTrack = (peer.audioStream || peer.stream)?.getAudioTracks?.()[0];
+    if (!audioTrack || typeof audioTrack.clone !== "function") return;
+    // Clone the remote track so Web Audio never interferes with <audio> playback on iOS Safari
+    const clonedStream = new MediaStream([audioTrack.clone()]);
+    peer.audioAnalyser = createStreamAnalyser(clonedStream);
+  } catch {
+    peer.audioAnalyser = null;
+  }
 }
 
 function readAnalyserRms(holder) {
@@ -1688,6 +1786,7 @@ function removePeerConnection(peerUserId) {
   const peer = kaiwaState.peers.get(key);
   if (!peer) return;
   clearTimeout(peer.disconnectTimerId);
+  clearTimeout(peer.iceWatchdogTimerId);
   try {
     peer.pc.onnegotiationneeded = null;
     peer.pc.onicecandidate = null;
@@ -1710,13 +1809,14 @@ function cleanupPeersOnly() {
    DOM-PRESERVING VIDEO GRID (ZERO FLICKER + GUARANTEED AUDIO/VIDEO PLAYBACK)
    ========================================================================= */
 
-function remoteHasDisplayableVideo(peer) {
-  if (!peer?.stream) return false;
-  const vTracks = peer.stream.getVideoTracks().filter((t) => t.readyState === "live");
+function remoteHasDisplayableVideo(peer, videoEl) {
+  const vStream = peer?.videoStream || peer?.stream;
+  if (!vStream) return false;
+  const vTracks = vStream.getVideoTracks().filter((t) => t.readyState === "live");
   if (!vTracks.length) return false;
   if (peer.hasReceivedMediaState && !peer.camOn && !peer.screenSharing) return false;
-  // Show video if peer explicitly enabled cam/screen OR incoming track is unmuted
-  return Boolean(peer.camOn || peer.screenSharing || vTracks.some((t) => !t.muted));
+  const hasDecodedFrame = Boolean(videoEl && videoEl.readyState >= 2 && videoEl.videoWidth > 0);
+  return Boolean(hasDecodedFrame || peer.camOn || peer.screenSharing || vTracks.some((t) => !t.muted));
 }
 
 function remoteFallbackMessage(peer) {
@@ -1747,11 +1847,14 @@ function unlockAllRemoteAudio() {
   kaiwaState.autoplayBlocked = false;
   const banner = $("#kaiwa-autoplay-banner");
   if (banner) banner.hidden = true;
-  if (kaiwaState.audioCtx && kaiwaState.audioCtx.state === "suspended") {
-    kaiwaState.audioCtx.resume().catch(() => {});
+  const ctx = getAudioContext();
+  if (ctx && ctx.state === "suspended") {
+    ctx.resume().then(() => {
+      kaiwaState.peers.forEach((peer) => attachRemoteVad(peer));
+    }).catch(() => {});
   }
   document.querySelectorAll("#kaiwa-video-grid video, #kaiwa-video-grid audio").forEach((el) => {
-    el.play?.().catch(() => {});
+    if (el.srcObject) el.play?.().catch(() => {});
   });
 }
 
@@ -1907,22 +2010,24 @@ function upsertRemotePeerTile(grid, room, rp) {
   const nameEl = tile.querySelector(".kaiwa-tile-name");
   const micEl = tile.querySelector(".kaiwa-tile-mic");
 
-  // Bind streams once without resetting srcObject unnecessarily
-  if (conn?.stream) {
-    if (videoEl.srcObject !== conn.stream) {
-      videoEl.srcObject = conn.stream;
+  // Bind separate video-only & audio-only streams for mobile Safari/Chrome reliability
+  if (conn) {
+    const vStream = conn.videoStream || conn.stream;
+    const aStream = conn.audioStream || conn.stream;
+    if (vStream && videoEl.srcObject !== vStream) {
+      videoEl.srcObject = vStream;
     }
-    if (audioEl.srcObject !== conn.stream) {
-      audioEl.srcObject = conn.stream;
+    if (aStream && audioEl.srcObject !== aStream) {
+      audioEl.srcObject = aStream;
       if (kaiwaState.selectedSpeakerId && typeof audioEl.setSinkId === "function") {
         audioEl.setSinkId(kaiwaState.selectedSpeakerId).catch(() => {});
       }
     }
-    safePlayMediaElement(videoEl);
-    safePlayMediaElement(audioEl);
+    if (vStream && vStream.getVideoTracks().length > 0 && videoEl.paused) safePlayMediaElement(videoEl);
+    if (aStream && aStream.getAudioTracks().length > 0 && audioEl.paused) safePlayMediaElement(audioEl);
   }
 
-  const showVideo = remoteHasDisplayableVideo(conn);
+  const showVideo = remoteHasDisplayableVideo(conn, videoEl);
   videoEl.hidden = !showVideo;
   videoEl.classList.toggle("is-screen", Boolean(conn?.screenSharing));
   fallbackEl.hidden = showVideo;
@@ -2688,6 +2793,7 @@ function cleanupActiveCallLocalOnly() {
   if (document.fullscreenElement) {
     document.exitFullscreen?.().catch(() => {});
   }
+  if ($("#kaiwa-ice-warning")) $("#kaiwa-ice-warning").hidden = true;
   if ($("#kaiwa-settings-modal")) $("#kaiwa-settings-modal").hidden = true;
   if ($("#kaiwa-call-stage")) $("#kaiwa-call-stage").hidden = true;
   if ($("#kaiwa-hub")) $("#kaiwa-hub").hidden = false;

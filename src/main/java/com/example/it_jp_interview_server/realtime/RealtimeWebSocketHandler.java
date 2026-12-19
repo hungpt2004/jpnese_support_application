@@ -139,6 +139,7 @@ public class RealtimeWebSocketHandler extends TextWebSocketHandler {
 
         KaiwaService kaiwa = kaiwaServiceProvider.getIfAvailable();
         if (kaiwa == null || !kaiwa.isApprovedMember(roomId, senderId) || !kaiwa.isApprovedMember(roomId, targetUserId)) {
+            log.debug("Dropped {} in room {} from {} to {} (membership check failed)", type, roomId, senderId, targetUserId);
             return;
         }
 
@@ -152,6 +153,9 @@ public class RealtimeWebSocketHandler extends TextWebSocketHandler {
         }
         if (!payload.path("candidate").isMissingNode() && !payload.path("candidate").isNull()) {
             relay.put("candidate", objectMapper.convertValue(payload.path("candidate"), Object.class));
+        }
+        if (!"webrtc-ice".equals(type)) {
+            log.info("Relaying {} in room {} from user {} to user {}", type, roomId, senderId, targetUserId);
         }
         registry.sendToUser(targetUserId, relay);
     }

@@ -5,12 +5,15 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 
 import java.time.Instant;
 
 @Entity
-@Table(name = "interview_practice_records")
+@Table(name = "interview_practice_records", indexes = {
+        @Index(name = "idx_ipractice_user_id", columnList = "user_id")
+})
 public class InterviewPracticeRecord {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

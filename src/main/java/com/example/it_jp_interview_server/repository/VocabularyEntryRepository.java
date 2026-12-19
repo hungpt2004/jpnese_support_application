@@ -26,4 +26,12 @@ public interface VocabularyEntryRepository extends JpaRepository<VocabularyEntry
 
     @Query("select distinct entry.setName from VocabularyEntry entry where entry.userId = :userId")
     Set<String> findDistinctSetNamesByUserId(@Param("userId") Long userId);
+
+    @Query("select entry.setName, entry.masteryStatus, count(entry) from VocabularyEntry entry " +
+            "where entry.userId = :userId group by entry.setName, entry.masteryStatus")
+    List<Object[]> countMasteryByUserId(@Param("userId") Long userId);
+
+    @Query("select entry.userId, entry.setName, count(entry) from VocabularyEntry entry " +
+            "where entry.userId in :userIds group by entry.userId, entry.setName")
+    List<Object[]> countGroupedByUserIdsAndSetName(@Param("userIds") java.util.Collection<Long> userIds);
 }

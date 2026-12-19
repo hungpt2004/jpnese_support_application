@@ -7,7 +7,9 @@ import lombok.Setter;
 import java.time.Instant;
 
 @Entity
-@Table(name = "community_comments")
+@Table(name = "community_comments", indexes = {
+        @Index(name = "idx_ccomment_post_created", columnList = "post_id,created_at")
+})
 @Getter
 @Setter
 public class CommunityComment {

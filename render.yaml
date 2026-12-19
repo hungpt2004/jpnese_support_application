@@ -44,6 +44,8 @@ services:
         sync: false
       - key: RTC_TURN_CREDENTIAL
         sync: false
+      - key: RTC_TURN_CREDENTIALS_URL
+        sync: false
       - key: RTC_SFU_MODE
         value: auto
       - key: RTC_SFU_URL

@@ -6,13 +6,16 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Lob;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 
 import java.time.Instant;
 import java.time.LocalDate;
 
 @Entity
-@Table(name = "translation_exercises")
+@Table(name = "translation_exercises", indexes = {
+        @Index(name = "idx_tex_user_date", columnList = "user_id,exercise_date")
+})
 public class TranslationExercise {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

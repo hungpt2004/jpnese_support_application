@@ -119,9 +119,13 @@ public class TranslationService {
                 }
             }
             if (!newlyAdded.isEmpty()) {
-                exerciseRepository.saveAll(newlyAdded);
-                existing = exerciseRepository
-                        .findAllByUserIdAndExerciseDateBetweenOrderByExerciseDateAscCreatedAtAsc(user.getId(), start, end);
+                List<TranslationExercise> saved = exerciseRepository.saveAll(newlyAdded);
+                List<TranslationExercise> merged = new ArrayList<>(existing.size() + saved.size());
+                merged.addAll(existing);
+                merged.addAll(saved);
+                merged.sort(java.util.Comparator.comparing(TranslationExercise::getExerciseDate)
+                        .thenComparing(TranslationExercise::getCreatedAt));
+                existing = merged;
             }
         }
 

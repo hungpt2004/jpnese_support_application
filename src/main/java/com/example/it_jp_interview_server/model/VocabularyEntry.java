@@ -5,13 +5,17 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 
 import java.time.Instant;
 import java.util.Locale;
 
 @Entity
-@Table(name = "vocabulary_entries")
+@Table(name = "vocabulary_entries", indexes = {
+        @Index(name = "idx_vocab_user_created", columnList = "user_id,created_at"),
+        @Index(name = "idx_vocab_user_set_mastery", columnList = "user_id,set_name,mastery_status")
+})
 public class VocabularyEntry {
     public static final String MASTERY_UNLEARNED = "UNLEARNED";
     public static final String MASTERY_PARTIAL = "PARTIAL";

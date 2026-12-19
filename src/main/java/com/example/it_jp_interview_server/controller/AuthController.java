@@ -34,10 +34,10 @@ public class AuthController extends ApiControllerSupport {
     @GetMapping("/api/session")
     public Map<String, Object> session(HttpServletRequest request) {
         HttpSession session = request.getSession(true);
-        AppUser user = sessionUserService.currentUser(session);
+        String name = sessionUserService.cachedDisplayName(session);
         return Map.of(
-                "authenticated", user != null,
-                "name", user == null ? "" : user.getDisplayName(),
+                "authenticated", name != null,
+                "name", name == null ? "" : name,
                 "csrfToken", sessionUserService.csrf(session)
         );
     }

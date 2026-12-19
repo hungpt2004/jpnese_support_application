@@ -102,7 +102,7 @@ async function loadPageFragments() {
   const pageNames = ["home", "ai-tutor", "study-rooms", "kaiwa", "vocabulary", "translation", "community", "interview", "mail", "nippo", "conversation", "keigo"];
   const resources = ["landing", "shared-ui", ...pageNames];
   const fragments = await Promise.all(resources.map(async (name) => {
-    const response = await fetch(`/pages/${name}.html?v=20261219-3`, { credentials: "same-origin" });
+    const response = await fetch(`/pages/${name}.html?v=20261219-6`, { credentials: "same-origin" });
     if (!response.ok) throw new Error(`Không thể tải giao diện ${name} (${response.status}).`);
     return [name, await response.text()];
   }));
@@ -204,14 +204,17 @@ function setAuthenticated(session) {
 }
 
 async function init() {
+  // Fetch session & question catalog in parallel with HTML fragments to eliminate startup waterfall
+  const sessionPromise = api("/api/session").catch((error) => ({ __error: error }));
   await loadPageFragments();
   $("#today-label").textContent = new Intl.DateTimeFormat("vi-VN", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
   initScrollReveal();
   $("#profile-button").addEventListener("click", () => state.authenticated ? requestLogoutConfirmation() : showAuth());
   try {
-    const session = await api("/api/session");
+    const session = await sessionPromise;
+    if (session && session.__error) throw session.__error;
     setAuthenticated(session);
-    await loadQuestions();
+    loadQuestions().catch(() => {});
   } catch (error) {
     toast(error.message);
   }
@@ -249,8 +252,14 @@ function bindEvents() {
     if (event.key === "Escape") {
       hideDictionarySelectionToast();
       hideLogoutConfirmation();
+      closeMobileSidebar();
     }
   });
+  $("#mobile-nav-toggle")?.addEventListener("click", () => {
+    const open = !document.body.classList.contains("mobile-nav-open");
+    setMobileSidebarOpen(open);
+  });
+  $("#sidebar-backdrop")?.addEventListener("click", closeMobileSidebar);
   $("#toast-close")?.addEventListener("click", () => {
     clearTimeout(state.toastTimer);
     $("#toast")?.classList.remove("show");
@@ -419,10 +428,16 @@ function bindEvents() {
     resetQuiz();
     renderVocabulary();
   });
-  ["#flashcard-book-select", "#quiz-book-select"].forEach((selector) => $(selector).addEventListener("change", (event) => {
+  ["#flashcard-book-select", "#quiz-book-select"].forEach((selector) => $(selector)?.addEventListener("change", (event) => {
     state.studyBook = event.target.value;
     state.cardIndex = 0;
-    $("#flashcard").classList.remove("flipped");
+    if (typeof fcSwipe !== "undefined") {
+      fcSwipe.roundFilterWeak = false;
+      fcSwipe.roundCompleted = false;
+      fcSwipe.bookKey = null;
+      fcSwipe.history = [];
+    }
+    $("#flashcard")?.classList.remove("flipped");
     resetQuiz();
     renderBookSelectors();
     renderFlashcard();
@@ -447,13 +462,9 @@ function bindEvents() {
       section.hidden = section.dataset.jlptSection !== activeTab;
     });
   }));
-  $("#flashcard").addEventListener("click", () => {
-    const flashcard = $("#flashcard");
-    flashcard.classList.toggle("flipped");
-    flashcard.querySelector(".card-hint").textContent = flashcard.classList.contains("flipped") ? "NHẤN ĐỂ XEM TỪ" : "NHẤN ĐỂ XEM ĐÁP ÁN";
-  });
-  $("#card-prev").addEventListener("click", () => moveCard(-1));
-  $("#card-next").addEventListener("click", () => moveCard(1));
+  // Flashcard flip & swipe are handled by the Quizlet swipe engine in vocabulary.js
+  $("#card-prev")?.addEventListener("click", () => moveCard(-1));
+  $("#card-next")?.addEventListener("click", () => moveCard(1));
   $("#quiz-next").addEventListener("click", advanceQuiz);
   $("#quiz-options").addEventListener("click", answerQuiz);
   $("#vocab-list")?.addEventListener("click", (event) => {
@@ -480,7 +491,21 @@ function bindEvents() {
   setVocabularyAddMode(state.vocabAddMode);
 }
 
+function setMobileSidebarOpen(open) {
+  const isOpen = Boolean(open);
+  document.body.classList.toggle("mobile-nav-open", isOpen);
+  const toggle = $("#mobile-nav-toggle");
+  const backdrop = $("#sidebar-backdrop");
+  if (toggle) toggle.setAttribute("aria-expanded", String(isOpen));
+  if (backdrop) backdrop.hidden = !isOpen;
+}
+
+function closeMobileSidebar() {
+  setMobileSidebarOpen(false);
+}
+
 function navigate(view) {
+  closeMobileSidebar();
   if (!state.authenticated) {
     state.pendingView = view;
     setAuthMode("login");

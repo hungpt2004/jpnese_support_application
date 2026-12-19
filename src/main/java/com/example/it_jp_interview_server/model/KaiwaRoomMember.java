@@ -5,14 +5,18 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 
 import java.time.Instant;
 
 @Entity
-@Table(name = "kaiwa_room_members", uniqueConstraints =
-        @UniqueConstraint(name = "uk_kaiwa_room_member", columnNames = {"room_id", "user_id"}))
+@Table(name = "kaiwa_room_members",
+        uniqueConstraints = @UniqueConstraint(name = "uk_kaiwa_room_member", columnNames = {"room_id", "user_id"}),
+        indexes = {
+                @Index(name = "idx_krm_room_status", columnList = "room_id,status")
+        })
 public class KaiwaRoomMember {
     public static final String STATUS_PENDING = "PENDING";
     public static final String STATUS_APPROVED = "APPROVED";

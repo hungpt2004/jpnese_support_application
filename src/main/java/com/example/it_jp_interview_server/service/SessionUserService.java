@@ -14,6 +14,7 @@ import java.util.UUID;
 @Service
 public class SessionUserService {
     private static final String USER_ID = "userId";
+    private static final String USER_DISPLAY_NAME = "userDisplayName";
     private static final String CSRF_TOKEN = "csrfToken";
     private final AppUserRepository userRepository;
 
@@ -24,6 +25,21 @@ public class SessionUserService {
     public AppUser currentUser(HttpSession session) {
         if (session == null || !(session.getAttribute(USER_ID) instanceof Long userId)) return null;
         return userRepository.findById(userId).orElse(null);
+    }
+
+    /**
+     * Fast-path for /api/session that avoids an extra SELECT * FROM app_users on every page load.
+     */
+    public String cachedDisplayName(HttpSession session) {
+        if (session == null || !(session.getAttribute(USER_ID) instanceof Long userId)) return null;
+        Object cached = session.getAttribute(USER_DISPLAY_NAME);
+        if (cached instanceof String name && !name.isBlank()) {
+            return name;
+        }
+        AppUser user = userRepository.findById(userId).orElse(null);
+        if (user == null) return null;
+        session.setAttribute(USER_DISPLAY_NAME, user.getDisplayName());
+        return user.getDisplayName();
     }
 
     public AppUser requireUser(HttpServletRequest request) {
@@ -37,6 +53,7 @@ public class SessionUserService {
         if (oldSession != null) oldSession.invalidate();
         HttpSession session = request.getSession(true);
         session.setAttribute(USER_ID, user.getId());
+        session.setAttribute(USER_DISPLAY_NAME, user.getDisplayName());
         return Map.of("authenticated", true, "name", user.getDisplayName(), "csrfToken", csrf(session));
     }
 

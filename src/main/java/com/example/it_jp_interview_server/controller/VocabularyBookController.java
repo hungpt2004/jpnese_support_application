@@ -46,12 +46,13 @@ public class VocabularyBookController extends ApiControllerSupport {
     }
 
     @GetMapping("/api/vocabulary/books")
+    @Transactional
     public List<Map<String, Object>> vocabularyBooks(HttpServletRequest request) {
         AppUser user = requireUser(request);
         bookService.synchronizeLegacyBooks(user.getId());
+        Map<String, VocabularyBookService.MasteryStats> statsMap = bookService.masteryStatsByBook(user.getId());
         return bookRepository.findAllByUserIdOrderByCreatedAtDesc(user.getId()).stream()
-                .map(book -> bookService.bookSummary(book, user.getDisplayName(),
-                        vocabularyRepository.findAllByUserIdAndSetNameOrderByCreatedAtDesc(user.getId(), book.getName())))
+                .map(book -> bookService.bookSummary(book, user.getDisplayName(), statsMap.get(book.getName())))
                 .toList();
     }
 
@@ -105,12 +106,19 @@ public class VocabularyBookController extends ApiControllerSupport {
     }
 
     @GetMapping("/api/community/books")
+    @Transactional(readOnly = true)
     public List<Map<String, Object>> communityBooks(@RequestParam(defaultValue = "") String q) {
         String query = q.trim().toLowerCase(Locale.ROOT);
         List<VocabularyBook> books = bookRepository.findTop50ByIsPublicTrueOrderByCreatedAtDesc();
+        if (books.isEmpty()) return List.of();
+        List<Long> ownerIds = books.stream().map(VocabularyBook::getUserId).distinct().toList();
         Map<Long, String> authorNames = new LinkedHashMap<>();
-        userRepository.findAllById(books.stream().map(VocabularyBook::getUserId).distinct().toList())
+        userRepository.findAllById(ownerIds)
                 .forEach(user -> authorNames.put(user.getId(), user.getDisplayName()));
+        Map<String, Long> countByOwnerAndSet = new java.util.HashMap<>();
+        for (Object[] row : vocabularyRepository.countGroupedByUserIdsAndSetName(ownerIds)) {
+            countByOwnerAndSet.put(row[0] + "\0" + row[1], ((Number) row[2]).longValue());
+        }
         return books.stream()
                 .filter(book -> {
                     String author = authorNames.getOrDefault(book.getUserId(), "Người học Kotoba");
@@ -119,7 +127,7 @@ public class VocabularyBookController extends ApiControllerSupport {
                             || author.toLowerCase(Locale.ROOT).contains(query);
                 })
                 .map(book -> bookService.bookSummary(book, authorNames.getOrDefault(book.getUserId(), "Người học Kotoba"),
-                        vocabularyRepository.countByUserIdAndSetName(book.getUserId(), book.getName())))
+                        countByOwnerAndSet.getOrDefault(book.getUserId() + "\0" + book.getName(), 0L)))
                 .toList();
     }
 

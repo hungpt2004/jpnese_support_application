@@ -23,9 +23,51 @@ public class VocabularyBookService {
     }
 
     public void synchronizeLegacyBooks(Long userId) {
-        vocabularyRepository.findDistinctSetNamesByUserId(userId).stream()
-                .filter(name -> name != null && !name.isBlank())
-                .forEach(name -> ensureBook(userId, name));
+        java.util.Set<String> existingNames = new java.util.HashSet<>();
+        for (VocabularyBook book : bookRepository.findAllByUserIdOrderByCreatedAtDesc(userId)) {
+            if (book.getName() != null) {
+                existingNames.add(book.getName().trim().toLowerCase(java.util.Locale.ROOT));
+            }
+        }
+        List<VocabularyBook> missing = new java.util.ArrayList<>();
+        for (String name : vocabularyRepository.findDistinctSetNamesByUserId(userId)) {
+            if (name == null || name.isBlank()) continue;
+            String normalized = name.trim();
+            if (normalized.length() > 100) normalized = normalized.substring(0, 100);
+            String key = normalized.toLowerCase(java.util.Locale.ROOT);
+            if (existingNames.add(key)) {
+                missing.add(new VocabularyBook(userId, normalized));
+            }
+        }
+        if (!missing.isEmpty()) {
+            bookRepository.saveAll(missing);
+        }
+    }
+
+    public Map<String, Object> bookSummary(VocabularyBook book, String ownerName, MasteryStats stats) {
+        MasteryStats safe = stats == null ? new MasteryStats(0, 0, 0, 0, 0) : stats;
+        return buildSummary(book, ownerName, safe.totalCount(), safe.masteredCount(),
+                safe.partialCount(), safe.unlearnedCount(), safe.masteryPercent());
+    }
+
+    public Map<String, MasteryStats> masteryStatsByBook(Long userId) {
+        Map<String, long[]> counts = new java.util.HashMap<>();
+        for (Object[] row : vocabularyRepository.countMasteryByUserId(userId)) {
+            String setName = row[0] == null ? "" : String.valueOf(row[0]);
+            String status = row[1] == null ? VocabularyEntry.MASTERY_UNLEARNED : String.valueOf(row[1]);
+            long cnt = ((Number) row[2]).longValue();
+            long[] bucket = counts.computeIfAbsent(setName, ignored -> new long[3]); // [mastered, partial, unlearned]
+            if (VocabularyEntry.MASTERY_MASTERED.equals(status)) bucket[0] += cnt;
+            else if (VocabularyEntry.MASTERY_PARTIAL.equals(status)) bucket[1] += cnt;
+            else bucket[2] += cnt;
+        }
+        Map<String, MasteryStats> result = new java.util.HashMap<>();
+        counts.forEach((setName, b) -> {
+            long total = b[0] + b[1] + b[2];
+            int pct = total == 0 ? 0 : (int) Math.round((b[0] * 100.0 + b[1] * 50.0) / total);
+            result.put(setName, new MasteryStats(total, b[0], b[1], b[2], Math.max(0, Math.min(100, pct))));
+        });
+        return result;
     }
 
     public void ensureBook(Long userId, String name) {

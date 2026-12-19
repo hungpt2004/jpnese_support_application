@@ -933,11 +933,14 @@ class FeatureUpgradeTests {
         mockMvc.perform(get("/api/non-existent-endpoint-check").session(s1))
                 .andExpect(status().isNotFound());
 
-        // Public health check returns UP + db UP (no auth required)
-        mockMvc.perform(get("/api/health"))
+        // Public health check returns UP + db UP (no auth required) and exposes Server-Timing
+        MvcResult healthRes = mockMvc.perform(get("/api/health"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("UP"))
-                .andExpect(jsonPath("$.db").value("UP"));
+                .andExpect(jsonPath("$.db").value("UP"))
+                .andReturn();
+        String serverTiming = healthRes.getResponse().getHeader("Server-Timing");
+        org.junit.jupiter.api.Assertions.assertTrue(serverTiming != null && serverTiming.contains("app;dur=") && serverTiming.contains("queries="));
 
         mockMvc.perform(post("/api/kaiwa/rooms/" + roomId + "/leave").session(s1).header("X-CSRF-TOKEN", c1))
                 .andExpect(status().isOk());

@@ -45,23 +45,50 @@ public class CommunityService {
         Set<Long> savedIds = savedPostRepository.findAllByUserId(userId).stream()
                 .map(CommunitySavedPost::getPostId).collect(Collectors.toSet());
         if (savedOnly) posts = posts.stream().filter(post -> savedIds.contains(post.getId())).toList();
+        if (posts.isEmpty()) return List.of();
 
-        Set<Long> followedAuthors = followRepository.findAllByFollowerId(userId).stream()
+        Set<Long> directFollowedAuthors = followRepository.findAllByFollowerId(userId).stream()
                 .map(CommunityFollow::getFollowedId).collect(Collectors.toSet());
+        Set<Long> prioritizedAuthors = new HashSet<>(directFollowedAuthors);
         List<CommunityPostReaction> userReactions = reactionRepository.findAllByUserId(userId);
         Map<Long, String> reactionByPost = userReactions.stream().collect(Collectors.toMap(
-                CommunityPostReaction::getPostId, CommunityPostReaction::getReactionType));
+                CommunityPostReaction::getPostId, CommunityPostReaction::getReactionType, (a, b) -> b));
         Set<Long> likedPostIds = userReactions.stream()
                 .filter(reaction -> "LIKE".equals(reaction.getReactionType()))
                 .map(CommunityPostReaction::getPostId).collect(Collectors.toSet());
-        postRepository.findAllById(likedPostIds).stream().map(CommunityPost::getAuthorId).forEach(followedAuthors::add);
+        if (!likedPostIds.isEmpty()) {
+            postRepository.findAllById(likedPostIds).stream()
+                    .map(CommunityPost::getAuthorId)
+                    .forEach(prioritizedAuthors::add);
+        }
 
         posts = posts.stream()
-                .sorted(Comparator.comparing((CommunityPost post) -> followedAuthors.contains(post.getAuthorId())).reversed()
+                .sorted(Comparator.comparing((CommunityPost post) -> prioritizedAuthors.contains(post.getAuthorId())).reversed()
                         .thenComparing(CommunityPost::getCreatedAt, Comparator.reverseOrder()))
                 .toList();
+
+        List<Long> postIds = posts.stream().map(CommunityPost::getId).toList();
+        Map<Long, Long> likeCounts = new HashMap<>();
+        Map<Long, Long> dislikeCounts = new HashMap<>();
+        for (Object[] row : reactionRepository.countGroupedByPostIds(postIds)) {
+            Long postId = ((Number) row[0]).longValue();
+            String type = String.valueOf(row[1]);
+            long count = ((Number) row[2]).longValue();
+            if ("LIKE".equals(type)) likeCounts.put(postId, count);
+            else if ("DISLIKE".equals(type)) dislikeCounts.put(postId, count);
+        }
+        Map<Long, Long> commentCounts = new HashMap<>();
+        for (Object[] row : commentRepository.countGroupedByPostIds(postIds)) {
+            commentCounts.put(((Number) row[0]).longValue(), ((Number) row[1]).longValue());
+        }
+
         Map<Long, String> authors = authorNames(posts);
-        return posts.stream().map(post -> postView(post, userId, authors, savedIds, reactionByPost)).toList();
+        return posts.stream().map(post -> postViewBatched(
+                post, userId, authors, savedIds, reactionByPost, directFollowedAuthors,
+                likeCounts.getOrDefault(post.getId(), 0L),
+                dislikeCounts.getOrDefault(post.getId(), 0L),
+                commentCounts.getOrDefault(post.getId(), 0L)
+        )).toList();
     }
 
     @Transactional
@@ -252,6 +279,20 @@ public class CommunityService {
 
     private Map<String, Object> postView(CommunityPost post, Long userId, Map<Long, String> authors,
                                          Set<Long> savedIds, Map<Long, String> reactions) {
+        boolean following = followRepository.findByFollowerIdAndFollowedId(userId, post.getAuthorId()).isPresent();
+        return postViewBatched(
+                post, userId, authors, savedIds, reactions,
+                following ? Set.of(post.getAuthorId()) : Set.of(),
+                reactionRepository.countByPostIdAndReactionType(post.getId(), "LIKE"),
+                reactionRepository.countByPostIdAndReactionType(post.getId(), "DISLIKE"),
+                commentRepository.countByPostId(post.getId())
+        );
+    }
+
+    private Map<String, Object> postViewBatched(CommunityPost post, Long userId, Map<Long, String> authors,
+                                                Set<Long> savedIds, Map<Long, String> reactions,
+                                                Set<Long> directFollowedAuthors,
+                                                long likeCount, long dislikeCount, long commentCount) {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("id", post.getId());
         result.put("authorId", post.getAuthorId());
@@ -265,12 +306,12 @@ public class CommunityService {
         result.put("mediaName", post.getMediaName());
         result.put("createdAt", post.getCreatedAt());
         result.put("updatedAt", post.getUpdatedAt());
-        result.put("likeCount", reactionRepository.countByPostIdAndReactionType(post.getId(), "LIKE"));
-        result.put("dislikeCount", reactionRepository.countByPostIdAndReactionType(post.getId(), "DISLIKE"));
-        result.put("commentCount", commentRepository.countByPostId(post.getId()));
+        result.put("likeCount", likeCount);
+        result.put("dislikeCount", dislikeCount);
+        result.put("commentCount", commentCount);
         result.put("myReaction", reactions.getOrDefault(post.getId(), ""));
         result.put("savedByMe", savedIds.contains(post.getId()));
-        result.put("followingAuthor", followRepository.findByFollowerIdAndFollowedId(userId, post.getAuthorId()).isPresent());
+        result.put("followingAuthor", directFollowedAuthors.contains(post.getAuthorId()));
         result.put("mine", post.getAuthorId().equals(userId));
         return result;
     }

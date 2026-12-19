@@ -5,6 +5,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import lombok.Getter;
@@ -13,8 +14,11 @@ import lombok.Setter;
 import java.time.Instant;
 
 @Entity
-@Table(name = "study_room_members", uniqueConstraints =
-        @UniqueConstraint(name = "uk_study_room_member", columnNames = {"room_id", "user_id"}))
+@Table(name = "study_room_members",
+        uniqueConstraints = @UniqueConstraint(name = "uk_study_room_member", columnNames = {"room_id", "user_id"}),
+        indexes = {
+                @Index(name = "idx_srm_room_joined", columnList = "room_id,joined_at")
+        })
 @Setter
 @Getter
 public class StudyRoomMember {

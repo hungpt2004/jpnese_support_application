@@ -6,8 +6,12 @@ import lombok.Getter;
 import java.time.Instant;
 
 @Entity
-@Table(name = "community_post_reactions", uniqueConstraints =
-        @UniqueConstraint(name = "uk_community_post_reaction", columnNames = {"post_id", "user_id"}))
+@Table(name = "community_post_reactions",
+        uniqueConstraints = @UniqueConstraint(name = "uk_community_post_reaction", columnNames = {"post_id", "user_id"}),
+        indexes = {
+                @Index(name = "idx_cpreaction_user", columnList = "user_id"),
+                @Index(name = "idx_cpreaction_post_type", columnList = "post_id,reaction_type")
+        })
 @Getter
 public class CommunityPostReaction {
     @Id

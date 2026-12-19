@@ -86,7 +86,7 @@ public class RewardService {
         return buildSummary(userId, wallet);
     }
 
-    @Transactional
+    @Transactional(readOnly = true)
     public Map<String, Object> dashboardSnapshot(Long userId) {
         UserRewardWallet wallet = walletRepository.findByUserId(userId).orElse(null);
         int pointsBalance = wallet == null ? 0 : wallet.getPointsBalance();

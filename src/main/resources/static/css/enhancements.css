@@ -7043,3 +7043,814 @@ textarea::placeholder {
     grid-template-columns: 1fr;
   }
 }
+
+/* =====================================================================
+   MOBILE & TABLET APP DRAWER (SLIDER / SIDEBAR) + CALL STAGE FIXES
+   Fixes fixed-sidebar overlap at 701px-960px and exploding nav-groups
+   inside the old 60px bottom bar on phones (<=700px).
+   ===================================================================== */
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.mobile-nav-toggle {
+  display: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  border: 1px solid #e1def0;
+  background: #ffffff;
+  color: #2f2a68;
+  font-size: 18px;
+  line-height: 1;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(45, 42, 92, 0.08);
+}
+
+.sidebar-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 18, 36, 0.45);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  z-index: 110;
+}
+
+.sidebar-backdrop[hidden] {
+  display: none !important;
+}
+
+.sidebar {
+  z-index: 30;
+}
+
+@media (max-width: 960px) {
+  .mobile-nav-toggle {
+    display: inline-flex;
+  }
+
+  .app-shell .sidebar {
+    position: fixed !important;
+    inset: 0 auto 0 0 !important;
+    width: min(286px, 84vw) !important;
+    height: 100dvh !important;
+    padding: 20px 15px 22px !important;
+    border-right: 1px solid #e5e3f2 !important;
+    border-top: 0 !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    justify-content: flex-start !important;
+    background: rgba(255, 255, 255, 0.98) !important;
+    box-shadow: 18px 0 42px rgba(20, 22, 46, 0.18) !important;
+    overflow-y: auto !important;
+    overscroll-behavior: contain;
+    transform: translateX(-105%);
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    z-index: 120 !important;
+  }
+
+  body.mobile-nav-open .app-shell .sidebar {
+    transform: translateX(0);
+  }
+
+  body.mobile-nav-open {
+    overflow: hidden;
+  }
+
+  .app-shell .sidebar > .brand,
+  .app-shell .sidebar > .side-label,
+  .app-shell .sidebar > .sidebar-spacer,
+  .app-shell .sidebar > .side-promo,
+  .app-shell .sidebar > .profile-button {
+    display: flex !important;
+  }
+
+  .app-shell .sidebar > .side-label {
+    display: block !important;
+  }
+
+  .app-shell .sidebar > .side-promo {
+    display: block !important;
+  }
+
+  .app-shell .main-nav {
+    display: grid !important;
+    width: 100% !important;
+    gap: 4px !important;
+    justify-content: stretch !important;
+  }
+
+  .app-shell .nav-link {
+    height: 41px !important;
+    min-width: 0 !important;
+    width: 100% !important;
+    flex-direction: row !important;
+    justify-content: flex-start !important;
+    gap: 11px !important;
+    padding: 0 12px !important;
+    font-size: 13px !important;
+  }
+
+  .app-shell .nav-link span {
+    font-size: 16px !important;
+    width: 19px !important;
+  }
+
+  .app-shell .nav-count {
+    position: static !important;
+    margin: 0 0 0 auto !important;
+    padding: 3px 7px !important;
+    font-size: 10px !important;
+  }
+
+  .app-shell .nav-sublist {
+    padding-left: 12px !important;
+    margin: 2px 0 4px 16px !important;
+  }
+
+  .app-shell .nav-sublink {
+    height: 36px !important;
+    font-size: 12.5px !important;
+    padding: 0 10px !important;
+  }
+
+  .main-content {
+    margin-left: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    padding: 0 14px 32px !important;
+  }
+
+  .topbar {
+    margin: 0 -14px !important;
+    padding: 0 14px !important;
+    gap: 8px;
+    height: 58px;
+  }
+
+  .breadcrumb {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 12px;
+  }
+
+  .today-label {
+    display: none;
+  }
+
+  .topbar-actions {
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .kaiwa-call-stage {
+    min-height: 0;
+    border-radius: 16px;
+  }
+
+  .kaiwa-call-topbar {
+    padding: 10px 12px;
+  }
+
+  .kaiwa-stage-main {
+    padding: 10px;
+  }
+
+  .kaiwa-video-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .kaiwa-video-tile {
+    min-height: 200px;
+  }
+
+  .kaiwa-video-tile.is-pinned {
+    min-height: 240px;
+  }
+
+  .kaiwa-call-body {
+    grid-template-columns: 1fr;
+    min-height: 0;
+  }
+
+  .kaiwa-side-drawer {
+    border-left: 0;
+    border-top: 1px solid #e2dff2;
+    max-height: 340px;
+  }
+
+  .kaiwa-control-dock {
+    padding: 10px 8px calc(10px + env(safe-area-inset-bottom, 0px));
+    gap: 7px;
+  }
+
+  .kaiwa-dock-btn {
+    padding: 8px 11px;
+    font-size: 11.5px;
+    gap: 5px;
+  }
+
+  .kaiwa-reaction-picker {
+    gap: 2px;
+    padding: 2px 6px;
+  }
+
+  .kaiwa-reaction-picker button {
+    width: 28px;
+    height: 28px;
+    font-size: 15px;
+  }
+}
+
+@media (max-width: 520px) {
+  .breadcrumb > span:first-child,
+  .breadcrumb .crumb-sep {
+    display: none;
+  }
+
+  .topbar-points-pill small {
+    display: none;
+  }
+
+  .topbar-points-pill {
+    padding: 4px 8px;
+  }
+
+  .kaiwa-autoplay-banner {
+    flex-direction: column;
+    align-items: stretch;
+    text-align: center;
+  }
+
+  .kaiwa-ice-warning {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+.kaiwa-ice-warning {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 13px;
+  margin-bottom: 10px;
+  border-radius: 12px;
+  background: #fff1f2;
+  border: 1px solid #fda4af;
+  color: #881337 !important;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+/* =====================================================================
+   QUIZLET-STYLE 3D SWIPE FLASHCARD DECK (GPU-ONLY 60FPS ANIMATIONS)
+   Right = Mastered (Thuộc), Left = Unlearned (Chưa thuộc), Down = Partial (Sơ sơ)
+   ===================================================================== */
+.fc-head-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  width: min(100%, 920px);
+  margin: 0 auto 10px;
+}
+
+.fc-progress-track {
+  width: min(100%, 920px);
+  height: 7px;
+  margin: 0 auto 12px;
+  border-radius: 999px;
+  background: #e9e6f6;
+  overflow: hidden;
+}
+
+.fc-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #5d55c6 0%, #22c55e 100%);
+  transform-origin: left center;
+  transition: width 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.fc-counters-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  width: min(100%, 920px);
+  margin: 0 auto 14px;
+}
+
+.fc-counter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 700;
+  border: 1.5px solid transparent;
+  background: #ffffff;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.fc-counter.is-unlearned {
+  color: #b42318;
+  border-color: #f4b7b3;
+  background: #fff5f5;
+}
+
+.fc-counter.is-partial {
+  color: #9a5b04;
+  border-color: #f5d68a;
+  background: #fffaf0;
+}
+
+.fc-counter.is-mastered {
+  color: #156c3b;
+  border-color: #9ddcb7;
+  background: #effaf3;
+}
+
+.fc-counter.is-bump {
+  transform: scale(1.1);
+}
+
+.fc-stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: 120px minmax(0, 620px) 120px;
+  grid-template-rows: auto auto;
+  align-items: center;
+  justify-content: center;
+  gap: 12px 16px;
+  width: min(100%, 920px);
+  margin: 0 auto 16px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.fc-deck-stack {
+  grid-column: 2;
+  grid-row: 1;
+  position: relative;
+  width: 100%;
+  min-height: 360px;
+  perspective: 1400px;
+}
+
+.fc-guide {
+  font-size: 12px;
+  font-weight: 800;
+  padding: 7px 12px;
+  border-radius: 999px;
+  text-align: center;
+  opacity: 0.45;
+  transition: opacity 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease;
+  pointer-events: none;
+}
+
+.fc-guide.is-left {
+  grid-column: 1;
+  grid-row: 1;
+  color: #b42318;
+  background: #fff1f2;
+  border: 1.5px solid #fda4af;
+}
+
+.fc-guide.is-right {
+  grid-column: 3;
+  grid-row: 1;
+  color: #156c3b;
+  background: #ecfdf3;
+  border: 1.5px solid #86efac;
+}
+
+.fc-guide.is-down {
+  grid-column: 2;
+  grid-row: 2;
+  justify-self: center;
+  color: #9a5b04;
+  background: #fffbeb;
+  border: 1.5px solid #fcd34d;
+}
+
+.fc-guide.is-lit {
+  opacity: 1;
+  transform: scale(1.08);
+  box-shadow: 0 8px 20px rgba(30, 32, 60, 0.12);
+}
+
+/* Under-card peek stack */
+.fc-next-card {
+  position: absolute;
+  inset: 0;
+  border-radius: 22px;
+  background: linear-gradient(155deg, #fbfaff 0%, #f1effa 100%);
+  border: 1.5px solid #dfdcf2;
+  box-shadow: 0 12px 26px rgba(45, 42, 92, 0.08);
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 8px;
+  padding: 28px;
+  transform: translate3d(0, 10px, 0) scale(0.94);
+  opacity: 0.65;
+  will-change: transform, opacity;
+  pointer-events: none;
+}
+
+.fc-next-card strong {
+  font-size: clamp(26px, 4vw, 38px);
+  color: #2f2a68;
+  text-align: center;
+}
+
+.fc-next-card small {
+  font-size: 12px;
+  color: #6e7187;
+  font-weight: 600;
+}
+
+/* Active draggable 3D card — overrides legacy flat .flashcard rules cleanly */
+.flashcard-mode .flashcard.fc-card,
+.flashcard.fc-card {
+  position: relative !important;
+  display: block !important;
+  width: 100% !important;
+  height: 360px !important;
+  min-height: 360px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  cursor: grab;
+  touch-action: none;
+  will-change: transform, opacity;
+  transform: translate3d(0, 0, 0);
+  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease;
+  outline: none;
+}
+
+.flashcard-mode .flashcard.fc-card:hover {
+  transform: translate3d(0, 0, 0);
+  box-shadow: none !important;
+}
+
+.flashcard.fc-card.is-dragging {
+  cursor: grabbing;
+  transition: none !important;
+}
+
+.flashcard.fc-card.is-entering {
+  animation: fc-card-enter 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes fc-card-enter {
+  from {
+    opacity: 0.5;
+    transform: translate3d(0, 12px, 0) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.flashcard.fc-card.is-exit-right {
+  transform: translate3d(135%, 24px, 0) rotate(20deg) !important;
+  opacity: 0 !important;
+  transition: transform 0.32s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.26s ease !important;
+}
+
+.flashcard.fc-card.is-exit-left {
+  transform: translate3d(-135%, 24px, 0) rotate(-20deg) !important;
+  opacity: 0 !important;
+  transition: transform 0.32s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.26s ease !important;
+}
+
+.flashcard.fc-card.is-exit-down {
+  transform: translate3d(0, 125%, 0) rotate(5deg) !important;
+  opacity: 0 !important;
+  transition: transform 0.3s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.24s ease !important;
+}
+
+/* 3D flip inner container (GPU transform only) */
+.fc-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  -webkit-transform-style: preserve-3d;
+  transition: transform 0.44s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.flashcard.fc-card.flipped .fc-inner {
+  transform: rotateY(180deg);
+}
+
+.flashcard-mode .flashcard.fc-card.flipped {
+  animation: none !important;
+  border-color: transparent !important;
+  background: transparent !important;
+}
+
+.fc-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  border-radius: 22px;
+  padding: 20px 26px;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  border: 2px solid #e0ddf4;
+  background: linear-gradient(155deg, #ffffff 0%, #f8f7fe 100%);
+  box-shadow: 0 20px 44px rgba(54, 49, 110, 0.13);
+  text-align: center;
+  overflow: hidden;
+}
+
+.fc-face.fc-back {
+  transform: rotateY(180deg);
+  background: linear-gradient(155deg, #fcfbff 0%, #efedfb 100%);
+  border-color: #c7bfe8;
+}
+
+/* Override legacy opacity:0 hiding inside old flat card */
+.flashcard.fc-card .fc-back #card-reading,
+.flashcard.fc-card .fc-back .card-divider,
+.flashcard.fc-card .fc-back .card-back,
+.flashcard.fc-card .fc-back .card-example {
+  opacity: 1 !important;
+  display: block !important;
+  max-height: none !important;
+  transform: none !important;
+}
+
+.fc-face-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.fc-face-top .card-hint {
+  position: static !important;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #7c7d96;
+}
+
+.fc-speak-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid #dbd7f0;
+  background: #ffffff;
+  font-size: 15px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.fc-speak-btn:hover {
+  background: #f0effa;
+  transform: scale(1.08);
+}
+
+.fc-face-body {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 10px;
+  padding: 6px 4px;
+}
+
+.fc-front #card-front {
+  font-size: clamp(32px, 5vw, 52px);
+  font-weight: 800;
+  line-height: 1.25;
+  color: #1c193b;
+  margin: 0 !important;
+}
+
+.fc-back #card-reading {
+  font-size: clamp(16px, 2.5vw, 20px);
+  font-weight: 700;
+  color: #5b52be;
+  margin: 0 !important;
+}
+
+.fc-back .card-divider {
+  width: 56px;
+  height: 2px;
+  background: #d5d0ee;
+  border-radius: 99px;
+  margin: 2px auto !important;
+}
+
+.fc-back #card-back {
+  font-size: clamp(20px, 3.2vw, 28px);
+  font-weight: 800;
+  color: #17152e;
+  line-height: 1.35;
+}
+
+.fc-back #card-example {
+  font-size: 13.5px;
+  color: #46485e;
+  max-width: 520px;
+  line-height: 1.55;
+  margin-top: 4px;
+}
+
+.fc-face-foot {
+  min-height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.fc-status-dot {
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #f1f0f9;
+  color: #4f5268;
+}
+
+.fc-status-dot.is-mastered { background: #dcfce7; color: #166534; }
+.fc-status-dot.is-partial { background: #fef3c7; color: #92400e; }
+.fc-status-dot.is-unlearned { background: #fee2e2; color: #991b1b; }
+
+.fc-back-tip {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #7c7e98;
+}
+
+/* Dynamic swipe tint + stamp badge overlay */
+.fc-stamp {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+  border-radius: 22px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 24px;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  border: 3px solid transparent;
+}
+
+.fc-stamp.is-mastered {
+  justify-content: flex-start;
+  color: #15803d;
+  border-color: #22c55e;
+  background: rgba(34, 197, 94, 0.14);
+}
+
+.fc-stamp.is-unlearned {
+  justify-content: flex-end;
+  color: #b91c1c;
+  border-color: #ef4444;
+  background: rgba(239, 68, 68, 0.14);
+}
+
+.fc-stamp.is-partial {
+  justify-content: center;
+  color: #a16207;
+  border-color: #f59e0b;
+  background: rgba(245, 158, 11, 0.16);
+}
+
+.fc-action-btn kbd {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  background: rgba(255, 255, 255, 0.75);
+  border: 1px solid rgba(0, 0, 0, 0.12);
+}
+
+.fc-nav-controls {
+  flex-wrap: wrap;
+}
+
+/* End-of-round Summary Card */
+.fc-summary-card {
+  width: min(100%, 620px);
+  margin: 0 auto 18px;
+  padding: 28px 24px;
+  border-radius: 22px;
+  background: #ffffff;
+  border: 1.5px solid #e1ddf4;
+  box-shadow: 0 18px 40px rgba(54, 49, 110, 0.1);
+  text-align: center;
+}
+
+.fc-summary-card h3 {
+  margin: 6px 0 18px;
+  font-size: 22px;
+  color: #1c193b;
+}
+
+.fc-summary-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.fc-sum-stat {
+  padding: 14px 10px;
+  border-radius: 14px;
+  border: 1.5px solid transparent;
+}
+
+.fc-sum-stat strong {
+  display: block;
+  font-size: 28px;
+  font-weight: 800;
+}
+
+.fc-sum-stat span {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.fc-sum-stat.is-mastered { background: #ecfdf3; border-color: #86efac; color: #166534; }
+.fc-sum-stat.is-partial { background: #fffbeb; border-color: #fcd34d; color: #92400e; }
+.fc-sum-stat.is-unlearned { background: #fff1f2; border-color: #fda4af; color: #991b1b; }
+
+.fc-summary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+@media (max-width: 820px) {
+  .fc-stage {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .fc-deck-stack {
+    grid-column: 1;
+    grid-row: 1;
+    min-height: 310px;
+  }
+
+  .flashcard-mode .flashcard.fc-card,
+  .flashcard.fc-card {
+    height: 310px !important;
+    min-height: 310px !important;
+  }
+
+  .fc-guide.is-left,
+  .fc-guide.is-right {
+    display: none;
+  }
+
+  .fc-guide.is-down {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .fc-face {
+    padding: 16px 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flashcard.fc-card,
+  .fc-inner,
+  .fc-progress-fill,
+  .fc-next-card {
+    transition: none !important;
+    animation: none !important;
+  }
+}
