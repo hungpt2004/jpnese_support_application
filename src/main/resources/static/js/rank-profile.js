@@ -119,14 +119,14 @@
               <div class="lc-donut-wrap">
                 <svg class="lc-donut-svg" viewBox="0 0 112 112" aria-label="Tiến độ XP lên Rank kế tiếp">
                   <g transform="rotate(140 56 56)">
-                    <circle cx="56" cy="56" r="${r}" fill="none" stroke="rgba(45,212,191,0.22)" stroke-width="6.5" stroke-linecap="round" stroke-dasharray="${segLen.toFixed(1)} ${circ.toFixed(1)}" stroke-dashoffset="${o1.toFixed(1)}"/>
-                    <circle cx="56" cy="56" r="${r}" fill="none" stroke="#2dd4bf" stroke-width="6.5" stroke-linecap="round" stroke-dasharray="${s1Fill.toFixed(1)} ${circ.toFixed(1)}" stroke-dashoffset="${o1.toFixed(1)}"/>
+                    <circle cx="56" cy="56" r="${r}" fill="none" stroke="#e4dfd4" stroke-width="6.5" stroke-linecap="round" stroke-dasharray="${segLen.toFixed(1)} ${circ.toFixed(1)}" stroke-dashoffset="${o1.toFixed(1)}"/>
+                    <circle cx="56" cy="56" r="${r}" fill="none" stroke="#2b6a4b" stroke-width="6.5" stroke-linecap="round" stroke-dasharray="${s1Fill.toFixed(1)} ${circ.toFixed(1)}" stroke-dashoffset="${o1.toFixed(1)}"/>
 
-                    <circle cx="56" cy="56" r="${r}" fill="none" stroke="rgba(251,191,36,0.22)" stroke-width="6.5" stroke-linecap="round" stroke-dasharray="${segLen.toFixed(1)} ${circ.toFixed(1)}" stroke-dashoffset="${o2.toFixed(1)}"/>
-                    <circle cx="56" cy="56" r="${r}" fill="none" stroke="#fbbf24" stroke-width="6.5" stroke-linecap="round" stroke-dasharray="${s2Fill.toFixed(1)} ${circ.toFixed(1)}" stroke-dashoffset="${o2.toFixed(1)}"/>
+                    <circle cx="56" cy="56" r="${r}" fill="none" stroke="#e4dfd4" stroke-width="6.5" stroke-linecap="round" stroke-dasharray="${segLen.toFixed(1)} ${circ.toFixed(1)}" stroke-dashoffset="${o2.toFixed(1)}"/>
+                    <circle cx="56" cy="56" r="${r}" fill="none" stroke="#1e3a5f" stroke-width="6.5" stroke-linecap="round" stroke-dasharray="${s2Fill.toFixed(1)} ${circ.toFixed(1)}" stroke-dashoffset="${o2.toFixed(1)}"/>
 
-                    <circle cx="56" cy="56" r="${r}" fill="none" stroke="rgba(244,63,94,0.22)" stroke-width="6.5" stroke-linecap="round" stroke-dasharray="${segLen.toFixed(1)} ${circ.toFixed(1)}" stroke-dashoffset="${o3.toFixed(1)}"/>
-                    <circle cx="56" cy="56" r="${r}" fill="none" stroke="#f43f5e" stroke-width="6.5" stroke-linecap="round" stroke-dasharray="${s3Fill.toFixed(1)} ${circ.toFixed(1)}" stroke-dashoffset="${o3.toFixed(1)}"/>
+                    <circle cx="56" cy="56" r="${r}" fill="none" stroke="#e4dfd4" stroke-width="6.5" stroke-linecap="round" stroke-dasharray="${segLen.toFixed(1)} ${circ.toFixed(1)}" stroke-dashoffset="${o3.toFixed(1)}"/>
+                    <circle cx="56" cy="56" r="${r}" fill="none" stroke="#b83b2a" stroke-width="6.5" stroke-linecap="round" stroke-dasharray="${s3Fill.toFixed(1)} ${circ.toFixed(1)}" stroke-dashoffset="${o3.toFixed(1)}"/>
                   </g>
                 </svg>
                 <div class="lc-donut-center">

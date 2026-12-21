@@ -10,19 +10,19 @@ html {
     --font-jp: "Noto Sans JP", "Noto Sans", sans-serif;
     --font-serif-jp: "Noto Serif JP", "Noto Sans JP", serif;
     font-family: var(--font-sans);
-    color: #0f111a;
-    background: #f6f7fb;
+    color: #171c26;
+    background: #f7f5f0;
     font-synthesis: weight style;
     text-rendering: optimizeLegibility;
-    --ink: #0f111a;
-    --ink-strong: #080a10;
-    --ink-secondary: #1e2130;
-    --muted: #3b3f54;
-    --purple: #6159b6;
-    --purple-dark: #4c449d;
-    --line: #e9e9f0;
+    --ink: #171c26;
+    --ink-strong: #11151d;
+    --ink-secondary: #374151;
+    --muted: #5a6374;
+    --purple: #1e3a5f;
+    --purple-dark: #142844;
+    --line: #e4dfd4;
     --paper: #fff;
-    --pale: #f0effa
+    --pale: #eaf0f6
 }
 
 * {
@@ -92,7 +92,7 @@ textarea,
     width: 39px;
     height: 39px;
     border-radius: 12px;
-    background: #6159b6;
+    background: #1e3a5f;
     color: white;
     font-family: "Yu Mincho", "Hiragino Mincho ProN", serif;
     font-size: 23px
@@ -152,13 +152,13 @@ textarea,
 }
 
 .nav-link.active {
-    background: #f0effa;
-    color: #51499f;
+    background: #eaf0f6;
+    color: #142844;
     font-weight: 700
 }
 
 .nav-link.active span {
-    color: #6159b6
+    color: #1e3a5f
 }
 
 .nav-count {
@@ -167,7 +167,7 @@ textarea,
     padding: 3px 7px;
     border-radius: 10px;
     font-size: 10px;
-    color: #6159b6
+    color: #1e3a5f
 }
 
 .sidebar-spacer {
@@ -229,7 +229,7 @@ textarea,
     width: 31px;
     border-radius: 50%;
     background: #eeeafa;
-    color: #6159b6;
+    color: #1e3a5f;
     display: grid;
     place-items: center;
     font-weight: 700
@@ -263,7 +263,7 @@ textarea,
 
 .topbar {
     height: 67px;
-    border-bottom: 1px solid #e9eaf0;
+    border-bottom: 1px solid #e4dfd4;
     display: flex;
     align-items: center;
     justify-content: space-between
@@ -316,8 +316,8 @@ textarea,
 
 .button-primary {
     color: #fff;
-    background: #6159b6;
-    box-shadow: 0 5px 13px #6159b626
+    background: #1e3a5f;
+    box-shadow: 0 5px 13px #1e3a5f26
 }
 
 .button-primary:hover {
@@ -331,7 +331,7 @@ textarea,
 }
 
 .button-light {
-    color: #51499f;
+    color: #142844;
     background: #fff
 }
 
@@ -811,7 +811,7 @@ textarea,
 .inline-search button {
     border: 0;
     background: #f1effa;
-    color: #6159b6;
+    color: #1e3a5f;
     width: 36px;
     font-size: 18px;
     cursor: pointer
@@ -909,7 +909,7 @@ textarea,
 .set-name-input:focus,
 .deck-filter:focus {
     border-color: #aaa4d8;
-    box-shadow: 0 0 0 2px #f0effa
+    box-shadow: 0 0 0 2px #eaf0f6
 }
 
 .deck-filter-row {
@@ -1004,7 +1004,7 @@ textarea,
 
 .tab-button.active {
     color: #5750a4;
-    border-bottom-color: #6159b6;
+    border-bottom-color: #1e3a5f;
     font-weight: 700
 }
 
@@ -1043,14 +1043,14 @@ textarea,
 
 .import-ai {
     margin-left: 7px;
-    color: #6159b6;
+    color: #1e3a5f;
     font-weight: 600;
     white-space: nowrap;
     cursor: pointer
 }
 
 .import-ai input {
-    accent-color: #6159b6;
+    accent-color: #1e3a5f;
     vertical-align: middle
 }
 
@@ -1264,13 +1264,13 @@ textarea,
 
 .stack-form input:focus {
     border-color: #aaa4d8;
-    box-shadow: 0 0 0 2px #f0effa
+    box-shadow: 0 0 0 2px #eaf0f6
 }
 
 .stack-form select:focus,
 .stack-form textarea:focus {
     border-color: #aaa4d8;
-    box-shadow: 0 0 0 2px #f0effa
+    box-shadow: 0 0 0 2px #eaf0f6
 }
 
 .stack-form .button {
@@ -1721,8 +1721,8 @@ textarea,
 }
 
 .filter-chip.active {
-    background: #5e57ae;
-    border-color: #5e57ae;
+    background: #1e3a5f;
+    border-color: #1e3a5f;
     color: #fff
 }
 
@@ -2355,7 +2355,7 @@ textarea,
 
 .interview-nav-toggle:hover,
 .interview-nav-toggle[aria-expanded="true"] {
-    color: #5e57ae
+    color: #1e3a5f
 }
 
 .dropdown-chevron {
@@ -2419,7 +2419,7 @@ textarea,
 .interview-nav-menu button:hover,
 .interview-nav-menu button:focus-visible {
     background: #f3f1fb;
-    color: #51499f;
+    color: #142844;
     transform: translateX(2px)
 }
 
@@ -2485,7 +2485,7 @@ textarea,
 .landing-nav nav a:hover,
 .landing-login:hover,
 .landing-hero-actions a:hover {
-    color: #5e57ae
+    color: #1e3a5f
 }
 
 .landing-login,
@@ -2501,7 +2501,7 @@ textarea,
     border-radius: 6px;
     padding: 12px 17px;
     color: white;
-    background: #5e57ae;
+    background: #1e3a5f;
     font: 600 11px "Be Vietnam Pro", sans-serif;
     cursor: pointer;
     transition: background .2s, transform .2s
@@ -2972,7 +2972,7 @@ textarea,
 }
 
 .method-image-note b {
-    color: #5e57ae;
+    color: #1e3a5f;
     font: 700 13px "Manrope", sans-serif
 }
 
@@ -3042,7 +3042,7 @@ textarea,
 }
 
 .landing-quote p strong {
-    color: #5e57ae;
+    color: #1e3a5f;
     font-weight: 700
 }
 
@@ -3369,7 +3369,7 @@ textarea,
 
 .community-tab.is-active,
 .jlpt-tab.is-active {
-    background: #f0effa;
+    background: #eaf0f6;
     color: #544ba4
 }
 
@@ -3471,7 +3471,7 @@ textarea,
     height: 34px;
     place-items: center;
     border-radius: 8px;
-    background: #f0effa;
+    background: #eaf0f6;
     color: #625ab1;
     font-size: 16px
 }
@@ -3558,7 +3558,7 @@ textarea,
     height: 36px;
     place-items: center;
     border-radius: 50%;
-    background: #f0effa;
+    background: #eaf0f6;
     color: #5c55a8;
     font-size: 13px;
     font-weight: 700
@@ -4392,7 +4392,7 @@ textarea,
 .word-ai-button {
     width: auto !important;
     padding: 0 7px;
-    color: #6159b6 !important;
+    color: #1e3a5f !important;
     font: 600 9px "Be Vietnam Pro", sans-serif
 }
 
@@ -4414,7 +4414,7 @@ textarea,
 
 .word-ai-result > strong {
     display: block;
-    color: #51499f
+    color: #142844
 }
 
 .word-ai-result dl {
@@ -5145,7 +5145,7 @@ textarea,
     height: 47px;
     place-items: center;
     border-radius: 15px;
-    background: #efedfb;
+    background: #eaf0f6;
     color: #655caf;
     font-size: 23px
 }
@@ -5980,14 +5980,14 @@ textarea,
     display: block;
     width: 12px;
     height: 12px;
-    border: 1px solid #e9eaf0;
+    border: 1px solid #e4dfd4;
     border-radius: 3px;
     background: #f1f2f5
 }
 
 .streak-day.is-active {
-    border-color: #98c69c;
-    background: #58a66d;
+    border-color: #21543b;
+    background: #2b6a4b;
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .18)
 }
 
@@ -6004,7 +6004,7 @@ textarea,
 .streak-legend i {
     width: 10px;
     height: 10px;
-    border: 1px solid #e9eaf0;
+    border: 1px solid #e4dfd4;
     border-radius: 3px;
     background: #f1f2f5
 }
