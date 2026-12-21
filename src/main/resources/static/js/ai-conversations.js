@@ -26,47 +26,56 @@ async function loadAiConversations() {
   }
 }
 
-async function createAiConversation() {
-  try {
-    const conversation = await api("/api/ai/conversations", { method: "POST", body: "{}" });
-    resetAiChat(conversation.id, conversation.title);
-    await loadAiConversations();
-    $("#ai-chat-input").focus();
-    return conversation;
-  } catch (error) {
-    toast(error.message, "error");
-    return null;
-  }
+async function createAiConversation(triggerBtn = $("#ai-new-chat")) {
+  return withButtonLoading(triggerBtn, "Đang tạo…", async () => {
+    try {
+      const conversation = await api("/api/ai/conversations", { method: "POST", body: "{}" });
+      resetAiChat(conversation.id, conversation.title);
+      await loadAiConversations();
+      $("#ai-chat-input").focus();
+      return conversation;
+    } catch (error) {
+      toast(error.message, "error");
+      return null;
+    }
+  });
 }
 
-async function openAiConversation(conversationId) {
+async function openAiConversation(conversationId, triggerBtn = null) {
   if (state.aiGenerating) await stopAiReply();
-  try {
-    const conversation = await api(`/api/ai/conversations/${conversationId}`);
-    resetAiChat(conversation.id, conversation.title, conversation.messages);
-    await loadAiConversations();
-  } catch (error) {
-    toast(error.message, "error");
-  }
+  setBoxLoading($("#ai-chat-messages"), true);
+  await withButtonLoading(triggerBtn, "", async () => {
+    try {
+      const conversation = await api(`/api/ai/conversations/${conversationId}`);
+      resetAiChat(conversation.id, conversation.title, conversation.messages);
+      await loadAiConversations();
+    } catch (error) {
+      toast(error.message, "error");
+    } finally {
+      setBoxLoading($("#ai-chat-messages"), false);
+    }
+  });
 }
 
-async function deleteAiConversation(conversationId) {
+async function deleteAiConversation(conversationId, triggerBtn = null) {
   if (state.aiGenerating && state.aiConversationId === conversationId) await stopAiReply();
-  try {
-    await api(`/api/ai/conversations/${conversationId}`, { method: "DELETE" });
-    if (state.aiConversationId === conversationId) resetAiChat(null);
-    await loadAiConversations();
-  } catch (error) {
-    toast(error.message, "error");
-  }
+  await withButtonLoading(triggerBtn, "", async () => {
+    try {
+      await api(`/api/ai/conversations/${conversationId}`, { method: "DELETE" });
+      if (state.aiConversationId === conversationId) resetAiChat(null);
+      await loadAiConversations();
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
 }
 
 function handleAiConversationListClick(event) {
   const remove = event.target.closest("[data-delete-ai-conversation]");
   if (remove) {
-    deleteAiConversation(Number(remove.dataset.deleteAiConversation));
+    deleteAiConversation(Number(remove.dataset.deleteAiConversation), remove);
     return;
   }
   const conversation = event.target.closest("[data-ai-conversation]");
-  if (conversation) openAiConversation(Number(conversation.dataset.aiConversation));
+  if (conversation) openAiConversation(Number(conversation.dataset.aiConversation), conversation);
 }

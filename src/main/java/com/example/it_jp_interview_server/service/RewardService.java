@@ -5,8 +5,11 @@ import com.example.it_jp_interview_server.model.RewardPointEvent;
 import com.example.it_jp_interview_server.model.RewardRedemption;
 import com.example.it_jp_interview_server.model.UserRewardWallet;
 import com.example.it_jp_interview_server.model.VocabularyEntry;
+import com.example.it_jp_interview_server.repository.AppUserRepository;
+import com.example.it_jp_interview_server.repository.InterviewPracticeRecordRepository;
 import com.example.it_jp_interview_server.repository.RewardPointEventRepository;
 import com.example.it_jp_interview_server.repository.RewardRedemptionRepository;
+import com.example.it_jp_interview_server.repository.TranslationExerciseRepository;
 import com.example.it_jp_interview_server.repository.UserRewardWalletRepository;
 import com.example.it_jp_interview_server.repository.VocabularyEntryRepository;
 import org.springframework.beans.factory.annotation.Value;
@@ -40,6 +43,32 @@ public class RewardService {
     ) {
     }
 
+    public record RankTier(
+            int level,
+            String code,
+            String title,
+            String icon,
+            int minXp,
+            int nextXp,
+            String color,
+            String badgeName
+    ) {
+    }
+
+    // Steep 10-tier XP Rank Ladder (DAILY_POINT_CAP = 500 -> Grandmaster takes sustained months!)
+    public static final List<RankTier> RANK_TIERS = List.of(
+            new RankTier(1, "bronze-3", "初級 · Tân binh", "🥉", 0, 500, "#94a3b8", "Tân binh Kotoba"),
+            new RankTier(2, "bronze-2", "見習 · Học việc", "🌱", 500, 1500, "#c08457", "Khởi đầu bền bỉ"),
+            new RankTier(3, "bronze-1", "基礎 · Nền tảng", "📘", 1500, 3200, "#d97706", "Nền tảng vững chắc"),
+            new RankTier(4, "silver-2", "中級 · Kiên trì", "🥈", 3200, 6000, "#cbd5e1", "Ý chí thép"),
+            new RankTier(5, "silver-1", "熟練 · Chiến binh", "⚔️", 6000, 10500, "#38bdf8", "Chiến binh JLPT"),
+            new RankTier(6, "gold-2", "上級 · Tinh anh", "🥇", 10500, 17500, "#fbbf24", "Tinh anh Hán tự"),
+            new RankTier(7, "gold-1", "達人 · Cao thủ", "🔥", 17500, 28000, "#f97316", "Cao thủ Nhật ngữ"),
+            new RankTier(8, "platinum", "師範 · Tông sư", "💎", 28000, 45000, "#22d3ee", "Tông sư Ngôn từ"),
+            new RankTier(9, "diamond", "名人 · Danh nhân", "👑", 45000, 70000, "#a855f7", "Danh nhân Kotoba"),
+            new RankTier(10, "grandmaster", "伝説 · Huyền thoại", "🌌", 70000, -1, "#f43f5e", "Huyền thoại Nhật ngữ IT")
+    );
+
     private static final List<GiftItem> CATALOG = List.of(
             new GiftItem("badge-sakura", "Huy hiệu Hoa Anh Đào 🌸", 50, "badge", false, "🌸",
                     "Gắn huy hiệu Anh Đào cạnh tên hồ sơ trên thanh bên."),
@@ -64,6 +93,9 @@ public class RewardService {
     private final RewardPointEventRepository eventRepository;
     private final RewardRedemptionRepository redemptionRepository;
     private final VocabularyEntryRepository vocabularyRepository;
+    private final AppUserRepository appUserRepository;
+    private final InterviewPracticeRecordRepository interviewPracticeRepository;
+    private final TranslationExerciseRepository translationRepository;
     private final ZoneId zoneId;
 
     public RewardService(
@@ -71,12 +103,18 @@ public class RewardService {
             RewardPointEventRepository eventRepository,
             RewardRedemptionRepository redemptionRepository,
             VocabularyEntryRepository vocabularyRepository,
+            AppUserRepository appUserRepository,
+            InterviewPracticeRecordRepository interviewPracticeRepository,
+            TranslationExerciseRepository translationRepository,
             @Value("${app.streak.zone:Asia/Ho_Chi_Minh}") String zone
     ) {
         this.walletRepository = walletRepository;
         this.eventRepository = eventRepository;
         this.redemptionRepository = redemptionRepository;
         this.vocabularyRepository = vocabularyRepository;
+        this.appUserRepository = appUserRepository;
+        this.interviewPracticeRepository = interviewPracticeRepository;
+        this.translationRepository = translationRepository;
         this.zoneId = ZoneId.of(zone);
     }
 
@@ -88,9 +126,15 @@ public class RewardService {
 
     @Transactional(readOnly = true)
     public Map<String, Object> dashboardSnapshot(Long userId) {
+        return dashboardSnapshot(userId, vocabularyRepository.countByUserId(userId), 0);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> dashboardSnapshot(Long userId, long totalVocab, int questionsTotal) {
         UserRewardWallet wallet = walletRepository.findByUserId(userId).orElse(null);
         int pointsBalance = wallet == null ? 0 : wallet.getPointsBalance();
         int totalEarned = wallet == null ? 0 : wallet.getTotalPointsEarned();
+        int totalCorrect = wallet == null ? 0 : wallet.getTotalCorrectAnswers();
         String equippedBadge = wallet == null ? null : wallet.getEquippedBadge();
         GiftItem badgeGift = equippedBadge == null ? null : CATALOG_BY_CODE.get(equippedBadge);
         Map<String, Object> snapshot = new LinkedHashMap<>();
@@ -99,6 +143,7 @@ public class RewardService {
         snapshot.put("equippedBadge", equippedBadge);
         snapshot.put("equippedBadgeIcon", badgeGift == null ? "" : badgeGift.icon());
         snapshot.put("rank", rankFor(totalEarned));
+        snapshot.put("rankInfo", buildRankInfo(userId, totalEarned, totalCorrect, totalVocab, questionsTotal));
         return snapshot;
     }
 
@@ -336,6 +381,10 @@ public class RewardService {
         summary.put("dailyEarned", dailyEarned);
         summary.put("dailyCap", DAILY_POINT_CAP);
         summary.put("rank", rankFor(wallet.getTotalPointsEarned()));
+        summary.put("rankInfo", buildRankInfo(
+                userId, wallet.getTotalPointsEarned(), wallet.getTotalCorrectAnswers(),
+                vocabularyRepository.countByUserId(userId), 0
+        ));
         summary.put("catalog", catalogViews);
         summary.put("redemptions", redemptions.stream().map(this::toRedemptionMap).toList());
         summary.put("recentEvents", recentEvents.stream().map(event -> {
@@ -365,11 +414,113 @@ public class RewardService {
         return map;
     }
 
+    private static RankTier rankTierFor(int totalEarned) {
+        RankTier current = RANK_TIERS.get(0);
+        for (RankTier tier : RANK_TIERS) {
+            if (totalEarned >= tier.minXp()) {
+                current = tier;
+            }
+        }
+        return current;
+    }
+
     private static String rankFor(int totalEarned) {
-        if (totalEarned >= 1200) return "達人 · Bậc thầy Kotoba";
-        if (totalEarned >= 500) return "上級 · Chiến binh JLPT";
-        if (totalEarned >= 150) return "中級 · Người học bền bỉ";
-        return "初級 · Tân binh Kotoba";
+        return rankTierFor(totalEarned).title();
+    }
+
+    private Map<String, Object> buildRankInfo(Long userId, int totalEarned, int totalCorrect, long totalVocab, int questionsTotal) {
+        RankTier current = rankTierFor(totalEarned);
+        RankTier nextTier = current.level() < RANK_TIERS.size() ? RANK_TIERS.get(current.level()) : null;
+
+        int xpInLevel = Math.max(0, totalEarned - current.minXp());
+        int xpNeeded = nextTier == null ? 0 : Math.max(1, nextTier.minXp() - current.minXp());
+        int xpToNext = nextTier == null ? 0 : Math.max(0, nextTier.minXp() - totalEarned);
+        int progressPct = nextTier == null ? 100 : Math.min(100, (int) Math.round((xpInLevel * 100.0) / xpNeeded));
+
+        long higherCount = walletRepository.countByTotalPointsEarnedGreaterThan(totalEarned);
+        long totalLearners = Math.max(1, appUserRepository.count());
+        long globalRank = higherCount + 1;
+        int topPercent = Math.max(1, Math.min(100, (int) Math.round((globalRank * 100.0) / totalLearners)));
+
+        long vocabMastered = vocabularyRepository.countByUserIdAndMasteryStatus(userId, VocabularyEntry.MASTERY_MASTERED);
+        long vocabPartial = vocabularyRepository.countByUserIdAndMasteryStatus(userId, VocabularyEntry.MASTERY_PARTIAL);
+        long interviewPracticed = interviewPracticeRepository.countByUserId(userId);
+        long translationCount = translationRepository.countByUserId(userId);
+        long redeemedGifts = redemptionRepository.findAllByUserIdOrderByRedeemedAtDesc(userId).stream()
+                .map(RewardRedemption::getRewardCode).distinct().count();
+
+        int rankBadgesUnlocked = current.level();
+        int badgesUnlocked = (int) (rankBadgesUnlocked + redeemedGifts);
+        int badgesTotal = RANK_TIERS.size() + CATALOG.size();
+
+        LocalDate since = LocalDate.now(zoneId).minusDays(364);
+        Map<String, Integer> dailyXp = new LinkedHashMap<>();
+        for (Object[] row : eventRepository.sumDailyPointsSince(userId, since)) {
+            if (row[0] != null && row[1] != null) {
+                dailyXp.put(row[0].toString(), ((Number) row[1]).intValue());
+            }
+        }
+
+        List<Map<String, Object>> tierList = RANK_TIERS.stream().map(tier -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("level", tier.level());
+            m.put("code", tier.code());
+            m.put("title", tier.title());
+            m.put("icon", tier.icon());
+            m.put("minXp", tier.minXp());
+            m.put("nextXp", tier.nextXp());
+            m.put("color", tier.color());
+            m.put("badgeName", tier.badgeName());
+            m.put("unlocked", totalEarned >= tier.minXp());
+            m.put("current", tier.level() == current.level());
+            return m;
+        }).toList();
+
+        Map<String, Object> nextMap = null;
+        if (nextTier != null) {
+            nextMap = new LinkedHashMap<>();
+            nextMap.put("level", nextTier.level());
+            nextMap.put("title", nextTier.title());
+            nextMap.put("icon", nextTier.icon());
+            nextMap.put("minXp", nextTier.minXp());
+            nextMap.put("badgeName", nextTier.badgeName());
+            nextMap.put("color", nextTier.color());
+        }
+
+        Map<String, Object> breakdown = new LinkedHashMap<>();
+        breakdown.put("vocabMastered", vocabMastered);
+        breakdown.put("vocabPartial", vocabPartial);
+        breakdown.put("vocabTotal", totalVocab);
+        breakdown.put("totalCorrectAnswers", totalCorrect);
+        breakdown.put("interviewPracticed", interviewPracticed);
+        breakdown.put("questionsTotal", questionsTotal);
+        breakdown.put("translationCount", translationCount);
+        breakdown.put("badgesUnlocked", badgesUnlocked);
+        breakdown.put("badgesTotal", badgesTotal);
+        breakdown.put("dailyXp", dailyXp);
+
+        Map<String, Object> info = new LinkedHashMap<>();
+        info.put("currentXp", totalEarned);
+        info.put("level", current.level());
+        info.put("maxLevel", RANK_TIERS.size());
+        info.put("code", current.code());
+        info.put("title", current.title());
+        info.put("icon", current.icon());
+        info.put("color", current.color());
+        info.put("badgeName", current.badgeName());
+        info.put("minXp", current.minXp());
+        info.put("nextXp", current.nextXp());
+        info.put("xpInLevel", xpInLevel);
+        info.put("xpNeededForLevel", xpNeeded);
+        info.put("xpToNext", xpToNext);
+        info.put("progressPercent", progressPct);
+        info.put("globalRank", globalRank);
+        info.put("totalLearners", totalLearners);
+        info.put("topPercent", topPercent);
+        info.put("nextTier", nextMap);
+        info.put("tiers", tierList);
+        info.put("breakdown", breakdown);
+        return info;
     }
 
     private static String normalizeMode(String gameMode) {

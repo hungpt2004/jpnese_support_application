@@ -23,22 +23,27 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import java.io.ByteArrayOutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -944,6 +949,248 @@ class FeatureUpgradeTests {
 
         mockMvc.perform(post("/api/kaiwa/rooms/" + roomId + "/leave").session(s1).header("X-CSRF-TOKEN", c1))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void vocabularyStarHanVietAndAnkiSm2WorkflowWorks() throws Exception {
+        MvcResult u = register("anki@example.com", "AnkiLearner");
+        MockHttpSession session = (MockHttpSession) u.getRequest().getSession(false);
+        String csrf = objectMapper.readTree(u.getResponse().getContentAsString()).path("csrfToken").asString();
+
+        // Create vocabulary with custom Han Viet
+        MvcResult created = mockMvc.perform(post("/api/vocabulary")
+                        .session(session).header("X-CSRF-TOKEN", csrf).contentType(APPLICATION_JSON)
+                        .content("""
+                                {"setName":"JLPT N2","japanese":"要件定義","reading":"ようけんていぎ","hanViet":"YÊU KIỆN ĐỊNH NGHĨA","vietnamese":"Định nghĩa yêu cầu","example":""}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hanViet").value("YÊU KIỆN ĐỊNH NGHĨA"))
+                .andExpect(jsonPath("$.starred").value(false))
+                .andReturn();
+        long id = objectMapper.readTree(created.getResponse().getContentAsString()).path("id").asLong();
+
+        // Toggle star on & off
+        mockMvc.perform(post("/api/vocabulary/" + id + "/star")
+                        .session(session).header("X-CSRF-TOKEN", csrf).contentType(APPLICATION_JSON)
+                        .content("{\"starred\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.starred").value(true));
+
+        // Update Han Viet
+        mockMvc.perform(post("/api/vocabulary/" + id + "/han-viet")
+                        .session(session).header("X-CSRF-TOKEN", csrf).contentType(APPLICATION_JSON)
+                        .content("{\"hanViet\":\"YÊU KIỆN · ĐỊNH NGHĨA\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hanViet").value("YÊU KIỆN · ĐỊNH NGHĨA"));
+
+        // Anki SM-2: GOOD (1d) -> GOOD (6d) -> AGAIN (1m, lapses=1)
+        mockMvc.perform(post("/api/vocabulary/" + id + "/anki-review")
+                        .session(session).header("X-CSRF-TOKEN", csrf).contentType(APPLICATION_JSON)
+                        .content("{\"rating\":\"GOOD\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nextIntervalLabel").value("1 ngày"))
+                .andExpect(jsonPath("$.entry.srsIntervalDays").value(1))
+                .andExpect(jsonPath("$.entry.srsReps").value(1))
+                .andExpect(jsonPath("$.entry.masteryStatus").value("PARTIAL"));
+
+        mockMvc.perform(post("/api/vocabulary/" + id + "/anki-review")
+                        .session(session).header("X-CSRF-TOKEN", csrf).contentType(APPLICATION_JSON)
+                        .content("{\"rating\":\"GOOD\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nextIntervalLabel").value("6 ngày"))
+                .andExpect(jsonPath("$.entry.srsIntervalDays").value(6))
+                .andExpect(jsonPath("$.entry.srsReps").value(2))
+                .andExpect(jsonPath("$.entry.masteryStatus").value("MASTERED"));
+
+        mockMvc.perform(post("/api/vocabulary/" + id + "/anki-review")
+                        .session(session).header("X-CSRF-TOKEN", csrf).contentType(APPLICATION_JSON)
+                        .content("{\"rating\":\"AGAIN\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nextIntervalLabel").value("1 phút"))
+                .andExpect(jsonPath("$.entry.srsIntervalDays").value(0))
+                .andExpect(jsonPath("$.entry.srsLapses").value(1))
+                .andExpect(jsonPath("$.entry.masteryStatus").value("UNLEARNED"));
+    }
+
+    @Test
+    void rankProfileSystemReturnsSteepTiersAndGlobalRank() throws Exception {
+        MvcResult u = register("rank-hero@example.com", "RankHero");
+        MockHttpSession session = (MockHttpSession) u.getRequest().getSession(false);
+
+        mockMvc.perform(get("/api/dashboard").session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rankInfo.level").value(1))
+                .andExpect(jsonPath("$.rankInfo.maxLevel").value(10))
+                .andExpect(jsonPath("$.rankInfo.tiers.length()").value(10))
+                .andExpect(jsonPath("$.rankInfo.nextXp").value(500))
+                .andExpect(jsonPath("$.rankInfo.globalRank").value(1))
+                .andExpect(jsonPath("$.rankInfo.breakdown.badgesTotal").value(17));
+
+        // Verify steep thresholds: 500 XP unlocks Lv.2, 70000 XP unlocks Lv.10
+        var user = appUserRepository.findByEmail("rank-hero@example.com").orElseThrow();
+        var wallet = userRewardWalletRepository.findByUserId(user.getId())
+                .orElseGet(() -> new com.example.it_jp_interview_server.model.UserRewardWallet(user.getId()));
+        wallet.addPoints(500, true);
+        userRewardWalletRepository.save(wallet);
+
+        mockMvc.perform(get("/api/dashboard").session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rankInfo.level").value(2))
+                .andExpect(jsonPath("$.rankInfo.nextXp").value(1500));
+
+        wallet.addPoints(69500, false);
+        userRewardWalletRepository.save(wallet);
+
+        mockMvc.perform(get("/api/dashboard").session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rankInfo.level").value(10))
+                .andExpect(jsonPath("$.rankInfo.progressPercent").value(100));
+    }
+
+    @Test
+    void smartImportDetectsOpaqueReorderedHeaderlessXlsxAndTemplate() throws Exception {
+        MvcResult u = register("smart-import@example.com", "Importer");
+        MockHttpSession session = (MockHttpSession) u.getRequest().getSession(false);
+        String csrf = objectMapper.readTree(u.getResponse().getContentAsString()).path("csrfToken").asString();
+
+        // 1. Opaque unlabeled CSV headers with shuffled column order (Viet, Reading, Example, Kanji) without AI key
+        String shuffledCsv = String.join("\n",
+                "Col1,Col2,Col3,Col4",
+                "Tài liệu đặc tả,しようしょ,仕様書を確認してから実装を始めます。,仕様書",
+                "Xử lý sự cố,しょうがいたいおう,本番環境で発生した障害対応を行う。,障害対応",
+                "Hạn giao hàng,のうき,お客様と合意した納期を守る。,納期"
+        );
+        MockMultipartFile shuffledFile = new MockMultipartFile(
+                "file", "shuffled.csv", "text/csv", shuffledCsv.getBytes(StandardCharsets.UTF_8));
+
+        mockMvc.perform(multipart("/api/vocabulary/import/preview")
+                        .file(shuffledFile)
+                        .param("setName", "IT Import Smart")
+                        .param("useAi", "false")
+                        .header("X-CSRF-TOKEN", csrf)
+                        .session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hasHeader").value(true))
+                .andExpect(jsonPath("$.rawHeaders.length()").value(4))
+                .andExpect(jsonPath("$.rawRows.length()").value(4))
+                .andExpect(jsonPath("$.columnMapping.vietnamese").value(0))
+                .andExpect(jsonPath("$.columnMapping.reading").value(1))
+                .andExpect(jsonPath("$.columnMapping.example").value(2))
+                .andExpect(jsonPath("$.columnMapping.japanese").value(3))
+                .andExpect(jsonPath("$.entries.length()").value(3))
+                .andExpect(jsonPath("$.entries[0].japanese").value("仕様書"))
+                .andExpect(jsonPath("$.entries[0].reading").value("しようしょ"))
+                .andExpect(jsonPath("$.entries[0].vietnamese").value("Tài liệu đặc tả"))
+                .andExpect(jsonPath("$.entries[0].example").value("仕様書を確認してから実装を始めます。"));
+
+        // 2. Headerless semicolon TXT file auto-detection
+        String headerlessTxt = "仕様書;しようしょ;Tài liệu thiết kế\n実装;じっそう;Lập trình cài đặt";
+        MockMultipartFile txtFile = new MockMultipartFile(
+                "file", "raw.txt", "text/plain", headerlessTxt.getBytes(StandardCharsets.UTF_8));
+
+        mockMvc.perform(multipart("/api/vocabulary/import/preview")
+                        .file(txtFile)
+                        .param("setName", "Raw TXT")
+                        .header("X-CSRF-TOKEN", csrf)
+                        .session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hasHeader").value(false))
+                .andExpect(jsonPath("$.entries.length()").value(2))
+                .andExpect(jsonPath("$.entries[0].japanese").value("仕様書"))
+                .andExpect(jsonPath("$.entries[0].reading").value("しようしょ"))
+                .andExpect(jsonPath("$.entries[0].vietnamese").value("Tài liệu thiết kế"));
+
+        // 3. Minimal valid Excel (.xlsx) ZIP archive with Han-Viet + reversed columns
+        byte[] xlsxBytes = buildMinimalXlsx(List.of(
+                List.of("Nghĩa", "Từ tiếng Nhật", "Hán Việt", "Cách đọc"),
+                List.of("Phiên bản", "版", "BẢN", "はん"),
+                List.of("Kiểm thử", "試験", "THÍ NGHIỆM", "しけん")
+        ));
+        MockMultipartFile xlsxFile = new MockMultipartFile(
+                "file", "vocab.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", xlsxBytes);
+
+        mockMvc.perform(multipart("/api/vocabulary/import/preview")
+                        .file(xlsxFile)
+                        .param("setName", "Excel Sheet")
+                        .header("X-CSRF-TOKEN", csrf)
+                        .session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.delimiterLabel").value("Excel (.xlsx)"))
+                .andExpect(jsonPath("$.entries.length()").value(2))
+                .andExpect(jsonPath("$.entries[0].japanese").value("版"))
+                .andExpect(jsonPath("$.entries[0].reading").value("はん"))
+                .andExpect(jsonPath("$.entries[0].hanViet").value("BẢN"))
+                .andExpect(jsonPath("$.entries[0].vietnamese").value("Phiên bản"));
+
+        // 4. Download CSV sample template with UTF-8 BOM
+        MvcResult templateRes = mockMvc.perform(get("/api/vocabulary/import/template").session(session))
+                .andExpect(status().isOk())
+                .andReturn();
+        byte[] templateBytes = templateRes.getResponse().getContentAsByteArray();
+        assertTrue(templateBytes.length > 20
+                && (templateBytes[0] & 0xFF) == 0xEF
+                && (templateBytes[1] & 0xFF) == 0xBB
+                && (templateBytes[2] & 0xFF) == 0xBF);
+        String templateText = new String(templateBytes, StandardCharsets.UTF_8);
+        assertTrue(templateText.contains("Từ tiếng Nhật"));
+
+        // 5. Confirm supports both 5-field entries (with hanViet) and legacy 4-field entries
+        mockMvc.perform(post("/api/vocabulary/import/confirm")
+                        .header("X-CSRF-TOKEN", csrf)
+                        .session(session)
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "setName": "Excel Sheet",
+                                  "entries": [
+                                    {"japanese":"版","reading":"はん","hanViet":"BẢN","vietnamese":"Phiên bản","example":""},
+                                    {"japanese":"設計","reading":"せっけい","vietnamese":"Thiết kế","example":"詳細設計を書く。"}
+                                  ]
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.imported").value(2))
+                .andExpect(jsonPath("$.entries[0].hanViet").value("BẢN"));
+    }
+
+    private byte[] buildMinimalXlsx(List<List<String>> rows) throws Exception {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        List<String> shared = new java.util.ArrayList<>();
+        StringBuilder sheet = new StringBuilder();
+        sheet.append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>");
+        sheet.append("<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>");
+        for (int r = 0; r < rows.size(); r++) {
+            sheet.append("<row r=\"").append(r + 1).append("\">");
+            List<String> cols = rows.get(r);
+            for (int c = 0; c < cols.size(); c++) {
+                int idx = shared.size();
+                shared.add(cols.get(c));
+                String ref = "" + (char) ('A' + c) + (r + 1);
+                sheet.append("<c r=\"").append(ref).append("\" t=\"s\"><v>").append(idx).append("</v></c>");
+            }
+            sheet.append("</row>");
+        }
+        sheet.append("</sheetData></worksheet>");
+
+        StringBuilder sst = new StringBuilder();
+        sst.append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>");
+        sst.append("<sst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">");
+        for (String s : shared) {
+            String escaped = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+            sst.append("<si><t>").append(escaped).append("</t></si>");
+        }
+        sst.append("</sst>");
+
+        try (ZipOutputStream zos = new ZipOutputStream(baos, StandardCharsets.UTF_8)) {
+            zos.putNextEntry(new ZipEntry("xl/sharedStrings.xml"));
+            zos.write(sst.toString().getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+            zos.putNextEntry(new ZipEntry("xl/worksheets/sheet1.xml"));
+            zos.write(sheet.toString().getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+        }
+        return baos.toByteArray();
     }
 
     private MvcResult register(String email, String name) throws Exception {

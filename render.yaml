@@ -15,7 +15,7 @@ services:
       - key: SERVER_FORWARD_HEADERS_STRATEGY
         value: framework
       - key: DB_POOL_MAX
-        value: "5"
+        value: "10"
       - key: JAVA_OPTS
         value: -Xms96m -Xmx256m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+UseSerialGC -Djava.security.egd=file:/dev/./urandom
       - key: DB_URL

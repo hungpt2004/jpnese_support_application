@@ -49,9 +49,9 @@ public class VocabularyBookController extends ApiControllerSupport {
     @Transactional
     public List<Map<String, Object>> vocabularyBooks(HttpServletRequest request) {
         AppUser user = requireUser(request);
-        bookService.synchronizeLegacyBooks(user.getId());
+        List<VocabularyBook> books = bookService.synchronizeAndListBooks(user.getId());
         Map<String, VocabularyBookService.MasteryStats> statsMap = bookService.masteryStatsByBook(user.getId());
-        return bookRepository.findAllByUserIdOrderByCreatedAtDesc(user.getId()).stream()
+        return books.stream()
                 .map(book -> bookService.bookSummary(book, user.getDisplayName(), statsMap.get(book.getName())))
                 .toList();
     }

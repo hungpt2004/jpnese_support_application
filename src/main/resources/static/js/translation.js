@@ -46,19 +46,19 @@ function bindTranslationEvents() {
       });
       // Choosing "Câu ngắn" immediately auto-generates 1 Japanese sentence to translate
       if (nextType === "short") {
-        generateNewTranslationExercise("short");
+        generateNewTranslationExercise("short", typeBtn);
       }
       return;
     }
 
     const cardEl = event.target.closest("[data-trans-card-id]");
     if (cardEl) {
-      openTranslationExercise(Number(cardEl.dataset.transCardId));
+      openTranslationExercise(Number(cardEl.dataset.transCardId), cardEl);
     }
   });
 
-  $("#trans-generate-btn")?.addEventListener("click", () => generateNewTranslationExercise(translationState.passageType));
-  $("#trans-regen-btn")?.addEventListener("click", () => generateNewTranslationExercise(translationState.passageType));
+  $("#trans-generate-btn")?.addEventListener("click", (e) => generateNewTranslationExercise(translationState.passageType, e.currentTarget));
+  $("#trans-regen-btn")?.addEventListener("click", (e) => generateNewTranslationExercise(translationState.passageType, e.currentTarget));
   $("#trans-prev-month")?.addEventListener("click", () => {
     translationState.month = shiftYearMonth(translationState.month, -1);
     showTranslationList();
@@ -101,6 +101,12 @@ function showTranslationList() {
 async function loadTranslationMonth() {
   if (!state.authenticated) return;
   if (!translationState.month) translationState.month = currentYearMonthKey();
+  const grid = $("#trans-month-grid");
+  if (grid && !translationState.cards.length) {
+    grid.innerHTML = inlineLoadingMarkup("Đang tải lộ trình luyện dịch…");
+  } else {
+    setBoxLoading(grid, true);
+  }
   try {
     const data = await api(`/api/translation/month?month=${encodeURIComponent(translationState.month)}&level=${encodeURIComponent(translationState.level)}`);
     translationState.today = data.today || "";
@@ -108,6 +114,8 @@ async function loadTranslationMonth() {
     renderTranslationMonth(data);
   } catch (error) {
     toast(error.message, "error");
+  } finally {
+    setBoxLoading(grid, false);
   }
 }
 
@@ -150,43 +158,41 @@ function renderTranslationMonth(data) {
   }).join("");
 }
 
-async function generateNewTranslationExercise(passageType) {
+async function generateNewTranslationExercise(passageType, triggerBtn = $("#trans-generate-btn")) {
   if (!state.authenticated) return showAuth();
   const type = passageType || translationState.passageType || "tanbun";
-  const genBtn = $("#trans-generate-btn");
-  if (genBtn) {
-    genBtn.disabled = true;
-    genBtn.textContent = "Đang tạo bài dịch…";
-  }
+  const genBtn = triggerBtn || $("#trans-generate-btn");
   toast(type === "short" ? "Đang tạo 1 câu tiếng Nhật để bạn dịch…" : "Đang tạo bài luyện dịch mới…", "info", 0);
-  try {
-    const exercise = await api("/api/translation/generate", {
-      method: "POST",
-      body: JSON.stringify({
-        jlptLevel: translationState.level,
-        passageType: type
-      })
-    });
-    openTranslationWorkspaceWith(exercise);
-    toast(type === "short" ? "Đã tạo câu ngắn! Hãy nhập bản dịch bên dưới." : "Đã tạo bài luyện dịch mới!", "success");
-  } catch (error) {
-    toast(error.message, "error");
-  } finally {
-    if (genBtn) {
-      genBtn.disabled = false;
-      genBtn.textContent = "✨ Tạo bài dịch mới";
+  await withButtonLoading(genBtn, "Đang tạo bài dịch…", async () => {
+    try {
+      const exercise = await api("/api/translation/generate", {
+        method: "POST",
+        body: JSON.stringify({
+          jlptLevel: translationState.level,
+          passageType: type
+        })
+      });
+      openTranslationWorkspaceWith(exercise);
+      toast(type === "short" ? "Đã tạo câu ngắn! Hãy nhập bản dịch bên dưới." : "Đã tạo bài luyện dịch mới!", "success");
+    } catch (error) {
+      toast(error.message, "error");
     }
-  }
+  });
 }
 
-async function openTranslationExercise(id) {
+async function openTranslationExercise(id, cardBtn = null) {
   if (!id) return;
-  try {
-    const exercise = await api(`/api/translation/exercises/${encodeURIComponent(id)}`);
-    openTranslationWorkspaceWith(exercise);
-  } catch (error) {
-    toast(error.message, "error");
-  }
+  setBoxLoading($("#trans-month-grid"), true);
+  await withButtonLoading(cardBtn, "Đang mở bài dịch…", async () => {
+    try {
+      const exercise = await api(`/api/translation/exercises/${encodeURIComponent(id)}`);
+      openTranslationWorkspaceWith(exercise);
+    } catch (error) {
+      toast(error.message, "error");
+    } finally {
+      setBoxLoading($("#trans-month-grid"), false);
+    }
+  });
 }
 
 function openTranslationWorkspaceWith(exercise) {
@@ -235,28 +241,25 @@ async function gradeActiveTranslation() {
     return;
   }
   const btn = $("#translation-grade-btn");
-  btn.disabled = true;
-  btn.textContent = "Đang chấm bài…";
   toast("Đang chấm điểm và phân tích ngữ pháp…", "info", 0);
-  try {
-    const updated = await api(`/api/translation/exercises/${encodeURIComponent(ex.id)}/grade`, {
-      method: "POST",
-      body: JSON.stringify({ userTranslation })
-    });
-    translationState.activeExercise = updated;
-    translationState.resultOpen = true;
-    renderTranslationResultPanel(updated);
-    const reviewBtn = $("#translation-review-btn");
-    if (reviewBtn) reviewBtn.disabled = false;
-    $("#translation-result-panel").hidden = false;
-    $("#translation-result-panel").scrollIntoView({ behavior: "smooth", block: "start" });
-    toast(`Đã chấm xong: ${updated.score}/100 điểm!`, "success");
-  } catch (error) {
-    toast(error.message, "error");
-  } finally {
-    btn.disabled = false;
-    btn.textContent = "🎯 Chấm điểm";
-  }
+  await withButtonLoading(btn, "Đang chấm bài…", async () => {
+    try {
+      const updated = await api(`/api/translation/exercises/${encodeURIComponent(ex.id)}/grade`, {
+        method: "POST",
+        body: JSON.stringify({ userTranslation })
+      });
+      translationState.activeExercise = updated;
+      translationState.resultOpen = true;
+      renderTranslationResultPanel(updated);
+      const reviewBtn = $("#translation-review-btn");
+      if (reviewBtn) reviewBtn.disabled = false;
+      $("#translation-result-panel").hidden = false;
+      $("#translation-result-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+      toast(`Đã chấm xong: ${updated.score}/100 điểm!`, "success");
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
 }
 
 function toggleTranslationReviewPanel() {

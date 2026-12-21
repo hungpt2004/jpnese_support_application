@@ -79,13 +79,13 @@ function bindKaiwaEvents() {
 
     const joinBtn = event.target.closest("[data-kaiwa-join]");
     if (joinBtn) {
-      requestJoinKaiwaRoom(Number(joinBtn.dataset.kaiwaJoin));
+      requestJoinKaiwaRoom(Number(joinBtn.dataset.kaiwaJoin), joinBtn);
       return;
     }
 
     const topupBtn = event.target.closest("[data-topup-coins]");
     if (topupBtn) {
-      topUpKaiwaCoins(Number(topupBtn.dataset.topupCoins));
+      topUpKaiwaCoins(Number(topupBtn.dataset.topupCoins), topupBtn);
       return;
     }
 
@@ -97,7 +97,7 @@ function bindKaiwaEvents() {
 
     const openBookingRoom = event.target.closest("[data-open-booking-room]");
     if (openBookingRoom) {
-      reopenKaiwaRoom(Number(openBookingRoom.dataset.openBookingRoom));
+      reopenKaiwaRoom(Number(openBookingRoom.dataset.openBookingRoom), openBookingRoom);
       return;
     }
 
@@ -122,19 +122,19 @@ function bindKaiwaEvents() {
 
     const approveBtn = event.target.closest("[data-kaiwa-approve]");
     if (approveBtn) {
-      moderateKaiwaMember("approve", Number(approveBtn.dataset.kaiwaApprove));
+      moderateKaiwaMember("approve", Number(approveBtn.dataset.kaiwaApprove), approveBtn);
       return;
     }
 
     const rejectBtn = event.target.closest("[data-kaiwa-reject]");
     if (rejectBtn) {
-      moderateKaiwaMember("reject", Number(rejectBtn.dataset.kaiwaReject));
+      moderateKaiwaMember("reject", Number(rejectBtn.dataset.kaiwaReject), rejectBtn);
       return;
     }
 
     const kickBtn = event.target.closest("[data-kaiwa-kick]");
     if (kickBtn) {
-      moderateKaiwaMember("kick", Number(kickBtn.dataset.kaiwaKick));
+      moderateKaiwaMember("kick", Number(kickBtn.dataset.kaiwaKick), kickBtn);
       return;
     }
 
@@ -170,7 +170,7 @@ function bindKaiwaEvents() {
   $("#kaiwa-start-match-btn")?.addEventListener("click", startRandomKaiwaMatch);
   $("#kaiwa-cancel-match-btn")?.addEventListener("click", cancelRandomKaiwaMatch);
   $("#kaiwa-cancel-wait-btn")?.addEventListener("click", cancelWaitingApproval);
-  $("#kaiwa-refresh-rooms")?.addEventListener("click", loadKaiwaHub);
+  $("#kaiwa-refresh-rooms")?.addEventListener("click", (e) => loadKaiwaHub({ triggerBtn: e.currentTarget }));
   $("#kaiwa-convert-pts-btn")?.addEventListener("click", convertRewardPointsToKaiwaCoins);
   $("#kaiwa-create-room-form")?.addEventListener("submit", createGroupKaiwaRoom);
   $("#kaiwa-join-code-form")?.addEventListener("submit", joinKaiwaRoomByCode);
@@ -290,14 +290,14 @@ function bindKaiwaRealtime() {
     $("#kaiwa-waiting-overlay").hidden = true;
     kaiwaState.waitingRoomId = null;
     toast(`Yêu cầu vào phòng “${msg.roomTitle || ""}” đã bị từ chối.`, "error");
-    loadKaiwaHub();
+    loadKaiwaHub({ background: true });
   });
 
   rt.on("kaiwa-kicked", (msg) => {
     if (!kaiwaState.activeRoom || Number(msg.roomId) !== Number(kaiwaState.activeRoom.id)) return;
     toast(msg.reason || "Chủ phòng đã mời bạn ra khỏi phòng.", "error", 4500);
     cleanupActiveCallLocalOnly();
-    loadKaiwaHub();
+    loadKaiwaHub({ background: true });
   });
 
   rt.on("kaiwa-room-closed", (msg) => {
@@ -305,13 +305,13 @@ function bindKaiwaRealtime() {
       $("#kaiwa-waiting-overlay").hidden = true;
       kaiwaState.waitingRoomId = null;
       toast("Phòng đã đóng.", "info");
-      loadKaiwaHub();
+      loadKaiwaHub({ background: true });
       return;
     }
     if (kaiwaState.activeRoom && Number(msg.roomId) === Number(kaiwaState.activeRoom.id)) {
       toast("Cuộc trò chuyện đã kết thúc (đối phương đã rời phòng).", "info");
       cleanupActiveCallLocalOnly();
-      loadKaiwaHub();
+      loadKaiwaHub({ background: true });
     }
   });
 
@@ -497,16 +497,23 @@ async function ensureRtcConfig() {
   return kaiwaState.rtcConfig;
 }
 
-async function loadKaiwaHub() {
+async function loadKaiwaHub(opts = {}) {
   if (!state.authenticated) return;
   window.kotobaRealtime?.connect();
-  try {
-    const hub = await api("/api/kaiwa/hub");
-    kaiwaState.hub = hub;
-    renderKaiwaHub(hub);
-  } catch (error) {
-    toast(error.message, "error");
-  }
+  const { background = false, triggerBtn = null } = opts;
+  const roomsEl = $("#kaiwa-rooms-list");
+  if (!background) setBoxLoading(roomsEl, true);
+  await withButtonLoading(triggerBtn, "Đang làm mới…", async () => {
+    try {
+      const hub = await api("/api/kaiwa/hub", { background });
+      kaiwaState.hub = hub;
+      renderKaiwaHub(hub);
+    } catch (error) {
+      if (!background) toast(error.message, "error");
+    } finally {
+      if (!background) setBoxLoading(roomsEl, false);
+    }
+  });
 }
 
 function renderKaiwaHub(hub) {
@@ -597,22 +604,25 @@ async function startRandomKaiwaMatch() {
   const callMode = $("#kaiwa-match-mode")?.value || "VIDEO";
   const topic = ($("#kaiwa-match-topic")?.value || "").trim();
 
+  const startBtn = $("#kaiwa-start-match-btn");
   openMatchOverlay("Đang tìm bạn luyện Kaiwa tiếng Nhật…", "Hệ thống đang ghép ngẫu nhiên theo thời gian thực. Giữ tab mở để kết nối ngay!");
 
-  try {
-    const res = await api("/api/kaiwa/match/start", {
-      method: "POST",
-      body: JSON.stringify({ jlptLevel, callMode, topic })
-    });
-    if (res.status === "MATCHED" && res.room) {
-      showMatchSuccessAndEnter(res.room, res.initiatorUserId);
-    } else {
-      startMatchStatusPoll();
+  await withButtonLoading(startBtn, "Đang ghép trận…", async () => {
+    try {
+      const res = await api("/api/kaiwa/match/start", {
+        method: "POST",
+        body: JSON.stringify({ jlptLevel, callMode, topic })
+      });
+      if (res.status === "MATCHED" && res.room) {
+        showMatchSuccessAndEnter(res.room, res.initiatorUserId);
+      } else {
+        startMatchStatusPoll();
+      }
+    } catch (error) {
+      closeMatchOverlay();
+      toast(error.message, "error");
     }
-  } catch (error) {
-    closeMatchOverlay();
-    toast(error.message, "error");
-  }
+  });
 }
 
 function openMatchOverlay(title, subtitle) {
@@ -643,7 +653,7 @@ function startMatchStatusPoll() {
       return;
     }
     try {
-      const st = await api("/api/kaiwa/match/status");
+      const st = await api("/api/kaiwa/match/status", { background: true });
       if (st.status === "MATCHED" && st.room && kaiwaState.searching) {
         showMatchSuccessAndEnter(st.room, st.initiatorUserId);
       }
@@ -661,13 +671,15 @@ function closeMatchOverlay() {
 }
 
 async function cancelRandomKaiwaMatch() {
-  closeMatchOverlay();
-  try {
-    await api("/api/kaiwa/match/cancel", { method: "POST" });
-    toast("Đã hủy tìm đối tượng Kaiwa.", "info");
-  } catch {
-    // ignore
-  }
+  await withButtonLoading($("#kaiwa-cancel-match-btn"), "Đang hủy…", async () => {
+    closeMatchOverlay();
+    try {
+      await api("/api/kaiwa/match/cancel", { method: "POST" });
+      toast("Đã hủy tìm đối tượng Kaiwa.", "info");
+    } catch {
+      // ignore
+    }
+  });
 }
 
 function showMatchSuccessAndEnter(room, initiatorUserId) {
@@ -711,48 +723,58 @@ async function createGroupKaiwaRoom(event) {
     requiresApproval: Boolean(fd.get("requiresApproval")),
     callMode: "VIDEO"
   };
-  try {
-    const room = await api("/api/kaiwa/rooms", { method: "POST", body: JSON.stringify(payload) });
-    form.reset();
-    await enterKaiwaCallRoom(room, room.hostUserId);
-    toast(`Đã tạo phòng “${room.title}” (Mã: ${room.roomCode}).`, "success");
-  } catch (error) {
-    toast(error.message, "error");
-  }
+  const submitBtn = form.querySelector("button[type='submit']");
+  await withButtonLoading(submitBtn, "Đang tạo phòng…", async () => {
+    try {
+      const room = await api("/api/kaiwa/rooms", { method: "POST", body: JSON.stringify(payload) });
+      form.reset();
+      await enterKaiwaCallRoom(room, room.hostUserId);
+      toast(`Đã tạo phòng “${room.title}” (Mã: ${room.roomCode}).`, "success");
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
 }
 
 async function joinKaiwaRoomByCode(event) {
   event.preventDefault();
   const code = ($("#kaiwa-join-code-input")?.value || "").trim().toUpperCase();
   if (!code) return;
-  try {
-    const res = await api("/api/kaiwa/rooms/join-code", { method: "POST", body: JSON.stringify({ roomCode: code }) });
-    handleJoinRoomResult(res);
-  } catch (error) {
-    toast(error.message, "error");
-  }
+  const submitBtn = event.currentTarget.querySelector("button[type='submit']");
+  await withButtonLoading(submitBtn, "Đang vào…", async () => {
+    try {
+      const res = await api("/api/kaiwa/rooms/join-code", { method: "POST", body: JSON.stringify({ roomCode: code }) });
+      handleJoinRoomResult(res);
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
 }
 
-async function requestJoinKaiwaRoom(roomId) {
+async function requestJoinKaiwaRoom(roomId, triggerBtn = null) {
   try {
     const ctx = getAudioContext();
     if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
   } catch { /* ignore */ }
-  try {
-    const res = await api(`/api/kaiwa/rooms/${encodeURIComponent(roomId)}/request-join`, { method: "POST" });
-    handleJoinRoomResult(res);
-  } catch (error) {
-    toast(error.message, "error");
-  }
+  await withButtonLoading(triggerBtn, "Đang gửi…", async () => {
+    try {
+      const res = await api(`/api/kaiwa/rooms/${encodeURIComponent(roomId)}/request-join`, { method: "POST" });
+      handleJoinRoomResult(res);
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
 }
 
-async function reopenKaiwaRoom(roomId) {
-  try {
-    const room = await api(`/api/kaiwa/rooms/${encodeURIComponent(roomId)}`);
-    await enterKaiwaCallRoom(room, room.myUserId);
-  } catch (error) {
-    toast(error.message, "error");
-  }
+async function reopenKaiwaRoom(roomId, triggerBtn = null) {
+  await withButtonLoading(triggerBtn, "Đang mở…", async () => {
+    try {
+      const room = await api(`/api/kaiwa/rooms/${encodeURIComponent(roomId)}`);
+      await enterKaiwaCallRoom(room, room.myUserId);
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
 }
 
 function handleJoinRoomResult(res) {
@@ -770,61 +792,71 @@ function handleJoinRoomResult(res) {
 
 async function cancelWaitingApproval() {
   const rid = kaiwaState.waitingRoomId;
-  kaiwaState.waitingRoomId = null;
-  $("#kaiwa-waiting-overlay").hidden = true;
-  if (rid) {
-    window.kotobaRealtime?.send({ type: "kaiwa-unsubscribe", roomId: rid });
-    try {
-      await api(`/api/kaiwa/rooms/${encodeURIComponent(rid)}/leave`, { method: "POST" });
-    } catch {
-      // ignore
+  await withButtonLoading($("#kaiwa-cancel-wait-btn"), "Đang hủy…", async () => {
+    kaiwaState.waitingRoomId = null;
+    $("#kaiwa-waiting-overlay").hidden = true;
+    if (rid) {
+      window.kotobaRealtime?.send({ type: "kaiwa-unsubscribe", roomId: rid });
+      try {
+        await api(`/api/kaiwa/rooms/${encodeURIComponent(rid)}/leave`, { method: "POST" });
+      } catch {
+        // ignore
+      }
     }
-  }
-  loadKaiwaHub();
+    loadKaiwaHub({ background: true });
+  });
 }
 
-async function moderateKaiwaMember(action, targetUserId) {
+async function moderateKaiwaMember(action, targetUserId, triggerBtn = null) {
   if (!kaiwaState.activeRoom || !targetUserId) return;
   const rid = kaiwaState.activeRoom.id;
-  try {
-    const updated = await api(`/api/kaiwa/rooms/${encodeURIComponent(rid)}/${action}/${encodeURIComponent(targetUserId)}`, {
-      method: "POST"
-    });
-    kaiwaState.activeRoom = updated;
-    syncCallRoomMetadata();
-    renderKaiwaMembersDrawer();
-    syncVideoGridDom();
-    const labelMap = {
-      approve: "✓ Đã duyệt thành viên vào phòng!",
-      reject: "Đã từ chối yêu cầu.",
-      kick: "Đã mời thành viên ra khỏi phòng."
-    };
-    toast(labelMap[action] || "Đã cập nhật phòng.", "success");
-  } catch (error) {
-    toast(error.message, "error");
-  }
+  await withButtonLoading(triggerBtn, "", async () => {
+    try {
+      const updated = await api(`/api/kaiwa/rooms/${encodeURIComponent(rid)}/${action}/${encodeURIComponent(targetUserId)}`, {
+        method: "POST"
+      });
+      kaiwaState.activeRoom = updated;
+      syncCallRoomMetadata();
+      renderKaiwaMembersDrawer();
+      syncVideoGridDom();
+      const labelMap = {
+        approve: "✓ Đã duyệt thành viên vào phòng!",
+        reject: "Đã từ chối yêu cầu.",
+        kick: "Đã mời thành viên ra khỏi phòng."
+      };
+      toast(labelMap[action] || "Đã cập nhật phòng.", "success");
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
 }
 
 /* ===== Paid Celebrity Wallet & Booking ===== */
-async function topUpKaiwaCoins(amount) {
-  try {
-    const res = await api("/api/kaiwa/wallet/topup", { method: "POST", body: JSON.stringify({ amount }) });
-    toast(`🪙 Đã nạp +${amount} Xu Kaiwa! Số dư: ${res.coinBalance} Xu.`, "reward");
-    loadKaiwaHub();
-  } catch (error) {
-    toast(error.message, "error");
-  }
+async function topUpKaiwaCoins(amount, triggerBtn = null) {
+  await withButtonLoading(triggerBtn, "Đang nạp…", async () => {
+    try {
+      const res = await api("/api/kaiwa/wallet/topup", { method: "POST", body: JSON.stringify({ amount }) });
+      toast(`🪙 Đã nạp +${amount} Xu Kaiwa! Số dư: ${res.coinBalance} Xu.`, "reward");
+      await loadKaiwaHub({ background: true });
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
 }
 
 async function convertRewardPointsToKaiwaCoins() {
-  try {
-    const res = await api("/api/kaiwa/wallet/convert-points", { method: "POST", body: JSON.stringify({ points: 50 }) });
-    toast(`🪙 Đã đổi 50 điểm từ vựng → +50 Xu Kaiwa!`, "reward");
-    if (typeof loadRewardsSummary === "function") loadRewardsSummary();
-    loadKaiwaHub();
-  } catch (error) {
-    toast(error.message, "error");
-  }
+  const btn = $("#kaiwa-convert-pts-btn");
+  await withButtonLoading(btn, "Đang đổi…", async () => {
+    try {
+      await api("/api/kaiwa/wallet/convert-points", { method: "POST", body: JSON.stringify({ points: 50 }) });
+      toast(`🪙 Đã đổi 50 điểm từ vựng → +50 Xu Kaiwa!`, "reward");
+      if (typeof loadRewardsSummary === "function") loadRewardsSummary();
+      await loadKaiwaHub({ background: true });
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
+  if (kaiwaState.hub) renderKaiwaHub(kaiwaState.hub);
 }
 
 function openCelebrityBookModal(code) {
@@ -858,14 +890,17 @@ async function submitCelebrityBooking(event) {
     durationMinutes: Number($("#kaiwa-book-duration")?.value || 15),
     topic: ($("#kaiwa-book-topic")?.value || "").trim()
   };
-  try {
-    const res = await api("/api/kaiwa/celebrities/book", { method: "POST", body: JSON.stringify(payload) });
-    $("#kaiwa-book-modal").hidden = true;
-    toast(`⭐ Đặt lịch thành công (-${res.booking.feeCoins} Xu)! Đang kết nối cuộc gọi VIP…`, "reward");
-    await enterKaiwaCallRoom(res.room, res.room.myUserId);
-  } catch (error) {
-    toast(error.message, "error");
-  }
+  const submitBtn = event.currentTarget.querySelector("button[type='submit']");
+  await withButtonLoading(submitBtn, "Đang đặt lịch…", async () => {
+    try {
+      const res = await api("/api/kaiwa/celebrities/book", { method: "POST", body: JSON.stringify(payload) });
+      $("#kaiwa-book-modal").hidden = true;
+      toast(`⭐ Đặt lịch thành công (-${res.booking.feeCoins} Xu)! Đang kết nối cuộc gọi VIP…`, "reward");
+      await enterKaiwaCallRoom(res.room, res.room.myUserId);
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
 }
 
 /* =========================================================================
@@ -2721,61 +2756,69 @@ async function saveQuickKaiwaVocab(event) {
   const fd = new FormData(form);
   const japanese = String(fd.get("japanese") || "").trim();
   if (!japanese) return;
-  try {
-    await api("/api/vocabulary", {
-      method: "POST",
-      body: JSON.stringify({
-        setName: "Kaiwa Notes",
-        japanese,
-        reading: String(fd.get("reading") || "").trim(),
-        vietnamese: String(fd.get("vietnamese") || "").trim(),
-        example: ""
-      })
-    });
-    form.reset();
-    toast(`Đã lưu “${japanese}” vào sổ “Kaiwa Notes”!`, "success");
-    if (typeof loadVocabulary === "function") loadVocabulary();
-  } catch (error) {
-    toast(error.message, "error");
-  }
+  const submitBtn = form.querySelector("button[type='submit']");
+  await withButtonLoading(submitBtn, "Đang lưu…", async () => {
+    try {
+      await api("/api/vocabulary", {
+        method: "POST",
+        body: JSON.stringify({
+          setName: "Kaiwa Notes",
+          japanese,
+          reading: String(fd.get("reading") || "").trim(),
+          vietnamese: String(fd.get("vietnamese") || "").trim(),
+          example: ""
+        })
+      });
+      form.reset();
+      toast(`Đã lưu “${japanese}” vào sổ “Kaiwa Notes”!`, "success");
+      if (typeof loadVocabulary === "function") loadVocabulary();
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
 }
 
 async function switchToNextRandomPartner() {
   const currentRoomId = kaiwaState.activeRoom?.id || null;
-  cleanupActiveCallLocalOnly();
-  const jlptLevel = $("#kaiwa-match-level")?.value || "ANY";
-  const callMode = $("#kaiwa-match-mode")?.value || "VIDEO";
-  const topic = ($("#kaiwa-match-topic")?.value || "").trim();
-  openMatchOverlay("Đang ghép đôi với người khác…", "Đang tìm một bạn luyện Kaiwa mới phù hợp với bạn!");
-  try {
-    const res = await api("/api/kaiwa/match/next", {
-      method: "POST",
-      body: JSON.stringify({ currentRoomId, jlptLevel, callMode, topic })
-    });
-    if (res.status === "MATCHED" && res.room) {
-      showMatchSuccessAndEnter(res.room, res.initiatorUserId);
-    } else {
-      startMatchStatusPoll();
+  const btn = $("#kaiwa-next-partner-btn");
+  await withButtonLoading(btn, "Đang tìm…", async () => {
+    cleanupActiveCallLocalOnly();
+    const jlptLevel = $("#kaiwa-match-level")?.value || "ANY";
+    const callMode = $("#kaiwa-match-mode")?.value || "VIDEO";
+    const topic = ($("#kaiwa-match-topic")?.value || "").trim();
+    openMatchOverlay("Đang ghép đôi với người khác…", "Đang tìm một bạn luyện Kaiwa mới phù hợp với bạn!");
+    try {
+      const res = await api("/api/kaiwa/match/next", {
+        method: "POST",
+        body: JSON.stringify({ currentRoomId, jlptLevel, callMode, topic })
+      });
+      if (res.status === "MATCHED" && res.room) {
+        showMatchSuccessAndEnter(res.room, res.initiatorUserId);
+      } else {
+        startMatchStatusPoll();
+      }
+    } catch (error) {
+      closeMatchOverlay();
+      toast(error.message, "error");
     }
-  } catch (error) {
-    closeMatchOverlay();
-    toast(error.message, "error");
-  }
+  });
 }
 
 async function leaveKaiwaCall() {
   const rid = kaiwaState.activeRoom?.id;
-  cleanupActiveCallLocalOnly();
-  if (rid) {
-    window.kotobaRealtime?.send({ type: "kaiwa-unsubscribe", roomId: rid });
-    try {
-      await api(`/api/kaiwa/rooms/${encodeURIComponent(rid)}/leave`, { method: "POST" });
-    } catch {
-      // ignore if room already closed
+  await withButtonLoading($("#kaiwa-leave-call-btn"), "Đang rời…", async () => {
+    cleanupActiveCallLocalOnly();
+    if (rid) {
+      window.kotobaRealtime?.send({ type: "kaiwa-unsubscribe", roomId: rid });
+      try {
+        await api(`/api/kaiwa/rooms/${encodeURIComponent(rid)}/leave`, { method: "POST" });
+      } catch {
+        // ignore if room already closed
+      }
     }
-  }
-  toast("Đã rời cuộc gọi Kaiwa.", "info");
-  loadKaiwaHub();
+    toast("Đã rời cuộc gọi Kaiwa.", "info");
+    loadKaiwaHub({ background: true });
+  });
 }
 
 function cleanupActiveCallLocalOnly() {

@@ -3,33 +3,36 @@ async function lookupDictionary(event) {
   const word = $("#dictionary-word").value.trim();
   if (!word) return toast("Nhập từ tiếng Nhật bạn muốn tra.");
   const output = $("#dictionary-result");
-  output.textContent = "Đang tra từ…";
-  try {
-    const result = await api(`/api/dictionary?word=${encodeURIComponent(word)}`);
-    if (!result.found) {
-      output.textContent = result.message;
-      return;
+  const submitBtn = $("#dictionary-form button");
+  output.innerHTML = inlineLoadingMarkup("Đang tra từ…");
+  await withButtonLoading(submitBtn, "", async () => {
+    try {
+      const result = await api(`/api/dictionary?word=${encodeURIComponent(word)}`);
+      if (!result.found) {
+        output.textContent = result.message;
+        return;
+      }
+      const definitions = (result.definitions || []).map((definition) => `<li>${escapeHtml(definition)}</li>`).join("");
+      const metadata = [
+        result.partsOfSpeech?.length ? `Loại từ: ${result.partsOfSpeech.map(escapeHtml).join(", ")}` : "",
+        result.jlpt?.length ? `JLPT: ${result.jlpt.map(escapeHtml).join(", ")}` : "",
+        result.isCommon ? "Từ thông dụng" : ""
+      ].filter(Boolean).join(" · ");
+      output.innerHTML = `<div class="dictionary-entry">
+        <strong class="dictionary-word-result">${escapeHtml(result.word)}${result.reading ? `（${escapeHtml(result.reading)}）` : ""}</strong>
+        ${result.hanViet ? `<div><b>Hán Việt:</b> ${escapeHtml(result.hanViet)}</div>` : ""}
+        <div><b>Nghĩa tiếng Việt:</b> ${escapeHtml(result.meaningVi || "Chưa có bản dịch tiếng Việt.")}</div>
+        ${definitions ? `<div><b>Nghĩa gốc (EN):</b><ul>${definitions}</ul></div>` : ""}
+        ${metadata ? `<small>${metadata}</small>` : ""}
+        ${result.exampleJa ? `<div class="dictionary-example"><b>Ví dụ:</b> ${escapeHtml(result.exampleJa)}<br>${escapeHtml(result.exampleVi || "")}</div>` : ""}
+        ${result.translationNote ? `<small>${escapeHtml(result.translationNote)}</small>` : ""}
+        <a href="${escapeHtml(result.sourceUrl)}" target="_blank" rel="noopener noreferrer">Nguồn: ${escapeHtml(result.source)}</a>
+        <small>${escapeHtml(result.attribution || "")}</small>
+      </div>`;
+    } catch (error) {
+      output.textContent = error.message;
     }
-    const definitions = (result.definitions || []).map((definition) => `<li>${escapeHtml(definition)}</li>`).join("");
-    const metadata = [
-      result.partsOfSpeech?.length ? `Loại từ: ${result.partsOfSpeech.map(escapeHtml).join(", ")}` : "",
-      result.jlpt?.length ? `JLPT: ${result.jlpt.map(escapeHtml).join(", ")}` : "",
-      result.isCommon ? "Từ thông dụng" : ""
-    ].filter(Boolean).join(" · ");
-    output.innerHTML = `<div class="dictionary-entry">
-      <strong class="dictionary-word-result">${escapeHtml(result.word)}${result.reading ? `（${escapeHtml(result.reading)}）` : ""}</strong>
-      ${result.hanViet ? `<div><b>Hán Việt:</b> ${escapeHtml(result.hanViet)}</div>` : ""}
-      <div><b>Nghĩa tiếng Việt:</b> ${escapeHtml(result.meaningVi || "Chưa có bản dịch tiếng Việt.")}</div>
-      ${definitions ? `<div><b>Nghĩa gốc (EN):</b><ul>${definitions}</ul></div>` : ""}
-      ${metadata ? `<small>${metadata}</small>` : ""}
-      ${result.exampleJa ? `<div class="dictionary-example"><b>Ví dụ:</b> ${escapeHtml(result.exampleJa)}<br>${escapeHtml(result.exampleVi || "")}</div>` : ""}
-      ${result.translationNote ? `<small>${escapeHtml(result.translationNote)}</small>` : ""}
-      <a href="${escapeHtml(result.sourceUrl)}" target="_blank" rel="noopener noreferrer">Nguồn: ${escapeHtml(result.source)}</a>
-      <small>${escapeHtml(result.attribution || "")}</small>
-    </div>`;
-  } catch (error) {
-    output.textContent = error.message;
-  }
+  });
 }
 
 function selectedJapaneseText() {
@@ -90,24 +93,29 @@ async function saveSelectedWord() {
   const popup = $("#dictionary-selection-toast");
   const setName = popup.querySelector("[data-dictionary-book-select]")?.value || "Từ vựng của tôi";
   const button = popup.querySelector("[data-save-selected-word]");
-  button.disabled = true;
-  try {
-    await api("/api/vocabulary", {
-      method: "POST",
-      body: JSON.stringify({
-        japanese: word,
-        setName,
-        reading: result?.reading || "",
-        vietnamese: result?.meaningVi || "",
-        example: result?.exampleJa || ""
-      })
-    });
-    toast(`Đã thêm “${word}” vào sổ “${setName}”.`, "success");
-    await loadVocabulary();
-    button.textContent = "Đã thêm vào sổ từ";
-  } catch (error) {
-    button.disabled = false;
-    toast(error.message, "error");
+  let savedOk = false;
+  await withButtonLoading(button, "Đang lưu…", async () => {
+    try {
+      await api("/api/vocabulary", {
+        method: "POST",
+        body: JSON.stringify({
+          japanese: word,
+          setName,
+          reading: result?.reading || "",
+          vietnamese: result?.meaningVi || "",
+          example: result?.exampleJa || ""
+        })
+      });
+      toast(`Đã thêm “${word}” vào sổ “${setName}”.`, "success");
+      await loadVocabulary();
+      savedOk = true;
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
+  if (savedOk && button) {
+    button.textContent = "✓ Đã thêm vào sổ từ";
+    button.disabled = true;
   }
 }
 
@@ -130,7 +138,7 @@ async function lookupSelectedJapaneseWord() {
   try {
     let result = state.dictionarySelectionCache.get(selected.text);
     if (!result) {
-      result = await api(`/api/dictionary?word=${encodeURIComponent(selected.text)}&quick=true`);
+      result = await api(`/api/dictionary?word=${encodeURIComponent(selected.text)}&quick=true`, { background: true });
       state.dictionarySelectionCache.set(selected.text, result);
       if (state.dictionarySelectionCache.size > 60) {
         state.dictionarySelectionCache.delete(state.dictionarySelectionCache.keys().next().value);

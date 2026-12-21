@@ -7,4 +7,6 @@ import java.util.Optional;
 
 public interface UserRewardWalletRepository extends JpaRepository<UserRewardWallet, Long> {
     Optional<UserRewardWallet> findByUserId(Long userId);
+
+    long countByTotalPointsEarnedGreaterThan(int totalPointsEarned);
 }

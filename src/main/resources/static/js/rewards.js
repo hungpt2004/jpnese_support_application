@@ -45,8 +45,9 @@ function resetRewardsUi() {
 async function loadRewardsSummary() {
   if (!state.authenticated) return null;
   rewardState.loading = true;
+  setBoxLoading($("#rewards-catalog-grid"), true);
   try {
-    const summary = await api("/api/rewards/summary");
+    const summary = await api("/api/rewards/summary", { background: true });
     rewardState.summary = summary;
     syncPointsDisplays(summary);
     renderRewardsPanel();
@@ -56,6 +57,7 @@ async function loadRewardsSummary() {
     return null;
   } finally {
     rewardState.loading = false;
+    setBoxLoading($("#rewards-catalog-grid"), false);
   }
 }
 
@@ -74,6 +76,7 @@ async function recordVocabReward({ entryId, gameMode, combo = 0, remainingSecond
   try {
     const res = await api("/api/rewards/vocab-answer", {
       method: "POST",
+      background: true,
       body: JSON.stringify({ entryId, gameMode, combo, remainingSeconds, usedHint, isRetry })
     });
     syncPointsDisplays(res);
@@ -91,6 +94,7 @@ async function recordGameSessionBonus({ gameMode, correctCount, totalCount }) {
   try {
     const res = await api("/api/rewards/session-bonus", {
       method: "POST",
+      background: true,
       body: JSON.stringify({ gameMode, correctCount, totalCount })
     });
     syncPointsDisplays(res);
@@ -288,37 +292,39 @@ function bindRewardsEvents() {
     const redeemBtn = event.target.closest("[data-redeem-code]");
     if (redeemBtn) {
       const code = redeemBtn.dataset.redeemCode;
-      redeemBtn.disabled = true;
-      try {
-        const res = await api("/api/rewards/redeem", {
-          method: "POST",
-          body: JSON.stringify({ rewardCode: code })
-        });
-        rewardState.summary = res.summary;
-        syncPointsDisplays(res.summary);
-        renderRewardsPanel();
-        toast(`🎁 Đổi thành công: ${res.redemption.rewardName} (${res.redemption.voucherCode})!`, "reward", 4500);
-      } catch (error) {
-        redeemBtn.disabled = false;
-        toast(error.message, "error");
-      }
+      await withButtonLoading(redeemBtn, "Đang đổi quà…", async () => {
+        try {
+          const res = await api("/api/rewards/redeem", {
+            method: "POST",
+            body: JSON.stringify({ rewardCode: code })
+          });
+          rewardState.summary = res.summary;
+          syncPointsDisplays(res.summary);
+          renderRewardsPanel();
+          toast(`🎁 Đổi thành công: ${res.redemption.rewardName} (${res.redemption.voucherCode})!`, "reward", 4500);
+        } catch (error) {
+          toast(error.message, "error");
+        }
+      });
       return;
     }
 
     const equipBtn = event.target.closest("[data-equip-badge]");
     if (equipBtn) {
-      try {
-        const summary = await api("/api/rewards/equip", {
-          method: "POST",
-          body: JSON.stringify({ rewardCode: equipBtn.dataset.equipBadge || "" })
-        });
-        rewardState.summary = summary;
-        syncPointsDisplays(summary);
-        renderRewardsPanel();
-        toast(equipBtn.dataset.equipBadge ? "Đã gắn huy hiệu lên hồ sơ của bạn." : "Đã gỡ huy hiệu.", "success");
-      } catch (error) {
-        toast(error.message, "error");
-      }
+      await withButtonLoading(equipBtn, "Đang cập nhật…", async () => {
+        try {
+          const summary = await api("/api/rewards/equip", {
+            method: "POST",
+            body: JSON.stringify({ rewardCode: equipBtn.dataset.equipBadge || "" })
+          });
+          rewardState.summary = summary;
+          syncPointsDisplays(summary);
+          renderRewardsPanel();
+          toast(equipBtn.dataset.equipBadge ? "Đã gắn huy hiệu lên hồ sơ của bạn." : "Đã gỡ huy hiệu.", "success");
+        } catch (error) {
+          toast(error.message, "error");
+        }
+      });
       return;
     }
 

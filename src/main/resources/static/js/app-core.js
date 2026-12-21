@@ -75,20 +75,117 @@ const shuffled = (items) => {
   return result;
 };
 
+let _activeApiCount = 0;
+let _globalProgressFinishTimer = null;
+
+function beginGlobalApiLoading() {
+  _activeApiCount++;
+  const bar = $("#global-api-progress");
+  if (!bar) return;
+  clearTimeout(_globalProgressFinishTimer);
+  bar.classList.remove("is-done");
+  bar.classList.add("is-active");
+}
+
+function endGlobalApiLoading() {
+  _activeApiCount = Math.max(0, _activeApiCount - 1);
+  if (_activeApiCount > 0) return;
+  const bar = $("#global-api-progress");
+  if (!bar) return;
+  bar.classList.remove("is-active");
+  bar.classList.add("is-done");
+  clearTimeout(_globalProgressFinishTimer);
+  _globalProgressFinishTimer = setTimeout(() => {
+    if (_activeApiCount === 0) bar.classList.remove("is-done");
+  }, 240);
+}
+
+function setButtonLoading(button, isLoading, loadingLabel = "") {
+  if (!button) return;
+  if (isLoading) {
+    if (button.dataset.loadingActive === "1") {
+      if (loadingLabel) {
+        const textSpan = button.querySelector(".loading-label-text");
+        if (textSpan) textSpan.textContent = loadingLabel;
+      }
+      return;
+    }
+    button.dataset.loadingActive = "1";
+    button.dataset.origDisabled = button.disabled ? "1" : "0";
+    button.dataset.origHtml = button.innerHTML;
+    const width = button.getBoundingClientRect().width;
+    if (width > 0) button.style.minWidth = `${Math.ceil(width)}px`;
+    button.disabled = true;
+    button.classList.add("is-loading");
+    button.setAttribute("aria-busy", "true");
+    const labelHtml = loadingLabel ? `<span class="loading-label-text">${escapeHtml(loadingLabel)}</span>` : "";
+    button.innerHTML = `<span class="ui-spinner" aria-hidden="true"></span>${labelHtml}`;
+  } else if (button.dataset.loadingActive === "1") {
+    delete button.dataset.loadingActive;
+    button.classList.remove("is-loading");
+    button.removeAttribute("aria-busy");
+    if (button.dataset.origHtml !== undefined) {
+      button.innerHTML = button.dataset.origHtml;
+      delete button.dataset.origHtml;
+    }
+    button.style.minWidth = "";
+    button.disabled = button.dataset.origDisabled === "1";
+    delete button.dataset.origDisabled;
+  }
+}
+
+async function withButtonLoading(button, loadingLabel, task) {
+  if (button?.dataset.loadingActive === "1") return undefined;
+  setButtonLoading(button, true, loadingLabel);
+  try {
+    return await task();
+  } finally {
+    setButtonLoading(button, false);
+  }
+}
+
+function setBoxLoading(el, isLoading) {
+  if (!el) return;
+  el.classList.toggle("is-container-loading", Boolean(isLoading));
+  if (isLoading) el.setAttribute("aria-busy", "true");
+  else el.removeAttribute("aria-busy");
+}
+
+function inlineLoadingMarkup(message = "Đang tải dữ liệu…") {
+  return `<div class="inline-loading-box" role="status"><span class="ui-spinner" aria-hidden="true"></span><span>${escapeHtml(message)}</span></div>`;
+}
+
+function hideAppBootLoader() {
+  const loader = $("#app-boot-loader");
+  if (!loader || loader.hidden) return;
+  loader.classList.add("is-leaving");
+  setTimeout(() => { loader.hidden = true; }, 260);
+}
+
+window.setButtonLoading = setButtonLoading;
+window.withButtonLoading = withButtonLoading;
+window.setBoxLoading = setBoxLoading;
+window.inlineLoadingMarkup = inlineLoadingMarkup;
+
 async function api(path, options = {}) {
-  const headers = new Headers(options.headers || {});
-  if (state.csrfToken && options.method && !["GET", "HEAD"].includes(options.method.toUpperCase())) {
+  const { background = false, silentLoading = false, ...fetchOptions } = options;
+  const headers = new Headers(fetchOptions.headers || {});
+  if (state.csrfToken && fetchOptions.method && !["GET", "HEAD"].includes(fetchOptions.method.toUpperCase())) {
     headers.set("X-CSRF-TOKEN", state.csrfToken);
   }
-  if (options.body && !(options.body instanceof FormData)) headers.set("Content-Type", "application/json");
+  if (fetchOptions.body && !(fetchOptions.body instanceof FormData)) headers.set("Content-Type", "application/json");
+  const trackLoading = !background && !silentLoading;
+  if (trackLoading) beginGlobalApiLoading();
   let response;
   try {
-    response = await fetch(path, { ...options, headers, credentials: "same-origin" });
+    response = await fetch(path, { ...fetchOptions, headers, credentials: "same-origin" });
   } catch (error) {
     if (error instanceof TypeError) {
       throw new Error("Không kết nối được máy chủ. Hãy kiểm tra ứng dụng Spring Boot đang chạy; xem log trong cửa sổ Run/Terminal của backend.");
     }
     throw error;
+  } finally {
+    if (trackLoading) endGlobalApiLoading();
   }
   const payload = response.status === 204 ? null : await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -102,7 +199,7 @@ async function loadPageFragments() {
   const pageNames = ["home", "ai-tutor", "study-rooms", "kaiwa", "vocabulary", "translation", "community", "interview", "mail", "nippo", "conversation", "keigo"];
   const resources = ["landing", "shared-ui", ...pageNames];
   const fragments = await Promise.all(resources.map(async (name) => {
-    const response = await fetch(`/pages/${name}.html?v=20261219-6`, { credentials: "same-origin" });
+    const response = await fetch(`/pages/${name}.html?v=20261222-2`, { credentials: "same-origin" });
     if (!response.ok) throw new Error(`Không thể tải giao diện ${name} (${response.status}).`);
     return [name, await response.text()];
   }));
@@ -196,6 +293,7 @@ function setAuthenticated(session) {
     document.querySelectorAll(".nav-link").forEach((link) => link.classList.toggle("active", link.dataset.view === "home"));
     $("#breadcrumb-current").textContent = "Tổng quan";
     state.vocabulary = [];
+    if ($("#rank-profile-panel")) { $("#rank-profile-panel").hidden = true; $("#rank-profile-panel").innerHTML = ""; }
     if (typeof resetRewardsUi === "function") resetRewardsUi();
     resetAiChat(null);
     $("#ai-conversation-list").innerHTML = `<p class="ai-history-empty">Các cuộc trò chuyện của bạn sẽ hiện ở đây.</p>`;
@@ -206,19 +304,23 @@ function setAuthenticated(session) {
 async function init() {
   // Fetch session & question catalog in parallel with HTML fragments to eliminate startup waterfall
   const sessionPromise = api("/api/session").catch((error) => ({ __error: error }));
-  await loadPageFragments();
-  $("#today-label").textContent = new Intl.DateTimeFormat("vi-VN", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
-  initScrollReveal();
-  $("#profile-button").addEventListener("click", () => state.authenticated ? requestLogoutConfirmation() : showAuth());
   try {
-    const session = await sessionPromise;
-    if (session && session.__error) throw session.__error;
-    setAuthenticated(session);
-    loadQuestions().catch(() => {});
-  } catch (error) {
-    toast(error.message);
+    await loadPageFragments();
+    $("#today-label").textContent = new Intl.DateTimeFormat("vi-VN", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
+    initScrollReveal();
+    $("#profile-button").addEventListener("click", () => state.authenticated ? requestLogoutConfirmation() : showAuth());
+    try {
+      const session = await sessionPromise;
+      if (session && session.__error) throw session.__error;
+      setAuthenticated(session);
+      loadQuestions().catch(() => {});
+    } catch (error) {
+      toast(error.message);
+    }
+    bindEvents();
+  } finally {
+    hideAppBootLoader();
   }
-  bindEvents();
 }
 
 function initScrollReveal() {
@@ -265,9 +367,8 @@ function bindEvents() {
     $("#toast")?.classList.remove("show");
   });
   $("#logout-confirm-no")?.addEventListener("click", hideLogoutConfirmation);
-  $("#logout-confirm-yes")?.addEventListener("click", () => {
-    hideLogoutConfirmation();
-    performLogout();
+  $("#logout-confirm-yes")?.addEventListener("click", (event) => {
+    performLogout(event.currentTarget);
   });
   $("#topbar-points-btn")?.addEventListener("click", () => {
     navigate("vocabulary");
@@ -352,7 +453,7 @@ function bindEvents() {
   });
   $("#community-book-grid").addEventListener("click", (event) => {
     const button = event.target.closest("[data-community-book]");
-    if (button) openCommunityBook(button.dataset.communityBook);
+    if (button) openCommunityBook(button.dataset.communityBook, button);
   });
   $("#community-book-content").addEventListener("click", saveCommunityBook);
   bindCommunityEvents();
@@ -396,9 +497,9 @@ function bindEvents() {
   $("#study-room-create-form").addEventListener("submit", createStudyRoom);
   $("#study-room-list").addEventListener("click", (event) => {
     const button = event.target.closest("[data-join-study-room]");
-    if (button) joinStudyRoom(Number(button.dataset.joinStudyRoom));
+    if (button) joinStudyRoom(Number(button.dataset.joinStudyRoom), button);
   });
-  $("#study-room-refresh").addEventListener("click", loadStudyRooms);
+  $("#study-room-refresh").addEventListener("click", (event) => loadStudyRooms(event.currentTarget));
   $("#study-room-back").addEventListener("click", showStudyRoomLobby);
   $("#study-room-leave").addEventListener("click", toggleStudyRoomMembership);
   $("#room-timer-toggle").addEventListener("click", toggleStudyRoomTimer);
@@ -415,7 +516,7 @@ function bindEvents() {
   $("#import-add-row").addEventListener("click", () => {
     if (!state.pendingImport) return;
     state.pendingImport.entries = readImportPreviewEntries();
-    state.pendingImport.entries.push({ japanese: "", reading: "", vietnamese: "", example: "" });
+    state.pendingImport.entries.push({ japanese: "", reading: "", hanViet: "", vietnamese: "", example: "" });
     renderImportPreview();
   });
   $("#import-cancel").addEventListener("click", closeImportPreview);
@@ -586,53 +687,76 @@ function setAuthMode(mode) {
 
 async function submitAuth(event) {
   event.preventDefault();
-  const form = new FormData(event.currentTarget);
+  const formEl = event.currentTarget;
+  const submitBtn = $("#auth-submit");
+  if (submitBtn?.dataset.loadingActive === "1") return;
+
+  const isRegister = state.authMode === "register";
+  const form = new FormData(formEl);
   const body = Object.fromEntries(form.entries());
-  const path = state.authMode === "register" ? "/api/auth/register" : "/api/auth/login";
-  try {
-    const session = await api(path, { method: "POST", body: JSON.stringify(body) });
-    setAuthenticated(session);
-    hideAuth();
-    if (state.pendingView) {
-      const destination = state.pendingView;
-      const category = state.pendingCategory;
-      state.pendingView = "";
-      state.pendingCategory = "";
-      navigate(destination);
-      if (destination === "interview" && category) setQuestionCategory(category);
-      if (destination === "vocabulary" && state.pendingDictionaryWord) {
-        $("#vocabulary-form [name='japanese']").value = state.pendingDictionaryWord;
-        $("#vocabulary-form [name='japanese']").focus();
-        state.pendingDictionaryWord = "";
+  const path = isRegister ? "/api/auth/register" : "/api/auth/login";
+  const tabs = [...document.querySelectorAll("[data-auth-mode]")];
+  const inputs = [...formEl.querySelectorAll("input")];
+  tabs.forEach((tab) => { tab.disabled = true; });
+  inputs.forEach((input) => { input.readOnly = true; });
+
+  await withButtonLoading(submitBtn, isRegister ? "Đang tạo tài khoản…" : "Đang đăng nhập…", async () => {
+    try {
+      const session = await api(path, { method: "POST", body: JSON.stringify(body) });
+      setAuthenticated(session);
+      hideAuth();
+      if (state.pendingView) {
+        const destination = state.pendingView;
+        const category = state.pendingCategory;
+        state.pendingView = "";
+        state.pendingCategory = "";
+        navigate(destination);
+        if (destination === "interview" && category) setQuestionCategory(category);
+        if (destination === "vocabulary" && state.pendingDictionaryWord) {
+          $("#vocabulary-form [name='japanese']").value = state.pendingDictionaryWord;
+          $("#vocabulary-form [name='japanese']").focus();
+          state.pendingDictionaryWord = "";
+        }
       }
+      toast(isRegister ? "Tài khoản đã sẵn sàng. よろしくお願いします！" : "Đăng nhập thành công.", "success");
+    } catch (error) {
+      toast(error.message, "error");
+    } finally {
+      tabs.forEach((tab) => { tab.disabled = false; });
+      inputs.forEach((input) => { input.readOnly = false; });
     }
-    toast(state.authMode === "register" ? "Tài khoản đã sẵn sàng. よろしくお願いします！" : "Đăng nhập thành công.");
-  } catch (error) {
-    toast(error.message);
-  }
+  });
 }
 
 async function logout() {
   return requestLogoutConfirmation();
 }
 
-async function performLogout() {
+async function performLogout(triggerBtn = $("#logout-confirm-yes")) {
   if (!state.authenticated) return showAuth();
-  try {
-    if (state.aiGenerating) await stopAiReply();
-    await api("/api/auth/logout", { method: "POST" });
-    if (typeof stopTrainAnimationLoop === "function") stopTrainAnimationLoop();
-    navigate("home");
-    setAuthenticated({ authenticated: false });
-    const session = await api("/api/session");
-    state.csrfToken = session.csrfToken;
-    toast("Đã đăng xuất thành công. Hẹn gặp lại bạn nhé! またね 👋", "success", 4200);
-  } catch (error) {
-    toast(error.message, "error");
-  }
+  const stayBtn = $("#logout-confirm-no");
+  if (stayBtn) stayBtn.disabled = true;
+  await withButtonLoading(triggerBtn, "Đang đăng xuất…", async () => {
+    try {
+      if (state.aiGenerating) await stopAiReply();
+      await api("/api/auth/logout", { method: "POST" });
+      if (typeof stopTrainAnimationLoop === "function") stopTrainAnimationLoop();
+      navigate("home");
+      setAuthenticated({ authenticated: false });
+      const session = await api("/api/session");
+      state.csrfToken = session.csrfToken;
+      toast("Đã đăng xuất thành công. Hẹn gặp lại bạn nhé! またね 👋", "success", 4200);
+    } catch (error) {
+      toast(error.message, "error");
+    } finally {
+      if (stayBtn) stayBtn.disabled = false;
+      hideLogoutConfirmation();
+    }
+  });
 }
 
 async function loadDashboard() {
+  setBoxLoading($("#rank-profile-panel"), true);
   try {
     const dashboard = await api("/api/dashboard");
     $("#vocabulary-count").textContent = dashboard.vocabularyCount;
@@ -656,12 +780,17 @@ async function loadDashboard() {
       }
     }
     renderLoginStreak(dashboard.streak);
+    if (typeof window.renderRankProfileCard === "function") {
+      window.renderRankProfileCard(dashboard.rankInfo, dashboard.name, dashboard.streak);
+    }
     if ($("#home-streak-pill") && dashboard.streak) {
       $("#home-streak-pill").textContent = Number(dashboard.streak.currentStreak) || 0;
     }
-    await loadVocabulary();
+    // Load vocabulary lazily when the user opens Từ vựng (dashboard already shows total count)
   } catch (error) {
     toast(error.message, "error");
+  } finally {
+    setBoxLoading($("#rank-profile-panel"), false);
   }
 }
 
@@ -671,7 +800,7 @@ function renderLoginStreak(streak) {
   $("#streak-current").textContent = current;
   $("#streak-longest").textContent = Number(streak.longestStreak) || 0;
   $("#streak-total").textContent = Number(streak.totalActiveDays) || 0;
-  $("#sidebar-streak").innerHTML = `<span>✦</span> ${current} ngày liên tiếp`;
+  $("#sidebar-streak").innerHTML = `<span>続</span> ${current} ngày liên tiếp`;
   $("#streak-today-status").textContent = streak.activeToday
     ? "Tuyệt vời! Hôm nay bạn đã điểm danh — hãy giữ nhịp nhé."
     : "Đăng nhập hôm nay để giữ chuỗi của bạn.";

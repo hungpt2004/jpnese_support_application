@@ -10,4 +10,6 @@ public interface InterviewPracticeRecordRepository extends JpaRepository<Intervi
     List<InterviewPracticeRecord> findAllByUserId(Long userId);
 
     Optional<InterviewPracticeRecord> findByUserIdAndQuestionText(Long userId, String questionText);
+
+    long countByUserId(Long userId);
 }

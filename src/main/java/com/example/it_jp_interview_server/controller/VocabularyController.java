@@ -9,7 +9,9 @@ import com.example.it_jp_interview_server.service.VocabularyImportService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -21,8 +23,10 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -47,9 +51,9 @@ public class VocabularyController extends ApiControllerSupport {
     }
 
     @GetMapping("/api/vocabulary")
+    @Transactional(readOnly = true)
     public List<VocabularyEntry> vocabulary(HttpServletRequest request) {
         AppUser user = requireUser(request);
-        bookService.synchronizeLegacyBooks(user.getId());
         return vocabularyRepository.findAllByUserIdOrderByCreatedAtDesc(user.getId());
     }
 
@@ -68,11 +72,14 @@ public class VocabularyController extends ApiControllerSupport {
         }
         String setName = limit(value(body, "setName").isBlank() ? "Từ vựng của tôi" : value(body, "setName"), 100);
         bookService.ensureBook(userId, setName);
-        VocabularyEntry entry = vocabularyRepository.save(new VocabularyEntry(
+        VocabularyEntry entry = new VocabularyEntry(
                 userId, japanese, setName,
                 limit(value(body, "reading"), 200), limit(value(body, "vietnamese"), 500),
                 limit(value(body, "example"), 600)
-        ));
+        );
+        String hanViet = limit(value(body, "hanViet"), 200);
+        if (!hanViet.isBlank()) entry.setHanViet(hanViet);
+        entry = vocabularyRepository.save(entry);
         return ResponseEntity.ok(entry);
     }
 
@@ -106,6 +113,68 @@ public class VocabularyController extends ApiControllerSupport {
                 vocabularyRepository.findAllByUserIdAndSetNameOrderByCreatedAtDesc(userId, entry.getSetName()));
         return ResponseEntity.ok(Map.of(
                 "entry", entry,
+                "setName", entry.getSetName(),
+                "masteredCount", stats.masteredCount(),
+                "partialCount", stats.partialCount(),
+                "unlearnedCount", stats.unlearnedCount(),
+                "masteryPercent", stats.masteryPercent()
+        ));
+    }
+
+    @PostMapping("/api/vocabulary/{id}/star")
+    public ResponseEntity<?> toggleVocabularyStar(
+            @PathVariable Long id,
+            @RequestBody(required = false) Map<String, Object> body,
+            HttpServletRequest request) {
+        Long userId = requireUser(request).getId();
+        VocabularyEntry entry = vocabularyRepository.findByIdAndUserId(id, userId).orElse(null);
+        if (entry == null) {
+            return error(HttpStatus.NOT_FOUND, "Không tìm thấy từ vựng.");
+        }
+        boolean target = body != null && body.get("starred") instanceof Boolean b ? b : !entry.isStarred();
+        entry.setStarred(target);
+        entry = vocabularyRepository.save(entry);
+        return ResponseEntity.ok(Map.of("entry", entry, "starred", entry.isStarred()));
+    }
+
+    @PostMapping("/api/vocabulary/{id}/han-viet")
+    public ResponseEntity<?> updateVocabularyHanViet(
+            @PathVariable Long id,
+            @RequestBody Map<String, String> body,
+            HttpServletRequest request) {
+        Long userId = requireUser(request).getId();
+        VocabularyEntry entry = vocabularyRepository.findByIdAndUserId(id, userId).orElse(null);
+        if (entry == null) {
+            return error(HttpStatus.NOT_FOUND, "Không tìm thấy từ vựng.");
+        }
+        String hanViet = limit(value(body, "hanViet"), 200);
+        entry.setHanViet(hanViet.isBlank() ? null : hanViet);
+        entry = vocabularyRepository.save(entry);
+        return ResponseEntity.ok(Map.of("entry", entry, "hanViet", entry.getHanViet() == null ? "" : entry.getHanViet()));
+    }
+
+    @PostMapping("/api/vocabulary/{id}/anki-review")
+    public ResponseEntity<?> submitAnkiReview(
+            @PathVariable Long id,
+            @RequestBody Map<String, String> body,
+            HttpServletRequest request) {
+        Long userId = requireUser(request).getId();
+        VocabularyEntry entry = vocabularyRepository.findByIdAndUserId(id, userId).orElse(null);
+        if (entry == null) {
+            return error(HttpStatus.NOT_FOUND, "Không tìm thấy từ vựng.");
+        }
+        String rating = value(body, "rating").trim().toUpperCase(Locale.ROOT);
+        if (!Set.of("AGAIN", "HARD", "GOOD", "EASY").contains(rating)) {
+            return error(HttpStatus.BAD_REQUEST, "Mức đánh giá Anki phải là AGAIN, HARD, GOOD hoặc EASY.");
+        }
+        String intervalLabel = entry.applyAnkiReview(rating, java.time.Instant.now());
+        entry = vocabularyRepository.save(entry);
+        VocabularyBookService.MasteryStats stats = bookService.calculateMasteryStats(
+                vocabularyRepository.findAllByUserIdAndSetNameOrderByCreatedAtDesc(userId, entry.getSetName()));
+        return ResponseEntity.ok(Map.of(
+                "entry", entry,
+                "rating", rating,
+                "nextIntervalLabel", intervalLabel,
                 "setName", entry.getSetName(),
                 "masteredCount", stats.masteredCount(),
                 "partialCount", stats.partialCount(),
@@ -148,6 +217,19 @@ public class VocabularyController extends ApiControllerSupport {
         }
     }
 
+    @GetMapping("/api/vocabulary/import/template")
+    public ResponseEntity<byte[]> downloadImportTemplate() {
+        String csv = "\uFEFF"
+                + "Từ tiếng Nhật,Cách đọc,Âm Hán Việt,Nghĩa tiếng Việt,Câu ví dụ\r\n"
+                + "仕様書,しようしょ,SĨ DẠNG THƯ,Tài liệu đặc tả yêu cầu,仕様書を確認してから実装を始めます。\r\n"
+                + "障害対応,しょうがいたいおう,CHƯỚNG HẠI ĐỐI ỨNG,Xử lý sự cố hệ thống,本番環境で発生した障害対応を行う。\r\n"
+                + "納期,のうき,NẠP KỲ,Hạn giao hàng / deadline,お客様と合意した納期を守る。\r\n";
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"kotobapilot-vocab-template.csv\"")
+                .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+                .body(csv.getBytes(StandardCharsets.UTF_8));
+    }
+
     @PostMapping("/api/vocabulary/import/preview")
     public ResponseEntity<?> previewVocabularyImport(
             @RequestParam("file") MultipartFile file,
@@ -157,10 +239,16 @@ public class VocabularyController extends ApiControllerSupport {
         Long userId = requireUser(request).getId();
         try {
             VocabularyImportService.ImportResult preview = importService.previewFile(userId, file, setName, useAi);
-            return ResponseEntity.ok(Map.of(
-                    "entries", preview.entries(),
-                    "duplicatesSkipped", preview.duplicatesSkipped()
-            ));
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("entries", preview.entries());
+            payload.put("duplicatesSkipped", preview.duplicatesSkipped());
+            payload.put("rawHeaders", preview.rawHeaders());
+            payload.put("rawRows", preview.rawRows());
+            payload.put("hasHeader", preview.hasHeader());
+            payload.put("columnMapping", preview.columnMapping());
+            payload.put("detectionSource", preview.detectionSource());
+            payload.put("delimiterLabel", preview.delimiterLabel());
+            return ResponseEntity.ok(payload);
         } catch (IllegalArgumentException ex) {
             return error(HttpStatus.BAD_REQUEST, ex.getMessage());
         } catch (IllegalStateException ex) {
@@ -188,7 +276,8 @@ public class VocabularyController extends ApiControllerSupport {
         }
         for (VocabularyImportEntry item : body.entries()) {
             if (item == null || item.japanese() == null || item.japanese().isBlank() || item.japanese().length() > 200
-                    || exceeds(item.reading(), 200) || exceeds(item.vietnamese(), 500) || exceeds(item.example(), 600)) {
+                    || exceeds(item.reading(), 200) || exceeds(item.hanViet(), 200)
+                    || exceeds(item.vietnamese(), 500) || exceeds(item.example(), 600)) {
                 return error(HttpStatus.BAD_REQUEST,
                         "Mỗi mục cần có từ tiếng Nhật hợp lệ; các trường khác phải đúng giới hạn ký tự.");
             }
@@ -206,10 +295,15 @@ public class VocabularyController extends ApiControllerSupport {
                 duplicatesSkipped++;
                 continue;
             }
-            savedEntries.add(vocabularyRepository.save(new VocabularyEntry(
+            VocabularyEntry entity = new VocabularyEntry(
                     userId, japanese, setName, limit(item.reading(), 200),
                     limit(item.vietnamese(), 500), limit(item.example(), 600)
-            )));
+            );
+            String hv = limit(item.hanViet(), 200);
+            if (!hv.isBlank()) {
+                entity.setHanViet(hv);
+            }
+            savedEntries.add(vocabularyRepository.save(entity));
         }
         if (!savedEntries.isEmpty()) bookService.ensureBook(userId, setName);
         return ResponseEntity.ok(Map.of(
@@ -219,7 +313,7 @@ public class VocabularyController extends ApiControllerSupport {
         ));
     }
 
-    public record VocabularyImportEntry(String japanese, String reading, String vietnamese, String example) {
+    public record VocabularyImportEntry(String japanese, String reading, String hanViet, String vietnamese, String example) {
     }
 
     public record VocabularyImportCommitRequest(String setName, List<VocabularyImportEntry> entries) {

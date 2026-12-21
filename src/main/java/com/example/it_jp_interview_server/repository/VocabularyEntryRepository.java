@@ -20,6 +20,8 @@ public interface VocabularyEntryRepository extends JpaRepository<VocabularyEntry
 
     long countByUserId(Long userId);
 
+    long countByUserIdAndMasteryStatus(Long userId, String masteryStatus);
+
     long countByUserIdAndSetName(Long userId, String setName);
 
     long deleteByUserIdAndSetNameIgnoreCase(Long userId, String setName);

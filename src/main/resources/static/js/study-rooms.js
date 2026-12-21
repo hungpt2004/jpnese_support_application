@@ -1191,77 +1191,98 @@ function updateStudyRoomLiveClock() {
   }).format(new Date())}`;
 }
 
-async function loadStudyRooms() {
-  try {
-    const rooms = await api("/api/study/rooms");
-    $("#study-room-list").innerHTML = rooms.map((room) => {
-      const country = room.mapCountry || "JP";
-      const origin = stationById(country, room.originStation || (country === "VN" ? "hanoi" : "tokyo"));
-      const dest = stationById(country, room.destinationStation || (country === "VN" ? "saigon" : "osaka"));
-      const icon = country === "VN" ? "🚂" : "🚄";
-      return `
-        <article class="study-room-card">
-          <div class="study-room-card-top"><span>${icon}</span><small>${room.activeCount} ĐANG HỌC</small></div>
-          <h3>${escapeHtml(room.name)}</h3>
-          <p class="room-route-tag">${escapeHtml(origin.name)} → ${escapeHtml(dest.name)} · Mục tiêu ${room.goalHours} giờ</p>
-          <div class="room-card-progress"><i style="width:${Math.min(100, room.progressPercent)}%"></i></div>
-          <div class="room-card-meta"><span>${room.progressPercent.toFixed(1)}% hành trình</span><span>${formatStudyDuration(room.totalStudySeconds)}</span></div>
-          <button type="button" class="button button-primary" data-join-study-room="${room.id}">Lên tàu →</button>
-        </article>`;
-    }).join("");
-    $("#study-room-empty").hidden = rooms.length > 0;
-  } catch (error) {
-    toast(error.message, "error");
+async function loadStudyRooms(triggerBtn = null) {
+  const listEl = $("#study-room-list");
+  const showInline = listEl && !listEl.children.length;
+  if (showInline && typeof inlineLoadingMarkup === "function") {
+    listEl.innerHTML = inlineLoadingMarkup("Đang tải danh sách phòng học…");
   }
+  setBoxLoading(listEl, !showInline);
+  await withButtonLoading(triggerBtn, "Đang làm mới…", async () => {
+    try {
+      const rooms = await api("/api/study/rooms");
+      $("#study-room-list").innerHTML = rooms.map((room) => {
+        const country = room.mapCountry || "JP";
+        const origin = stationById(country, room.originStation || (country === "VN" ? "hanoi" : "tokyo"));
+        const dest = stationById(country, room.destinationStation || (country === "VN" ? "saigon" : "osaka"));
+        const icon = country === "VN" ? "🚂" : "🚄";
+        return `
+          <article class="study-room-card">
+            <div class="study-room-card-top"><span>${icon}</span><small>${room.activeCount} ĐANG HỌC</small></div>
+            <h3>${escapeHtml(room.name)}</h3>
+            <p class="room-route-tag">${escapeHtml(origin.name)} → ${escapeHtml(dest.name)} · Mục tiêu ${room.goalHours} giờ</p>
+            <div class="room-card-progress"><i style="width:${Math.min(100, room.progressPercent)}%"></i></div>
+            <div class="room-card-meta"><span>${room.progressPercent.toFixed(1)}% hành trình</span><span>${formatStudyDuration(room.totalStudySeconds)}</span></div>
+            <button type="button" class="button button-primary" data-join-study-room="${room.id}">Lên tàu →</button>
+          </article>`;
+      }).join("");
+      $("#study-room-empty").hidden = rooms.length > 0;
+    } catch (error) {
+      toast(error.message, "error");
+    } finally {
+      setBoxLoading(listEl, false);
+    }
+  });
 }
 
 async function createStudyRoom(event) {
   event.preventDefault();
-  const values = Object.fromEntries(new FormData(event.currentTarget).entries());
+  const formEl = event.currentTarget;
+  const values = Object.fromEntries(new FormData(formEl).entries());
   values.goalHours = Number(values.goalHours);
   if (values.originStation === values.destinationStation) {
     toast("Điểm đi và điểm đến phải khác nhau.", "error");
     return;
   }
-  try {
-    const room = await api("/api/study/rooms", { method: "POST", body: JSON.stringify(values) });
-    await joinStudyRoom(room.id);
-    event.currentTarget.reset();
-    setCreateMapCountry(studyExtras.createCountry);
-  } catch (error) {
-    toast(error.message, "error");
-  }
+  const submitBtn = formEl.querySelector("button[type='submit']");
+  await withButtonLoading(submitBtn, "Đang tạo phòng…", async () => {
+    try {
+      const room = await api("/api/study/rooms", { method: "POST", body: JSON.stringify(values) });
+      await joinStudyRoom(room.id);
+      formEl.reset();
+      setCreateMapCountry(studyExtras.createCountry);
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
 }
 
-async function joinStudyRoom(roomId) {
-  try {
-    const room = await api(`/api/study/rooms/${roomId}/join`, { method: "POST" });
-    state.currentStudyRoomId = roomId;
-    studyExtras.selectedWisdomStationId = null;
-    studyExtras.routeSignature = "";
-    studyExtras.followTrain = true;
-    $("#map-follow-btn")?.classList.add("is-active");
-    $("#map-fit-btn")?.classList.remove("is-active");
-    $("#study-room-lobby").hidden = true;
-    $("#study-room-detail").hidden = false;
-    window.kotobaRealtime?.send({ type: "study-subscribe", roomId });
-    // Start presence heartbeat + clocks BEFORE rendering so a render error can never stop them.
-    clearInterval(state.studyRoomPoll);
-    state.studyRoomPoll = setInterval(refreshStudyRoom, 8000);
-    clearInterval(state.studyRoomClockInterval);
-    state.studyRoomClockInterval = setInterval(updateStudyRoomLiveClock, 1000);
-    renderStudyRoom(room);
-    updateStudyRoomLiveClock();
-    toast("Bạn đã lên tàu học tập. Thời gian học đang được ghi nhận!", "success");
-  } catch (error) {
-    toast(error.message, "error");
+async function joinStudyRoom(roomId, triggerBtn = null) {
+  let joinedRoom = null;
+  await withButtonLoading(triggerBtn, "Đang lên tàu…", async () => {
+    try {
+      const room = await api(`/api/study/rooms/${roomId}/join`, { method: "POST" });
+      joinedRoom = room;
+      state.currentStudyRoomId = roomId;
+      studyExtras.selectedWisdomStationId = null;
+      studyExtras.routeSignature = "";
+      studyExtras.followTrain = true;
+      $("#map-follow-btn")?.classList.add("is-active");
+      $("#map-fit-btn")?.classList.remove("is-active");
+      $("#study-room-lobby").hidden = true;
+      $("#study-room-detail").hidden = false;
+      window.kotobaRealtime?.send({ type: "study-subscribe", roomId });
+      // Start presence heartbeat + clocks BEFORE rendering so a render error can never stop them.
+      clearInterval(state.studyRoomPoll);
+      state.studyRoomPoll = setInterval(refreshStudyRoom, 8000);
+      clearInterval(state.studyRoomClockInterval);
+      state.studyRoomClockInterval = setInterval(updateStudyRoomLiveClock, 1000);
+      renderStudyRoom(room);
+      updateStudyRoomLiveClock();
+      toast("Bạn đã lên tàu học tập. Thời gian học đang được ghi nhận!", "success");
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
+  if (joinedRoom && triggerBtn?.id === "study-room-leave" && typeof joinedRoom.myActive === "boolean") {
+    triggerBtn.textContent = joinedRoom.myActive ? "Rời phòng" : "Vào lại phòng";
   }
 }
 
 async function refreshStudyRoom() {
   if (!state.currentStudyRoomId) return;
   try {
-    const room = await api(`/api/study/rooms/${state.currentStudyRoomId}`);
+    const room = await api(`/api/study/rooms/${state.currentStudyRoomId}`, { background: true });
     renderStudyRoom(room);
   } catch (error) {
     clearInterval(state.studyRoomPoll);
@@ -1387,41 +1408,52 @@ async function toggleStudyRoomTimer() {
       ? Math.max(studyExtras.timerTargetSeconds, state.roomTimerSeconds)
       : selectedSeconds;
   }
-  try {
-    const room = await api(`/api/study/rooms/${state.currentStudyRoomId}/timer`, {
-      method: "POST",
-      body: JSON.stringify({ running, seconds })
-    });
-    renderStudyRoom(room);
-    if (running) {
-      toast("🚄 Đã khởi động đồng hồ — Tàu đang lăn bánh!", "success");
-    } else {
-      toast("⏸ Đã tạm dừng đồng hồ — Tàu đang dừng tại ga.", "info");
+  const timerBtn = $("#room-timer-toggle");
+  let updatedRoom = null;
+  await withButtonLoading(timerBtn, running ? "Đang khởi động…" : "Đang tạm dừng…", async () => {
+    try {
+      const room = await api(`/api/study/rooms/${state.currentStudyRoomId}/timer`, {
+        method: "POST",
+        body: JSON.stringify({ running, seconds })
+      });
+      updatedRoom = room;
+      renderStudyRoom(room);
+      if (running) {
+        toast("🚄 Đã khởi động đồng hồ — Tàu đang lăn bánh!", "success");
+      } else {
+        toast("⏸ Đã tạm dừng đồng hồ — Tàu đang dừng tại ga.", "info");
+      }
+    } catch (error) {
+      toast(error.message, "error");
     }
-  } catch (error) {
-    toast(error.message, "error");
+  });
+  if (updatedRoom && timerBtn) {
+    renderStudyRoom(updatedRoom);
   }
 }
 
 async function toggleStudyRoomMembership() {
   if (!state.currentStudyRoomId) return;
-  if (!$("#study-room-leave").textContent.startsWith("Rời")) return joinStudyRoom(state.currentStudyRoomId);
+  const leaveBtn = $("#study-room-leave");
+  if (!leaveBtn.textContent.startsWith("Rời")) return joinStudyRoom(state.currentStudyRoomId, leaveBtn);
   const leavingId = state.currentStudyRoomId;
-  try {
-    window.kotobaRealtime?.send({ type: "study-unsubscribe", roomId: leavingId });
-    const res = await api(`/api/study/rooms/${leavingId}/leave`, { method: "POST" });
-    clearInterval(state.studyRoomPoll);
-    clearInterval(state.roomTimerInterval);
-    stopTrainAnimationLoop();
-    stopAmbientStudySound();
-    state.currentStudyRoomId = null;
-    await showStudyRoomLobby();
-    toast(res?.roomDeleted
-      ? "Bạn đã rời phòng — phòng trống đã tự động được xóa."
-      : "Đã ghi nhận thời gian học và rời phòng.", "success");
-  } catch (error) {
-    toast(error.message, "error");
-  }
+  await withButtonLoading(leaveBtn, "Đang rời phòng…", async () => {
+    try {
+      window.kotobaRealtime?.send({ type: "study-unsubscribe", roomId: leavingId });
+      const res = await api(`/api/study/rooms/${leavingId}/leave`, { method: "POST" });
+      clearInterval(state.studyRoomPoll);
+      clearInterval(state.roomTimerInterval);
+      stopTrainAnimationLoop();
+      stopAmbientStudySound();
+      state.currentStudyRoomId = null;
+      await showStudyRoomLobby();
+      toast(res?.roomDeleted
+        ? "Bạn đã rời phòng — phòng trống đã tự động được xóa."
+        : "Đã ghi nhận thời gian học và rời phòng.", "success");
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
 }
 
 async function showStudyRoomLobby() {

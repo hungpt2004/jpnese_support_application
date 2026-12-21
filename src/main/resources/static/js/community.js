@@ -46,7 +46,9 @@ function selectCommunityTab(tab) {
 
 async function loadCommunityFeed() {
   if (!state.authenticated) return;
-  $("#community-post-list").innerHTML = `<p class="community-loading">Đang tải bài viết…</p>`;
+  $("#community-post-list").innerHTML = typeof inlineLoadingMarkup === "function"
+    ? inlineLoadingMarkup("Đang tải bài viết cộng đồng…")
+    : `<p class="community-loading">Đang tải bài viết…</p>`;
   $("#community-post-empty").hidden = true;
   try {
     const posts = await api(`/api/community/posts?scope=${communityUi.scope}`);
@@ -88,7 +90,7 @@ function renderCommunityPost(post) {
       ${post.mine ? `<span class="community-post-owner-actions"><button type="button" data-community-edit="${post.id}">Sửa</button><button type="button" data-community-delete="${post.id}">Xóa</button></span>` : ""}
     </footer>
     <section class="community-comments" data-comments-for="${post.id}" ${comments ? "" : "hidden"}>
-      <div class="community-comment-list" data-comment-list="${post.id}">${comments ? `<p class="community-loading">Đang tải bình luận…</p>` : ""}</div>
+      <div class="community-comment-list" data-comment-list="${post.id}">${comments ? (typeof inlineLoadingMarkup === "function" ? inlineLoadingMarkup("Đang tải bình luận…") : `<p class="community-loading">Đang tải bình luận…</p>`) : ""}</div>
       <form class="community-comment-form" data-comment-form="${post.id}"><input name="content" maxlength="4000" required placeholder="Viết bình luận…"><button type="submit" class="button button-primary button-small">Gửi</button></form>
     </section>
   </article>`;
@@ -129,32 +131,35 @@ async function submitCommunityPost(event) {
   event.preventDefault();
   const form = event.currentTarget;
   const submit = $("#community-post-submit");
-  submit.disabled = true;
+  const selectedFile = $("#community-media-file").files[0];
   let uploadedMedia = communityUi.media;
-  try {
-    const selectedFile = $("#community-media-file").files[0];
-    if (selectedFile) uploadedMedia = await uploadCommunityMedia(selectedFile);
-    const fields = new FormData(form);
-    const body = Object.fromEntries(fields.entries());
-    body.mediaUrl = uploadedMedia?.url || "";
-    body.mediaType = uploadedMedia?.type || "";
-    body.mediaName = uploadedMedia?.name || "";
-    const path = communityUi.editingPostId
-      ? `/api/community/posts/${communityUi.editingPostId}`
-      : "/api/community/posts";
-    await api(path, {
-      method: communityUi.editingPostId ? "PUT" : "POST",
-      body: JSON.stringify(body)
-    });
-    toast(communityUi.editingPostId ? "Đã cập nhật bài viết." : "Đã đăng bài viết.", "success");
-    resetCommunityPostForm();
-    await loadCommunityFeed();
-  } catch (error) {
-    toast(error.message, "error", 5500);
-  } finally {
-    submit.disabled = false;
-    hideCommunityUploadProgress();
-  }
+  let savedSuccess = false;
+  await withButtonLoading(submit, selectedFile ? "Đang tải tệp & đăng…" : (communityUi.editingPostId ? "Đang cập nhật…" : "Đang đăng bài…"), async () => {
+    try {
+      if (selectedFile) uploadedMedia = await uploadCommunityMedia(selectedFile);
+      const fields = new FormData(form);
+      const body = Object.fromEntries(fields.entries());
+      body.mediaUrl = uploadedMedia?.url || "";
+      body.mediaType = uploadedMedia?.type || "";
+      body.mediaName = uploadedMedia?.name || "";
+      const path = communityUi.editingPostId
+        ? `/api/community/posts/${communityUi.editingPostId}`
+        : "/api/community/posts";
+      await api(path, {
+        method: communityUi.editingPostId ? "PUT" : "POST",
+        body: JSON.stringify(body)
+      });
+      toast(communityUi.editingPostId ? "Đã cập nhật bài viết." : "Đã đăng bài viết.", "success");
+      resetCommunityPostForm();
+      savedSuccess = true;
+      await loadCommunityFeed();
+    } catch (error) {
+      toast(error.message, "error", 5500);
+    } finally {
+      hideCommunityUploadProgress();
+    }
+  });
+  if (savedSuccess && submit) submit.textContent = "Đăng bài";
 }
 
 async function uploadCommunityMedia(file) {
@@ -236,15 +241,15 @@ async function handleCommunityPostAction(event) {
   const card = button.closest("[data-post-id]");
   const postId = card?.dataset.postId;
   if (button.matches("[data-community-reaction]")) {
-    await communityAction(`/api/community/posts/${postId}/reaction`, "POST", { reaction: button.dataset.communityReaction });
+    await withButtonLoading(button, "", () => communityAction(`/api/community/posts/${postId}/reaction`, "POST", { reaction: button.dataset.communityReaction }));
     return;
   }
   if (button.matches("[data-community-save]")) {
-    await communityAction(`/api/community/posts/${postId}/save`, "POST", {});
+    await withButtonLoading(button, "", () => communityAction(`/api/community/posts/${postId}/save`, "POST", {}));
     return;
   }
   if (button.matches("[data-community-follow]")) {
-    await communityAction(`/api/community/users/${button.dataset.communityFollow}/follow`, "POST", {});
+    await withButtonLoading(button, "", () => communityAction(`/api/community/users/${button.dataset.communityFollow}/follow`, "POST", {}));
     return;
   }
   if (button.matches("[data-community-comments]")) {
@@ -256,40 +261,52 @@ async function handleCommunityPostAction(event) {
     return;
   }
   if (button.matches("[data-community-edit]")) {
-    const post = (await api("/api/community/posts")).find((item) => String(item.id) === postId);
-    if (post) editCommunityPost(post);
+    await withButtonLoading(button, "", async () => {
+      try {
+        const post = (await api("/api/community/posts")).find((item) => String(item.id) === postId);
+        if (post) editCommunityPost(post);
+      } catch (error) {
+        toast(error.message, "error");
+      }
+    });
     return;
   }
   if (button.matches("[data-community-delete]")) {
     if (!window.confirm("Bạn có chắc muốn xóa bài viết này cùng các bình luận không?")) return;
-    try {
-      await api(`/api/community/posts/${postId}`, { method: "DELETE" });
-      toast("Đã xóa bài viết.", "success");
-      await loadCommunityFeed();
-    } catch (error) {
-      toast(error.message, "error");
-    }
+    await withButtonLoading(button, "Đang xóa…", async () => {
+      try {
+        await api(`/api/community/posts/${postId}`, { method: "DELETE" });
+        toast("Đã xóa bài viết.", "success");
+        await loadCommunityFeed();
+      } catch (error) {
+        toast(error.message, "error");
+      }
+    });
   }
   if (button.matches("[data-community-comment-edit]")) {
     const commentId = button.dataset.communityCommentEdit;
     const currentText = button.closest(".community-comment").querySelector("p").textContent;
     const content = window.prompt("Chỉnh sửa bình luận:", currentText);
     if (content === null) return;
-    try {
-      await api(`/api/community/comments/${commentId}`, { method: "PUT", body: JSON.stringify({ content }) });
-      await loadCommunityComments(postId);
-    } catch (error) {
-      toast(error.message, "error");
-    }
+    await withButtonLoading(button, "", async () => {
+      try {
+        await api(`/api/community/comments/${commentId}`, { method: "PUT", body: JSON.stringify({ content }) });
+        await loadCommunityComments(postId);
+      } catch (error) {
+        toast(error.message, "error");
+      }
+    });
   }
   if (button.matches("[data-community-comment-delete]")) {
-    try {
-      await api(`/api/community/comments/${button.dataset.communityCommentDelete}`, { method: "DELETE" });
-      await loadCommunityComments(postId);
-      await loadCommunityFeed();
-    } catch (error) {
-      toast(error.message, "error");
-    }
+    await withButtonLoading(button, "", async () => {
+      try {
+        await api(`/api/community/comments/${button.dataset.communityCommentDelete}`, { method: "DELETE" });
+        await loadCommunityComments(postId);
+        await loadCommunityFeed();
+      } catch (error) {
+        toast(error.message, "error");
+      }
+    });
   }
 }
 
@@ -304,7 +321,9 @@ async function communityAction(path, method, body) {
 
 async function loadCommunityComments(postId) {
   const target = $(`[data-comment-list="${postId}"]`);
-  target.innerHTML = `<p class="community-loading">Đang tải bình luận…</p>`;
+  target.innerHTML = typeof inlineLoadingMarkup === "function"
+    ? inlineLoadingMarkup("Đang tải bình luận…")
+    : `<p class="community-loading">Đang tải bình luận…</p>`;
   try {
     const comments = await api(`/api/community/posts/${postId}/comments`);
     target.innerHTML = comments.length ? comments.map((comment) => `
@@ -324,17 +343,20 @@ async function handleCommunityCommentSubmit(event) {
   event.preventDefault();
   const postId = form.dataset.commentForm;
   const input = form.elements.content;
-  try {
-    await api(`/api/community/posts/${postId}/comments`, {
-      method: "POST",
-      body: JSON.stringify({ content: input.value })
-    });
-    input.value = "";
-    await loadCommunityComments(postId);
-    await loadCommunityFeed();
-  } catch (error) {
-    toast(error.message, "error");
-  }
+  const submitBtn = form.querySelector("button[type='submit']");
+  await withButtonLoading(submitBtn, "Đang gửi…", async () => {
+    try {
+      await api(`/api/community/posts/${postId}/comments`, {
+        method: "POST",
+        body: JSON.stringify({ content: input.value })
+      });
+      input.value = "";
+      await loadCommunityComments(postId);
+      await loadCommunityFeed();
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
 }
 
 function editCommunityPost(post) {

@@ -39,13 +39,15 @@ const gameState = {
   scrambleCompleted: false,
   scrambleUsedHint: false,
 
-  // Meteor Defense state
+  // Bắn Cá Tiếng Nhật (Ocean Arcade Cannon) state
   meteorRafId: null,
   meteorLastTs: 0,
   meteorPaused: false,
-  meteorAnswerMode: "vietnamese",
+  meteorPlayStyle: "burst", // burst | radial
+  meteorAnswerMode: "romaji", // romaji | kana
   meteorSpeedMode: "normal",
-  meteorTapMode: false,
+  meteorShowRomaji: false,
+  meteorCannonLevel: 2, // 1..4 visual power tier
   meteorHp: 100,
   meteorMaxHp: 100,
   meteorUltCharge: 0,
@@ -59,8 +61,12 @@ const gameState = {
   meteorCorrectCount: 0,
   meteorMistakes: [],
   meteorRockSeq: 1,
-  meteorNextSpawnDelay: 1800,
   meteorEnded: false,
+  meteorLockedRockId: null,
+  meteorTypedBuffer: "",
+  meteorShotAlt: 0,
+  meteorComposing: false,
+  meteorSpeciesSeq: 0,
 
   // Samurai Boss RPG state
   bossList: [
@@ -244,7 +250,12 @@ function bindVocabGameEvents() {
   $("#scramble-hint")?.addEventListener("click", hintScrambleNext);
   $("#scramble-check")?.addEventListener("click", checkScrambleAnswer);
 
-  // New Game 1: Meteor Defense
+  // New Game 1: Bắn Cá Tiếng Nhật (NO Fire button — global live keystroke listener!)
+  $("#meteor-play-style")?.addEventListener("change", (event) => {
+    gameState.meteorPlayStyle = event.target.value;
+    resetQuiz();
+    renderQuiz();
+  });
   $("#meteor-answer-mode")?.addEventListener("change", (event) => {
     gameState.meteorAnswerMode = event.target.value;
     resetQuiz();
@@ -253,14 +264,23 @@ function bindVocabGameEvents() {
   $("#meteor-speed-mode")?.addEventListener("change", (event) => {
     gameState.meteorSpeedMode = event.target.value;
   });
-  $("#meteor-tap-toggle")?.addEventListener("click", () => {
-    gameState.meteorTapMode = !gameState.meteorTapMode;
-    const btn = $("#meteor-tap-toggle");
-    if (btn) {
-      btn.setAttribute("aria-pressed", String(gameState.meteorTapMode));
-      btn.textContent = gameState.meteorTapMode ? "📱 Chạm nhanh: Bật" : "📱 Chạm nhanh: Tắt";
+  $("#meteor-romaji-toggle")?.addEventListener("click", () => {
+    gameState.meteorShowRomaji = !gameState.meteorShowRomaji;
+    syncMeteorRomajiToggleBtn();
+    $("#meteor-arena")?.classList.toggle("hide-romaji", !gameState.meteorShowRomaji);
+  });
+  $("#meteor-fullscreen-btn")?.addEventListener("click", () => toggleGameFullscreen("#game-stage-meteor", "#meteor-fullscreen-btn"));
+  $("#boss-fullscreen-btn")?.addEventListener("click", () => toggleGameFullscreen("#boss-duel-shell", "#boss-fullscreen-btn"));
+  $("#boss-restart-btn")?.addEventListener("click", () => {
+    resetQuiz();
+    renderQuiz();
+  });
+  document.addEventListener("fullscreenchange", syncFullscreenButtons);
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      document.querySelectorAll(".is-game-fullscreen").forEach((el) => el.classList.remove("is-game-fullscreen"));
+      syncFullscreenButtons();
     }
-    renderMeteorQuickTapOptions();
   });
   $("#meteor-pause-btn")?.addEventListener("click", toggleMeteorPause);
   $("#meteor-restart-btn")?.addEventListener("click", () => {
@@ -269,20 +289,58 @@ function bindVocabGameEvents() {
   });
   $("#meteor-ult-btn")?.addEventListener("click", triggerMeteorUltimate);
   $("#meteor-hint-btn")?.addEventListener("click", showMeteorHint);
-  $("#meteor-input")?.addEventListener("input", handleMeteorLiveInput);
-  $("#meteor-form")?.addEventListener("submit", (event) => {
-    event.preventDefault();
-    handleMeteorLiveInput(true);
+  $("#banca-power-minus")?.addEventListener("click", () => adjustCannonLevel(-1));
+  $("#banca-power-plus")?.addEventListener("click", () => adjustCannonLevel(1));
+
+  // Click anywhere on ocean stage to focus hidden IME input (great for mobile & Japanese IME)
+  $("#meteor-arena")?.addEventListener("click", (event) => {
+    if (event.target.closest("button, select, input")) return;
+    const rockEl = event.target.closest("[data-rock-id]");
+    if (rockEl) {
+      const rock = gameState.meteorActiveRocks.find((r) => String(r.id) === rockEl.dataset.rockId);
+      if (rock) {
+        lockOntoMeteorRock(rock, true);
+        if (typeof speakJapaneseText === "function" && rock.entry?.japanese) {
+          speakJapaneseText(rock.entry.japanese);
+        }
+      }
+    }
+    $("#meteor-input")?.focus({ preventScroll: true });
   });
-  $("#meteor-tap-options")?.addEventListener("click", (event) => {
-    const btn = event.target.closest("[data-meteor-tap]");
-    if (!btn) return;
-    const val = btn.dataset.meteorTap;
-    if (val) {
-      $("#meteor-input").value = val;
-      handleMeteorLiveInput(true);
+
+  // Hidden IME sink input for mobile keyboards & native Japanese IME (しょうがない / 仕方ない)
+  const meteorInput = $("#meteor-input");
+  meteorInput?.addEventListener("compositionstart", () => {
+    gameState.meteorComposing = true;
+  });
+  meteorInput?.addEventListener("compositionupdate", (event) => {
+    const val = event.data || meteorInput.value;
+    if (/[\u3040-\u30ff\u4e00-\u9faf]/.test(val)) {
+      handleBanCaInputValue(val, true);
     }
   });
+  meteorInput?.addEventListener("compositionend", () => {
+    gameState.meteorComposing = false;
+    const val = meteorInput.value;
+    if (/[\u3040-\u30ff\u4e00-\u9faf]/.test(val)) {
+      handleBanCaInputValue(val, false);
+    }
+  });
+  meteorInput?.addEventListener("input", () => {
+    const val = meteorInput.value;
+    if (gameState.meteorComposing) return;
+    if (/[\u3040-\u30ff\u4e00-\u9faf]/.test(val)) {
+      handleBanCaInputValue(val, false);
+    } else if (/^[a-zA-Z'\-]+$/.test(val) && gameState.meteorAnswerMode === "romaji") {
+      // Feed latest mobile soft-keyboard ASCII char(s) directly into Romaji shooter
+      const last = val.slice(-1).toLowerCase();
+      meteorInput.value = "";
+      handleBanCaRomajiChar(last);
+    }
+  });
+
+  // Direct global keystroke listener: NO need to press any Fire button!
+  document.addEventListener("keydown", handleBanCaGlobalKeydown);
 
   // New Game 2: Boss Battle
   $("#boss-options")?.addEventListener("click", handleBossAnswer);
@@ -363,8 +421,18 @@ function playGameTone(type) {
       scheduleNote(783.99, 0.07, 0.13, "triangle", 0.09);
       scheduleNote(987.77, 0.14, 0.18, "triangle", 0.08);
     } else if (type === "laser") {
-      scheduleNote(920, 0, 0.12, "sawtooth", 0.055, 290);
-      scheduleNote(1280, 0.03, 0.09, "triangle", 0.05, 620);
+      scheduleNote(980, 0, 0.1, "sawtooth", 0.055, 290);
+      scheduleNote(1420, 0.02, 0.08, "triangle", 0.045, 720);
+    } else if (type === "plasma") {
+      scheduleNote(760 + Math.random() * 140, 0, 0.065, "triangle", 0.05, 1180);
+      scheduleNote(320, 0.01, 0.05, "sine", 0.035, 180);
+    } else if (type === "finisher") {
+      scheduleNote(1220, 0, 0.14, "sawtooth", 0.055, 220);
+      scheduleNote(190, 0.02, 0.22, "square", 0.065, 58);
+      scheduleNote(880, 0.06, 0.14, "triangle", 0.075, 1320);
+      scheduleNote(1174, 0.14, 0.18, "sine", 0.06);
+    } else if (type === "lock") {
+      scheduleNote(660, 0, 0.045, "sine", 0.035, 920);
     } else if (type === "explode") {
       scheduleNote(190, 0, 0.16, "square", 0.06, 65);
       scheduleNote(740, 0.03, 0.12, "triangle", 0.07);
@@ -614,24 +682,260 @@ renderQuiz = function () {
 };
 
 /* =====================================================================
-   NEW GAME 1: Meteor Defense (Thiên Thạch Hán Tự)
+   NEW GAME 1: BẮN CÁ TIẾNG NHẬT (Ocean Arcade Cannon + Per-Letter Shooting)
+   - NO fire button needed: listens live to EVERY Japanese/Romaji keystroke!
+   - Full Romaji (Hepburn + Kunrei + Wapuro) AND direct IME Kana/Kanji support
+   - Every valid letter shoots a glowing bullet from the center golden cannon,
+     drains target HP, flashes water-net ring & knocks target back!
+   - Killing a target bursts golden coins into the flip-digit arcade counter
+     and reveals the Vietnamese meaning right at that spot for exactly 3.0s!
    ===================================================================== */
-function normalizeLooseVi(value) {
-  return normalizeAnswerText(value)
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/đ/g, "d");
+
+const KANA_ROMAJI_DIGRAPHS = {
+  "きゃ": ["kya", "kixya", "kilya"], "きゅ": ["kyu", "kixyu", "kilyu"], "きょ": ["kyo", "kixyo", "kilyo"],
+  "しゃ": ["sha", "sya", "shixya", "sixya", "shilya", "silya"],
+  "しゅ": ["shu", "syu", "shixyu", "sixyu", "shilyu", "silyu"],
+  "しょ": ["sho", "syo", "shixyo", "sixyo", "shilyo", "silyo", "shiyo", "siyo"],
+  "ちゃ": ["cha", "tya", "cya", "chixya", "tixya"],
+  "ちゅ": ["chu", "tyu", "cyu", "chixyu", "tixyu"],
+  "ちょ": ["cho", "tyo", "cyo", "chixyo", "tixyo"],
+  "にゃ": ["nya"], "にゅ": ["nyu"], "にょ": ["nyo"],
+  "ひゃ": ["hya"], "ひゅ": ["hyu"], "ひょ": ["hyo"],
+  "みゃ": ["mya"], "みゅ": ["myu"], "みょ": ["myo"],
+  "りゃ": ["rya"], "りゅ": ["ryu"], "りょ": ["ryo"],
+  "ぎゃ": ["gya"], "ぎゅ": ["gyu"], "ぎょ": ["gyo"],
+  "じゃ": ["ja", "zya", "jya", "jixya", "zixya"],
+  "じゅ": ["ju", "zyu", "jyu", "jixyu", "zixyu"],
+  "じょ": ["jo", "zyo", "jyo", "jixyo", "zixyo"],
+  "ぢゃ": ["dya", "ja", "zya"], "ぢゅ": ["dyu", "ju", "zyu"], "ぢょ": ["dyo", "jo", "zyo"],
+  "びゃ": ["bya"], "びゅ": ["byu"], "びょ": ["byo"],
+  "ぴゃ": ["pya"], "ぴゅ": ["pyu"], "ぴょ": ["pyo"],
+  "ふぁ": ["fa", "huxa", "fuxa"], "ふぃ": ["fi", "huxi", "fuxi"], "ふぇ": ["fe", "huxe", "fuxe"], "ふぉ": ["fo", "huxo", "fuxo"],
+  "てぃ": ["ti", "thi"], "でぃ": ["di", "dhi"], "とぅ": ["twu", "tu"], "どぅ": ["dwu", "du"],
+  "うぃ": ["wi", "uxi"], "うぇ": ["we", "uxe"], "うぉ": ["wo", "uxo"],
+  "ヴぁ": ["va"], "ヴぃ": ["vi"], "ヴぇ": ["ve"], "ヴぉ": ["vo"],
+  "しぇ": ["she", "sye"], "ちぇ": ["che", "tye"], "じぇ": ["je", "zye"]
+};
+
+const KANA_ROMAJI_SINGLE = {
+  "あ": ["a"], "い": ["i", "yi"], "う": ["u", "wu", "whu"], "え": ["e"], "お": ["o"],
+  "か": ["ka", "ca"], "き": ["ki"], "く": ["ku", "cu", "qu"], "け": ["ke"], "こ": ["ko", "co"],
+  "さ": ["sa"], "し": ["shi", "si", "ci"], "す": ["su"], "せ": ["se", "ce"], "そ": ["so"],
+  "た": ["ta"], "ち": ["chi", "ti"], "つ": ["tsu", "tu"], "て": ["te"], "と": ["to"],
+  "な": ["na"], "に": ["ni"], "ぬ": ["nu"], "ね": ["ne"], "の": ["no"],
+  "は": ["ha"], "ひ": ["hi"], "ふ": ["fu", "hu"], "へ": ["he"], "ほ": ["ho"],
+  "ま": ["ma"], "み": ["mi"], "む": ["mu"], "め": ["me"], "も": ["mo"],
+  "や": ["ya"], "ゆ": ["yu"], "よ": ["yo"],
+  "ら": ["ra"], "り": ["ri"], "る": ["ru"], "れ": ["re"], "ろ": ["ro"],
+  "わ": ["wa"], "ゐ": ["wi"], "ゑ": ["we"], "を": ["wo", "o"],
+  "が": ["ga"], "ぎ": ["gi"], "ぐ": ["gu"], "げ": ["ge"], "ご": ["go"],
+  "ざ": ["za"], "じ": ["ji", "zi"], "ず": ["zu"], "ぜ": ["ze"], "ぞ": ["zo"],
+  "だ": ["da"], "ぢ": ["di", "zi", "ji"], "づ": ["du", "zu", "dzu"], "で": ["de"], "ど": ["do"],
+  "ば": ["ba"], "び": ["bi"], "ぶ": ["bu"], "べ": ["be"], "ぼ": ["bo"],
+  "ぱ": ["pa"], "ぴ": ["pi"], "ぷ": ["pu"], "ぺ": ["pe"], "ぽ": ["po"],
+  "ぁ": ["xa", "la"], "ぃ": ["xi", "li"], "ぅ": ["xu", "lu"], "ぇ": ["xe", "le"], "ぉ": ["xo", "lo"],
+  "ゃ": ["xya", "lya"], "ゅ": ["xyu", "lyu"], "ょ": ["xyo", "lyo"],
+  "ゎ": ["xwa", "lwa"], "っ": ["xtu", "ltu", "xtsu", "ltsu"],
+  "ー": ["-"], "ヴ": ["vu"]
+};
+
+const BANCA_SPECIES = ["is-aqua", "is-coral", "is-emerald", "is-goldfish", "is-royal"];
+
+function normalizeKanaForBanCa(value) {
+  return String(value || "")
+    .trim()
+    .replace(/[\u3000\s・･。、.,!?！？「」『』()（）〜~]/g, "")
+    .replace(/[\u30a1-\u30f6]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0x60))
+    .toLowerCase();
+}
+
+function getBanCaReading(entry) {
+  const reading = (entry?.reading || "").trim();
+  const japanese = (entry?.japanese || "").trim();
+  return reading || japanese;
+}
+
+function segmentKanaMoras(rawKana) {
+  const clean = normalizeKanaForBanCa(rawKana);
+  const chars = [...clean];
+  const moras = [];
+  let i = 0;
+  while (i < chars.length) {
+    const pair = i + 1 < chars.length ? chars[i] + chars[i + 1] : "";
+    if (pair && KANA_ROMAJI_DIGRAPHS[pair]) {
+      moras.push({ display: pair, start: i, end: i + 2, options: [...KANA_ROMAJI_DIGRAPHS[pair]], type: "normal" });
+      i += 2;
+      continue;
+    }
+    const ch = chars[i];
+    if (ch === "っ") {
+      moras.push({ display: ch, start: i, end: i + 1, options: ["xtu", "ltu", "xtsu", "ltsu"], type: "sokuon" });
+    } else if (ch === "ん") {
+      moras.push({ display: ch, start: i, end: i + 1, options: ["nn", "n'", "xn"], type: "n" });
+    } else if (KANA_ROMAJI_SINGLE[ch]) {
+      moras.push({ display: ch, start: i, end: i + 1, options: [...KANA_ROMAJI_SINGLE[ch]], type: "normal" });
+    } else {
+      moras.push({ display: ch, start: i, end: i + 1, options: [ch], type: "raw" });
+    }
+    i++;
+  }
+  return moras;
+}
+
+function buildMoraOptions(moras, idx) {
+  const mora = moras[idx];
+  const opts = new Set(mora.options);
+  const next = moras[idx + 1];
+
+  if (mora.type === "sokuon" && next && next.options?.length) {
+    for (const no of next.options) {
+      const first = no[0];
+      if (first && /[bcdfghjklmpqrstvwxyz]/.test(first) && first !== "n") {
+        opts.add(first);
+      }
+    }
+  } else if (mora.type === "n") {
+    if (!next) {
+      opts.add("n");
+    } else {
+      const blocked = next.options.some((no) => /^[aiueoy]/.test(no));
+      if (!blocked) opts.add("n");
+    }
+  }
+  return [...opts];
+}
+
+function buildCanonicalRomaji(moras) {
+  return moras.map((m, idx) => {
+    if (m.type === "sokuon") {
+      const next = moras[idx + 1];
+      const c = next?.options?.[0]?.[0];
+      if (c && /[bcdfghjklmpqrstvwxyz]/.test(c) && c !== "n") return c;
+    }
+    if (m.type === "n") {
+      const next = moras[idx + 1];
+      if (!next) return "n";
+      const blocked = next.options.some((no) => /^[aiueoy]/.test(no));
+      if (!blocked) return "n";
+      return "nn";
+    }
+    return m.options[0] || m.display;
+  }).join("");
+}
+
+function matchRomajiPrefix(typedRaw, moras) {
+  const typed = String(typedRaw || "").toLowerCase().replace(/\s+/g, "");
+  const canonical = buildCanonicalRomaji(moras);
+  const totalChars = Math.max(1, canonical.length);
+  if (!typed) {
+    return {
+      matched: false, full: false, typedLen: 0, totalChars,
+      matchedKanaCount: 0, totalKanaCount: moras.length, canonical, remaining: canonical
+    };
+  }
+
+  // Recursive DFS with small memoization
+  const memo = new Map();
+  function solve(pos, idx) {
+    const key = `${pos}:${idx}`;
+    if (memo.has(key)) return memo.get(key);
+
+    if (pos === typed.length) {
+      const done = idx === moras.length;
+      const rest = buildCanonicalRomaji(moras.slice(idx));
+      const res = { matched: true, full: done, morasDone: idx, rest };
+      memo.set(key, res);
+      return res;
+    }
+    if (idx >= moras.length) {
+      memo.set(key, null);
+      return null;
+    }
+
+    const rem = typed.slice(pos);
+    const options = buildMoraOptions(moras, idx);
+    let bestLocal = null;
+
+    for (const sp of options) {
+      if (sp.startsWith(rem)) {
+        const isCompleteMora = sp === rem;
+        const done = isCompleteMora && idx === moras.length - 1;
+        const restAfter = isCompleteMora
+          ? buildCanonicalRomaji(moras.slice(idx + 1))
+          : sp.slice(rem.length) + buildCanonicalRomaji(moras.slice(idx + 1));
+        const cand = { matched: true, full: done, morasDone: isCompleteMora ? idx + 1 : idx, rest: restAfter };
+        if (done) {
+          memo.set(key, cand);
+          return cand;
+        }
+        if (!bestLocal || cand.morasDone > bestLocal.morasDone) bestLocal = cand;
+      } else if (rem.startsWith(sp)) {
+        const sub = solve(pos + sp.length, idx + 1);
+        if (sub) {
+          if (sub.full) {
+            memo.set(key, sub);
+            return sub;
+          }
+          if (!bestLocal || sub.morasDone > bestLocal.morasDone) bestLocal = sub;
+        }
+      }
+    }
+    memo.set(key, bestLocal);
+    return bestLocal;
+  }
+
+  const found = solve(0, 0);
+  if (!found) {
+    return {
+      matched: false, full: false, typedLen: 0, totalChars,
+      matchedKanaCount: 0, totalKanaCount: moras.length, canonical, remaining: canonical
+    };
+  }
+  const typedLen = typed.length;
+  const effectiveTotal = Math.max(totalChars, typedLen + (found.rest ? found.rest.length : 0));
+  return {
+    matched: true,
+    full: found.full,
+    typedLen,
+    totalChars: effectiveTotal,
+    matchedKanaCount: found.morasDone,
+    totalKanaCount: moras.length,
+    canonical,
+    remaining: found.rest || ""
+  };
+}
+
+function matchDirectJapanese(typedRaw, entry) {
+  const input = normalizeKanaForBanCa(typedRaw);
+  const reading = normalizeKanaForBanCa(entry?.reading || "");
+  const japanese = normalizeKanaForBanCa(entry?.japanese || "");
+  const targets = [...new Set([reading, japanese].filter(Boolean))];
+  if (!targets.length) return { matched: false, full: false, typedLen: 0, totalChars: 1, matchedKanaCount: 0, totalKanaCount: 1 };
+  const primaryLen = Math.max(1, [...(reading || japanese)].length);
+  if (!input) return { matched: false, full: false, typedLen: 0, totalChars: primaryLen, matchedKanaCount: 0, totalKanaCount: primaryLen };
+
+  for (const target of targets) {
+    if (input === target) {
+      const len = [...target].length;
+      return { matched: true, full: true, typedLen: len, totalChars: len, matchedKanaCount: len, totalKanaCount: len };
+    }
+    if (target.startsWith(input)) {
+      const tLen = [...input].length;
+      const tot = [...target].length;
+      return { matched: true, full: false, typedLen: tLen, totalChars: tot, matchedKanaCount: tLen, totalKanaCount: tot };
+    }
+  }
+  return { matched: false, full: false, typedLen: 0, totalChars: primaryLen, matchedKanaCount: 0, totalKanaCount: primaryLen };
 }
 
 function getMeteorExpectedAnswer(entry) {
-  if (gameState.meteorAnswerMode === "reading") return (entry.reading || entry.japanese || "").trim();
-  if (gameState.meteorAnswerMode === "japanese") return (entry.japanese || "").trim();
-  return (entry.vietnamese || "").trim();
+  if (!entry) return "";
+  return (entry.reading || entry.japanese || "").trim();
 }
 
 function setupMeteorGame(entries) {
-  const valid = entries.filter((entry) => getMeteorExpectedAnswer(entry));
-  gameState.meteorQueue = valid.slice(0, 24);
+  const valid = entries.filter((entry) => getBanCaReading(entry));
+  gameState.meteorQueue = valid.slice(0, 26);
   gameState.meteorWeakQueue = [];
   gameState.meteorActiveRocks = [];
   gameState.meteorHp = 100;
@@ -643,34 +947,132 @@ function setupMeteorGame(entries) {
   gameState.meteorDestroyed = 0;
   gameState.meteorCorrectCount = 0;
   gameState.meteorMistakes = [];
-  gameState.meteorSpawnCooldown = 350;
+  gameState.meteorSpawnCooldown = 260;
   gameState.meteorLastTs = 0;
+  gameState.meteorLockedRockId = null;
+  gameState.meteorTypedBuffer = "";
+  gameState.meteorComposing = false;
+}
+
+function adjustCannonLevel(delta) {
+  const next = Math.max(1, Math.min(4, (gameState.meteorCannonLevel || 2) + delta));
+  gameState.meteorCannonLevel = next;
+  const turret = $("#meteor-turret");
+  if (turret) {
+    turret.classList.remove("is-power-1", "is-power-2", "is-power-3", "is-power-4");
+    turret.classList.add(`is-power-${next}`);
+  }
+  const badgeLabels = { 1: "JEDI", 2: "FORCE", 3: "AMBER", 4: "SITH" };
+  if ($("#banca-power-badge")) $("#banca-power-badge").textContent = `${badgeLabels[next] || "FORCE"} · LV.${next}`;
+  playGameTone("lock");
+}
+
+function updateFlipDigitsScore(xpValue) {
+  const box = $("#banca-flip-digits");
+  if (!box) return;
+  const num = Math.max(0, Math.min(999999, Math.round(Number(xpValue) || 0)));
+  const str = String(num).padStart(6, "0");
+  const spans = box.querySelectorAll("span");
+  if (spans.length === 6) {
+    for (let i = 0; i < 6; i++) {
+      if (spans[i].textContent !== str[i]) {
+        spans[i].textContent = str[i];
+        spans[i].classList.remove("is-flip");
+        void spans[i].offsetWidth;
+        spans[i].classList.add("is-flip");
+      }
+    }
+  } else {
+    box.innerHTML = [...str].map((d) => `<span>${d}</span>`).join("");
+  }
+}
+
+function syncMeteorRomajiToggleBtn() {
+  const btn = $("#meteor-romaji-toggle");
+  if (!btn) return;
+  const active = Boolean(gameState.meteorShowRomaji);
+  btn.setAttribute("aria-pressed", String(active));
+  btn.textContent = active ? "あ Gợi ý cách đọc: Bật" : "あ Gợi ý cách đọc: Tắt";
+}
+
+function updateTypingHudPill(text, isError = false, lockedRock = null, remaining = "") {
+  const pill = $("#banca-typing-pill");
+  const textEl = $("#banca-typing-text");
+  if (!pill || !textEl) return;
+  pill.classList.remove("is-error", "is-active");
+  if (isError) {
+    pill.classList.add("is-error");
+    setTimeout(() => pill.classList.remove("is-error"), 280);
+  }
+  if (!text) {
+    textEl.innerHTML = gameState.meteorAnswerMode === "kana"
+      ? `<span class="typing-placeholder">Gõ tiếng Nhật trực tiếp (IME)…</span>`
+      : `<span class="typing-placeholder">Gõ cách đọc của từ đang rơi…</span>`;
+    return;
+  }
+  pill.classList.add("is-active");
+  const restHtml = gameState.meteorShowRomaji && lockedRock && remaining
+    ? `<span class="typing-ghost">${escapeHtml(remaining)}</span>`
+    : "";
+  textEl.innerHTML = `<span class="typing-typed">${escapeHtml(text)}</span>${restHtml}`;
 }
 
 function renderMeteorGame() {
   const rocksLayer = $("#meteor-rocks-layer");
   const fxLayer = $("#meteor-fx-layer");
+  const meaningsLayer = $("#meteor-meanings-layer");
   const laserSvg = $("#meteor-laser-svg");
   if (rocksLayer) rocksLayer.innerHTML = "";
   if (fxLayer) fxLayer.innerHTML = "";
+  if (meaningsLayer) meaningsLayer.innerHTML = "";
   if (laserSvg) laserSvg.innerHTML = "";
   if ($("#meteor-alert-banner")) $("#meteor-alert-banner").hidden = true;
   if ($("#meteor-input")) $("#meteor-input").value = "";
 
+  const arena = $("#meteor-arena");
+  if (arena) {
+    arena.classList.remove("is-style-burst", "is-style-radial");
+    arena.classList.add(`is-style-${gameState.meteorPlayStyle === "radial" ? "radial" : "burst"}`);
+    arena.classList.toggle("hide-romaji", !gameState.meteorShowRomaji);
+  }
+  syncMeteorRomajiToggleBtn();
+
+  adjustCannonLevel(0);
+  updateTypingHudPill("");
+  updateMeteorLockStatusUi(null);
   updateMeteorVitalsUi();
+
+  const turret = $("#meteor-turret");
+  if (turret) turret.style.transform = "translate(-50%, -100%) scaleX(1)";
+  gameState.meteorTrooperFacing = 1;
+
   if (!gameState.meteorQueue.length) {
     if (rocksLayer) {
-      rocksLayer.innerHTML = `<div class="meteor-empty-msg">Hãy chọn một sổ có ít nhất 1 từ vựng đầy đủ để chơi Thiên thạch Hán tự.</div>`;
+      rocksLayer.innerHTML = `<div class="meteor-empty-msg">Hãy chọn một sổ có ít nhất 1 từ vựng tiếng Nhật để chơi Bắn Cá Tiếng Nhật!</div>`;
     }
     updateGameHud("0 / 0", "--", 0);
     return;
   }
 
   if ($("#meteor-pause-btn")) $("#meteor-pause-btn").textContent = "⏸ Tạm dừng";
-  $("#meteor-input")?.focus();
   spawnNextMeteorRock();
-  renderMeteorQuickTapOptions();
+  setTimeout(() => $("#meteor-input")?.focus({ preventScroll: true }), 40);
   gameState.meteorRafId = requestAnimationFrame(stepMeteorLoop);
+}
+
+function updateMeteorLockStatusUi(rock, matchInfo = null) {
+  const chip = $("#meteor-lock-status");
+  if (!chip) return;
+  if (!rock) {
+    chip.textContent = "🎯 Gõ phím để khóa mục tiêu";
+    chip.classList.remove("is-locked");
+    return;
+  }
+  const progress = matchInfo && matchInfo.totalChars > 0
+    ? ` ${matchInfo.typedLen}/${matchInfo.totalChars}`
+    : "";
+  chip.textContent = `🎯 Khóa: ${rock.entry.japanese}${progress}`;
+  chip.classList.add("is-locked");
 }
 
 function updateMeteorVitalsUi() {
@@ -685,13 +1087,16 @@ function updateMeteorVitalsUi() {
 
   const ultBtn = $("#meteor-ult-btn");
   const ultPct = $("#meteor-ult-pct");
+  const ultFill = $("#banca-ult-fill");
   const charge = Math.min(100, gameState.meteorUltCharge);
   if (ultPct) ultPct.textContent = `${charge}%`;
+  if (ultFill) ultFill.style.width = `${charge}%`;
   if (ultBtn) {
     ultBtn.disabled = charge < 100 || gameState.meteorEnded;
     ultBtn.classList.toggle("is-ready", charge >= 100);
   }
-  if ($("#meteor-wave-pill")) $("#meteor-wave-pill").textContent = `WAVE ${gameState.meteorWave}`;
+  if ($("#meteor-wave-pill")) $("#meteor-wave-pill").textContent = `SECTOR ${gameState.meteorWave}`;
+  updateFlipDigitsScore(gameState.xp);
   updateGameHud(`${gameState.meteorDestroyed} / ${gameState.meteorTotalTarget}`, `${hp}% HP`, hp / 100);
 }
 
@@ -702,12 +1107,46 @@ function toggleMeteorPause() {
   if (btn) btn.textContent = gameState.meteorPaused ? "▶ Tiếp tục" : "⏸ Tạm dừng";
   if (!gameState.meteorPaused) {
     gameState.meteorLastTs = 0;
-    $("#meteor-input")?.focus();
+    $("#meteor-input")?.focus({ preventScroll: true });
   }
 }
 
+function getCannonOriginPx() {
+  const arena = $("#meteor-arena");
+  const w = arena ? arena.clientWidth : 800;
+  const h = arena ? arena.clientHeight : 490;
+  if (gameState.meteorPlayStyle === "radial") {
+    return { x: w / 2, y: h / 2, w, h };
+  }
+  // Center turret mounted cleanly inside the golden bottom arcade console
+  return { x: w / 2, y: h - 38, w, h };
+}
+
+function formatMoraReadingHtml(rock, matchedMoraCount = 0) {
+  const moras = rock.moras || [];
+  if (!moras.length) return escapeHtml(rock.readingDisplay);
+  return moras.map((m, i) => (
+    i < matchedMoraCount
+      ? `<span class="banca-kana-hit">${escapeHtml(m.display)}</span>`
+      : `<span>${escapeHtml(m.display)}</span>`
+  )).join("");
+}
+
+function formatRomajiGuideHtml(rock, typedLen = 0, remaining = "") {
+  const canonical = rock.canonicalRomaji || "";
+  if (!canonical) return "";
+  if (typedLen <= 0) return escapeHtml(canonical);
+  const typedPart = gameState.meteorTypedBuffer && rock.id === gameState.meteorLockedRockId
+    ? gameState.meteorTypedBuffer
+    : canonical.slice(0, typedLen);
+  const restPart = remaining || canonical.slice(typedLen);
+  return `<span class="banca-romaji-hit">${escapeHtml(typedPart)}</span><span class="banca-romaji-rest">${escapeHtml(restPart)}</span>`;
+}
+
 function spawnNextMeteorRock() {
-  if (gameState.meteorActiveRocks.length >= 4) return;
+  const maxOnScreen = gameState.meteorPlayStyle === "radial" ? 5 : 4;
+  if (gameState.meteorActiveRocks.length >= maxOnScreen) return;
+
   let nextItem = null;
   let isRetryRock = false;
   if (gameState.meteorWeakQueue.length && gameState.meteorWeakQueue[0].readyAt <= performance.now()) {
@@ -718,56 +1157,111 @@ function spawnNextMeteorRock() {
   }
   if (!nextItem) return;
 
+  const arena = $("#meteor-arena");
+  const arenaW = arena ? arena.clientWidth : 800;
+  const arenaH = arena ? arena.clientHeight : 490;
   const isBossRock = !isRetryRock && (gameState.meteorRockSeq % 6 === 0);
-  const speedBase = gameState.meteorSpeedMode === "chill" ? 13 : gameState.meteorSpeedMode === "turbo" ? 27 : 19;
   const waveMult = 1 + (gameState.meteorWave - 1) * 0.14;
-  const speedPxPerSec = (speedBase * waveMult) * (isBossRock ? 0.82 : 0.94 + Math.random() * 0.18);
+  const isRadial = gameState.meteorPlayStyle === "radial";
 
-  const usedLanes = gameState.meteorActiveRocks.map((r) => r.xPct);
-  let xPct = 14 + Math.random() * 72;
-  for (let tries = 0; tries < 6; tries++) {
-    const candidate = 14 + Math.random() * 72;
-    if (usedLanes.every((lx) => Math.abs(lx - candidate) > 16)) {
-      xPct = candidate;
-      break;
+  const speedBase = isRadial
+    ? (gameState.meteorSpeedMode === "chill" ? 18 : gameState.meteorSpeedMode === "turbo" ? 35 : 25)
+    : (gameState.meteorSpeedMode === "chill" ? 15 : gameState.meteorSpeedMode === "turbo" ? 31 : 22);
+  const speed = (speedBase * waveMult) * (isBossRock ? 0.8 : 0.92 + Math.random() * 0.18);
+
+  const readingRaw = getBanCaReading(nextItem);
+  const moras = segmentKanaMoras(readingRaw);
+  const canonicalRomaji = buildCanonicalRomaji(moras);
+  const species = isBossRock ? "is-boss" : isRetryRock ? "is-retry" : BANCA_SPECIES[(gameState.meteorSpeciesSeq++) % BANCA_SPECIES.length];
+
+  let xPx = arenaW / 2;
+  let yPx = 10;
+  let vx = 0;
+  let vy = speed;
+
+  if (isRadial) {
+    const angle = Math.random() * Math.PI * 2;
+    xPx = arenaW / 2 + Math.cos(angle) * (arenaW * 0.41);
+    yPx = arenaH / 2 + Math.sin(angle) * (arenaH * 0.37);
+    const dx = (arenaW / 2) - xPx;
+    const dy = (arenaH / 2) - yPx;
+    const dist = Math.max(1, Math.hypot(dx, dy));
+    vx = (dx / dist) * speed;
+    vy = (dy / dist) * speed;
+  } else {
+    const usedXs = gameState.meteorActiveRocks.map((r) => r.xPx);
+    const minX = 96;
+    const maxX = Math.max(minX + 60, arenaW - 96);
+    xPx = minX + Math.random() * (maxX - minX);
+    for (let tries = 0; tries < 10; tries++) {
+      const candidate = minX + Math.random() * (maxX - minX);
+      if (usedXs.every((lx) => Math.abs(lx - candidate) > 142)) {
+        xPx = candidate;
+        break;
+      }
     }
+    yPx = 22;
   }
+
+  const showReadingSeparately = Boolean(nextItem.reading && normalizeKanaForBanCa(nextItem.reading) !== normalizeKanaForBanCa(nextItem.japanese));
 
   const rock = {
     id: gameState.meteorRockSeq++,
     entry: nextItem,
     isBossRock,
     isRetryRock,
-    xPct,
-    yPx: -26,
-    speed: speedPxPerSec,
-    promptMain: gameState.meteorAnswerMode === "japanese"
-      ? (nextItem.vietnamese || nextItem.reading)
-      : nextItem.japanese,
-    promptSub: gameState.meteorAnswerMode === "vietnamese" ? (nextItem.reading || "") : "",
-    el: null
+    species,
+    xPx,
+    yPx,
+    vx,
+    vy,
+    swayPhase: Math.random() * Math.PI * 2,
+    swayAmp: isRadial ? 0 : (10 + Math.random() * 14),
+    baseXPx: xPx,
+    moras,
+    canonicalRomaji,
+    readingDisplay: readingRaw,
+    matchedLen: 0,
+    hpPct: 100,
+    el: null,
+    hpFillEl: null,
+    hpTextEl: null,
+    readingEl: null,
+    romajiEl: null
   };
 
+  const codeTag = `SEC-${String(gameState.meteorRockSeq).padStart(2, "0")}`;
   const layer = $("#meteor-rocks-layer");
   if (layer) {
     const el = document.createElement("div");
-    el.className = `meteor-rock ${isBossRock ? "is-boss" : ""} ${isRetryRock ? "is-retry" : ""}`;
+    el.className = `banca-target ${species} ${isRadial ? "is-radial" : ""}`;
     el.dataset.rockId = String(rock.id);
-    el.style.left = `${rock.xPct.toFixed(1)}%`;
-    el.style.transform = `translate(-50%, ${rock.yPx}px)`;
+    el.title = "Chạm để khóa mục tiêu & nghe phát âm";
+    el.style.transform = `translate3d(${rock.xPx.toFixed(1)}px, ${rock.yPx.toFixed(1)}px, 0) translate(-50%, -50%)`;
     el.innerHTML = `
-      <span class="meteor-tail" aria-hidden="true"></span>
-      <div class="meteor-stone-body">
-        ${isBossRock ? `<span class="meteor-tag is-boss">★ BOSS ×2</span>` : isRetryRock ? `<span class="meteor-tag is-retry">🔁 ÔN LẠI</span>` : ""}
-        <strong lang="${gameState.meteorAnswerMode === "japanese" ? "vi" : "ja"}">${escapeHtml(rock.promptMain)}</strong>
-        ${rock.promptSub ? `<small lang="ja">${escapeHtml(rock.promptSub)}</small>` : ""}
+      <span class="banca-reticle" aria-hidden="true"></span>
+      <div class="banca-orb-body sw-datapad">
+        <div class="sw-dp-head">
+          <span class="sw-dp-code">${isBossRock ? "◆ BOUNTY ×2" : isRetryRock ? "↻ RETRY" : codeTag}</span>
+          <span class="sw-dp-dot" aria-hidden="true"></span>
+        </div>
+        <strong class="banca-word" lang="ja">${escapeHtml(nextItem.japanese || readingRaw)}</strong>
+        ${showReadingSeparately
+          ? `<small class="banca-reading" data-rock-reading lang="ja">${formatMoraReadingHtml(rock, 0)}</small>`
+          : `<small class="banca-reading is-hidden-dup" data-rock-reading lang="ja" hidden>${formatMoraReadingHtml(rock, 0)}</small>`}
+        <span class="banca-romaji-chip" data-rock-romaji>${escapeHtml(canonicalRomaji)}</span>
+        <div class="banca-hp-wrap">
+          <div class="banca-hp-bar"><i data-rock-hp style="width:100%"></i></div>
+        </div>
       </div>`;
     layer.appendChild(el);
     rock.el = el;
+    rock.hpFillEl = el.querySelector("[data-rock-hp]");
+    rock.readingEl = el.querySelector("[data-rock-reading]");
+    rock.romajiEl = el.querySelector("[data-rock-romaji]");
   }
 
   gameState.meteorActiveRocks.push(rock);
-  renderMeteorQuickTapOptions();
 }
 
 function stepMeteorLoop(ts) {
@@ -781,28 +1275,50 @@ function stepMeteorLoop(ts) {
   gameState.meteorLastTs = ts;
 
   if (!gameState.meteorPaused) {
-    const arena = $("#meteor-arena");
-    const arenaHeight = arena ? arena.clientHeight : 330;
-    const impactY = arenaHeight - 54;
+    const cannon = getCannonOriginPx();
+    const isRadial = gameState.meteorPlayStyle === "radial";
+    const impactY = cannon.h - 118;
 
     gameState.meteorSpawnCooldown -= dt * 1000;
     if (gameState.meteorSpawnCooldown <= 0 && (gameState.meteorQueue.length || gameState.meteorWeakQueue.length)) {
       spawnNextMeteorRock();
-      const baseGap = gameState.meteorSpeedMode === "chill" ? 2900 : gameState.meteorSpeedMode === "turbo" ? 1650 : 2250;
-      gameState.meteorSpawnCooldown = Math.max(1150, baseGap - gameState.meteorWave * 110);
+      const baseGap = gameState.meteorSpeedMode === "chill" ? 2750 : gameState.meteorSpeedMode === "turbo" ? 1500 : 2100;
+      gameState.meteorSpawnCooldown = Math.max(980, baseGap - gameState.meteorWave * 130);
     }
 
     const impacted = [];
     gameState.meteorActiveRocks.forEach((rock) => {
-      rock.yPx += rock.speed * dt;
-      if (rock.el) {
-        rock.el.style.transform = `translate(-50%, ${rock.yPx.toFixed(1)}px)`;
-        rock.el.classList.toggle("is-danger", rock.yPx > impactY * 0.68);
-      }
-      if (rock.yPx >= impactY) {
-        impacted.push(rock);
+      if (isRadial) {
+        rock.xPx += rock.vx * dt;
+        rock.yPx += rock.vy * dt;
+        const dist = Math.hypot(rock.xPx - cannon.x, rock.yPx - cannon.y);
+        if (rock.el) {
+          rock.el.style.transform = `translate3d(${rock.xPx.toFixed(1)}px, ${rock.yPx.toFixed(1)}px, 0) translate(-50%, -50%)`;
+          rock.el.classList.toggle("is-danger", dist < 120);
+        }
+        if (dist <= 52) impacted.push(rock);
+      } else {
+        rock.swayPhase += dt * 1.45;
+        rock.xPx = Math.max(82, Math.min(cannon.w - 82, rock.baseXPx + Math.sin(rock.swayPhase) * rock.swayAmp));
+        rock.yPx += rock.vy * dt;
+        if (rock.el) {
+          rock.el.style.transform = `translate3d(${rock.xPx.toFixed(1)}px, ${rock.yPx.toFixed(1)}px, 0) translate(-50%, -50%)`;
+          rock.el.classList.toggle("is-danger", rock.yPx > impactY * 0.72);
+        }
+        if (rock.yPx >= impactY) impacted.push(rock);
       }
     });
+
+    if (gameState.meteorLockedRockId) {
+      const locked = gameState.meteorActiveRocks.find((r) => r.id === gameState.meteorLockedRockId);
+      if (locked) aimCannonAt(locked.xPx, locked.yPx);
+      else {
+        gameState.meteorLockedRockId = null;
+        gameState.meteorTypedBuffer = "";
+        updateTypingHudPill("");
+        updateMeteorLockStatusUi(null);
+      }
+    }
 
     impacted.forEach((rock) => handleMeteorImpact(rock));
 
@@ -815,90 +1331,547 @@ function stepMeteorLoop(ts) {
   gameState.meteorRafId = requestAnimationFrame(stepMeteorLoop);
 }
 
-function matchesMeteorAnswer(rawInput, rock) {
-  const expectedRaw = getMeteorExpectedAnswer(rock.entry);
-  if (!expectedRaw) return false;
-  const typedExact = normalizeAnswerText(rawInput);
-  if (!typedExact) return false;
+function aimCannonAt(tx, ty) {
+  const turret = $("#meteor-turret");
+  const cannon = getCannonOriginPx();
+  const dx = tx - cannon.x;
+  const dy = ty - (cannon.y - 68);
+  const facing = dx < -12 ? -1 : dx > 12 ? 1 : (gameState.meteorTrooperFacing || 1);
+  gameState.meteorTrooperFacing = facing;
 
-  const candidates = expectedRaw.split(/[;,/・()（）]/).map((s) => s.trim()).filter(Boolean);
-  candidates.push(expectedRaw);
-
-  if (gameState.meteorAnswerMode === "vietnamese") {
-    const typedLoose = normalizeLooseVi(rawInput);
-    return candidates.some((cand) => {
-      const exact = normalizeAnswerText(cand);
-      const loose = normalizeLooseVi(cand);
-      return exact === typedExact || (typedLoose.length >= 2 && loose === typedLoose);
-    });
+  const angle = Math.atan2(dx, -(ty - cannon.y)) * (180 / Math.PI);
+  if (turret) {
+    // Flip stealth trooper horizontally left/right cleanly + subtle shoulder lean toward target
+    const tilt = Math.max(-7, Math.min(7, (dy < -180 ? -5 : 2) * facing));
+    turret.style.transform = `translate(-50%, -100%) scaleX(${facing}) rotate(${(tilt * facing).toFixed(1)}deg)`;
+    turret.classList.toggle("is-facing-left", facing === -1);
   }
-  return candidates.some((cand) => normalizeAnswerText(cand) === typedExact);
+  return angle;
 }
 
-function handleMeteorLiveInput(forceFeedback = false) {
+function getTrooperMuzzlePx() {
+  const arena = $("#meteor-arena");
+  const sprite = $("#sw-trooper-sprite");
+  const facing = gameState.meteorTrooperFacing || 1;
+  if (arena && sprite) {
+    const aRect = arena.getBoundingClientRect();
+    const sRect = sprite.getBoundingClientRect();
+    if (sRect.width > 10 && sRect.height > 10) {
+      const mx = (sRect.left - aRect.left) + sRect.width * (facing === -1 ? 0.15 : 0.85);
+      const my = (sRect.top - aRect.top) + sRect.height * 0.094;
+      return { x: mx, y: my, w: aRect.width || 800, h: aRect.height || 520 };
+    }
+  }
+  const c = getCannonOriginPx();
+  return { x: c.x + facing * 56, y: c.y - 135, w: c.w, h: c.h };
+}
+
+function resetRockVisuals(rock) {
+  if (!rock) return;
+  rock.matchedLen = 0;
+  rock.hpPct = 100;
+  if (rock.hpFillEl) rock.hpFillEl.style.width = "100%";
+  if (rock.readingEl) rock.readingEl.innerHTML = formatMoraReadingHtml(rock, 0);
+  if (rock.romajiEl) rock.romajiEl.textContent = rock.canonicalRomaji;
+}
+
+function lockOntoMeteorRock(rock, playSound = false) {
+  if (gameState.meteorLockedRockId === rock?.id) return;
+  gameState.meteorLockedRockId = rock ? rock.id : null;
+  gameState.meteorActiveRocks.forEach((r) => {
+    r.el?.classList.toggle("is-locked", Boolean(rock && r.id === rock.id));
+  });
+  if (rock) {
+    aimCannonAt(rock.xPx, rock.yPx);
+    if (playSound) playGameTone("lock");
+  }
+}
+
+function handleBanCaGlobalKeydown(event) {
+  const vocabView = $("#view-vocabulary");
+  if (!vocabView?.classList.contains("active") || state.vocabTab !== "quiz" || gameState.mode !== "meteor-defense") return;
   if (gameState.meteorEnded || gameState.meteorPaused) return;
-  const input = $("#meteor-input");
-  if (!input) return;
-  const val = input.value;
-  if (!val.trim()) return;
+  if ($("#auth-modal") && !$("#auth-modal").hidden) return;
+  if (event.ctrlKey || event.altKey || event.metaKey) return;
 
-  // Prefer lowest rock (most urgent) that matches
-  const sorted = [...gameState.meteorActiveRocks].sort((a, b) => b.yPx - a.yPx);
-  const hit = sorted.find((rock) => matchesMeteorAnswer(val, rock));
-  if (hit) {
-    input.value = "";
-    destroyMeteorRock(hit, false);
-  } else if (forceFeedback === true) {
-    breakCombo("wrong");
-    updateMeteorVitalsUi();
-    input.classList.add("is-shake");
-    setTimeout(() => input.classList.remove("is-shake"), 320);
+  const target = event.target;
+  const isOtherInput = target && target.id !== "meteor-input" && (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.isContentEditable);
+  if (isOtherInput) return;
+
+  if (event.key === " ") {
+    if (gameState.meteorUltCharge >= 100) {
+      event.preventDefault();
+      triggerMeteorUltimate();
+    }
+    return;
+  }
+
+  if (event.key === "Escape") {
+    event.preventDefault();
+    gameState.meteorTypedBuffer = "";
+    if ($("#meteor-input")) $("#meteor-input").value = "";
+    gameState.meteorActiveRocks.forEach(resetRockVisuals);
+    lockOntoMeteorRock(null);
+    updateTypingHudPill("");
+    updateMeteorLockStatusUi(null);
+    return;
+  }
+
+  if (event.key === "Backspace" && target?.id !== "meteor-input") {
+    event.preventDefault();
+    if (gameState.meteorTypedBuffer.length > 0) {
+      gameState.meteorTypedBuffer = gameState.meteorTypedBuffer.slice(0, -1);
+      applyRomajiBuffer(gameState.meteorTypedBuffer, false);
+    }
+    return;
+  }
+
+  // Intercept single printable ASCII letter for direct zero-button Romaji shooting!
+  if (gameState.meteorAnswerMode === "romaji" && /^[a-zA-Z'\-]$/.test(event.key) && !gameState.meteorComposing) {
+    event.preventDefault();
+    handleBanCaRomajiChar(event.key.toLowerCase());
   }
 }
 
-function fireMeteorLaserAt(rock) {
+function handleBanCaRomajiChar(ch) {
+  if (gameState.meteorEnded || gameState.meteorPaused || !ch) return;
+  const nextBuf = gameState.meteorTypedBuffer + ch;
+  const matched = applyRomajiBuffer(nextBuf, true);
+  if (!matched && gameState.meteorTypedBuffer.length === 0) {
+    updateTypingHudPill("", true);
+    playGameTone("wrong");
+  } else if (!matched) {
+    // Allow smoothly switching to a fresh word if user started typing another word? Keep locked buffer safe + flash red!
+    updateTypingHudPill(gameState.meteorTypedBuffer, true,
+      gameState.meteorActiveRocks.find((r) => r.id === gameState.meteorLockedRockId));
+    playGameTone("wrong");
+  }
+}
+
+function applyRomajiBuffer(candidate, isNewShot) {
+  if (!candidate) {
+    gameState.meteorTypedBuffer = "";
+    gameState.meteorActiveRocks.forEach(resetRockVisuals);
+    lockOntoMeteorRock(null);
+    updateTypingHudPill("");
+    updateMeteorLockStatusUi(null);
+    return true;
+  }
+
+  const cannon = getCannonOriginPx();
+  const candidates = gameState.meteorActiveRocks
+    .map((rock) => ({
+      rock,
+      res: matchRomajiPrefix(candidate, rock.moras),
+      dist: Math.hypot(rock.xPx - cannon.x, rock.yPx - cannon.y)
+    }))
+    .filter((item) => item.res.matched)
+    .sort((a, b) => {
+      if (a.res.full !== b.res.full) return a.res.full ? -1 : 1;
+      if (a.rock.id === gameState.meteorLockedRockId && b.rock.id !== gameState.meteorLockedRockId) return -1;
+      if (b.rock.id === gameState.meteorLockedRockId && a.rock.id !== gameState.meteorLockedRockId) return 1;
+      if (b.res.typedLen !== a.res.typedLen) return b.res.typedLen - a.res.typedLen;
+      return a.dist - b.dist;
+    });
+
+  if (!candidates.length) return false;
+
+  const { rock, res } = candidates[0];
+  gameState.meteorTypedBuffer = candidate;
+  const wasNewLock = rock.id !== gameState.meteorLockedRockId;
+  lockOntoMeteorRock(rock, false);
+  updateMeteorLockStatusUi(rock, res);
+
+  // Reset visuals on any other rocks
+  gameState.meteorActiveRocks.forEach((other) => {
+    if (other.id !== rock.id && other.matchedLen > 0) resetRockVisuals(other);
+  });
+
+  if (res.full) {
+    gameState.meteorTypedBuffer = "";
+    if ($("#meteor-input")) $("#meteor-input").value = "";
+    updateTypingHudPill("");
+    updateMeteorLockStatusUi(null);
+    destroyMeteorRock(rock, false);
+    return true;
+  }
+
+  // Drain target HP visibly & highlight hit kana/romaji on EVERY keystroke!
+  const hpPct = Math.max(8, Math.round(100 - (res.typedLen / Math.max(1, res.totalChars)) * 100));
+  rock.matchedLen = res.typedLen;
+  rock.hpPct = hpPct;
+  if (rock.hpFillEl) rock.hpFillEl.style.width = `${hpPct}%`;
+  if (rock.readingEl) rock.readingEl.innerHTML = formatMoraReadingHtml(rock, res.matchedKanaCount);
+  if (rock.romajiEl) rock.romajiEl.innerHTML = formatRomajiGuideHtml(rock, res.typedLen, res.remaining);
+
+  updateTypingHudPill(candidate, false, rock, res.remaining);
+
+  if (isNewShot) {
+    const chLabel = candidate.slice(-1).toUpperCase();
+    fireCannonShot(rock, "chip", chLabel);
+    if (wasNewLock) playGameTone("lock");
+  }
+  return true;
+}
+
+function handleBanCaInputValue(rawVal, isComposing) {
+  if (gameState.meteorEnded || gameState.meteorPaused) return;
+  const cannon = getCannonOriginPx();
+  const candidates = gameState.meteorActiveRocks
+    .map((rock) => ({
+      rock,
+      res: matchDirectJapanese(rawVal, rock.entry),
+      dist: Math.hypot(rock.xPx - cannon.x, rock.yPx - cannon.y)
+    }))
+    .filter((item) => item.res.matched)
+    .sort((a, b) => {
+      if (a.res.full !== b.res.full) return a.res.full ? -1 : 1;
+      if (a.rock.id === gameState.meteorLockedRockId && b.rock.id !== gameState.meteorLockedRockId) return -1;
+      return a.dist - b.dist;
+    });
+
+  if (!candidates.length) {
+    updateTypingHudPill(rawVal, !isComposing);
+    return;
+  }
+
+  const { rock, res } = candidates[0];
+  lockOntoMeteorRock(rock, false);
+  updateMeteorLockStatusUi(rock, res);
+  updateTypingHudPill(rawVal, false, rock);
+
+  if (res.full && !isComposing) {
+    if ($("#meteor-input")) $("#meteor-input").value = "";
+    gameState.meteorTypedBuffer = "";
+    updateTypingHudPill("");
+    updateMeteorLockStatusUi(null);
+    destroyMeteorRock(rock, false);
+    return;
+  }
+
+  const prev = rock.matchedLen || 0;
+  const hpPct = Math.max(8, Math.round(100 - (res.typedLen / Math.max(1, res.totalChars)) * 100));
+  rock.matchedLen = res.typedLen;
+  rock.hpPct = hpPct;
+  if (rock.hpFillEl) rock.hpFillEl.style.width = `${hpPct}%`;
+  if (rock.readingEl) rock.readingEl.innerHTML = formatMoraReadingHtml(rock, res.matchedKanaCount);
+
+  if (res.typedLen > prev) {
+    const chLabel = [...normalizeKanaForBanCa(rawVal)].slice(-1)[0] || "✦";
+    fireCannonShot(rock, "chip", chLabel);
+  }
+}
+
+function buildJaggedLightningPath(x1, y1, x2, y2, segments = 9, jitter = 18) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.max(1, Math.hypot(dx, dy));
+  const nx = -dy / len;
+  const ny = dx / len;
+  const pts = [`M ${x1.toFixed(1)} ${y1.toFixed(1)}`];
+  for (let i = 1; i < segments; i++) {
+    const t = i / segments;
+    const envelope = Math.sin(t * Math.PI); // pin endpoints, wildest crackle in middle
+    const offset = (Math.random() - 0.5) * 2 * jitter * (0.45 + envelope * 0.75);
+    const px = x1 + dx * t + nx * offset;
+    const py = y1 + dy * t + ny * offset;
+    pts.push(`L ${px.toFixed(1)} ${py.toFixed(1)}`);
+  }
+  pts.push(`L ${x2.toFixed(1)} ${y2.toFixed(1)}`);
+  return pts.join(" ");
+}
+
+function appendLightningArc(svg, x1, y1, x2, y2, color, opts = {}) {
+  const segments = opts.segments || 9;
+  const jitter = opts.jitter || 18;
+  const isFinisher = Boolean(opts.finisher);
+  const ttl = isFinisher ? 340 : 210;
+
+  const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+  g.setAttribute("class", isFinisher ? "sw-lightning-group is-finisher" : "sw-lightning-group");
+
+  const dMain = buildJaggedLightningPath(x1, y1, x2, y2, segments, jitter);
+
+  // Layer 1: Wide dramatic outer Force glow
+  const glow = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  glow.setAttribute("d", dMain);
+  glow.setAttribute("class", "sw-bolt-glow");
+  glow.style.stroke = color;
+  glow.style.strokeWidth = String(isFinisher ? 18 : 11);
+  glow.style.filter = `drop-shadow(0 0 ${isFinisher ? 14 : 9}px ${color})`;
+
+  // Layer 2: Mid electric plasma sheath
+  const mid = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  mid.setAttribute("d", dMain);
+  mid.setAttribute("class", "sw-bolt-mid");
+  mid.style.stroke = opts.midColor || "#e0f2fe";
+  mid.style.strokeWidth = String(isFinisher ? 6.5 : 3.8);
+
+  // Layer 3: Blinding white-hot lightning core
+  const core = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  core.setAttribute("d", dMain);
+  core.setAttribute("class", "sw-bolt-core");
+  core.style.strokeWidth = String(isFinisher ? 3.2 : 1.9);
+
+  g.appendChild(glow);
+  g.appendChild(mid);
+  g.appendChild(core);
+
+  // Branching fork arcs (authentic Force Lightning feel!)
+  const branchCount = isFinisher ? 3 : 2;
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  for (let b = 0; b < branchCount; b++) {
+    const t = 0.28 + Math.random() * 0.44;
+    const bx = x1 + dx * t;
+    const by = y1 + dy * t;
+    const angle = Math.atan2(dy, dx) + (Math.random() > 0.5 ? 1 : -1) * (0.4 + Math.random() * 0.55);
+    const blen = (isFinisher ? 52 : 30) + Math.random() * 44;
+    const dBranch = buildJaggedLightningPath(
+      bx, by, bx + Math.cos(angle) * blen, by + Math.sin(angle) * blen, 4, isFinisher ? 16 : 10
+    );
+    const brGlow = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    brGlow.setAttribute("d", dBranch);
+    brGlow.setAttribute("class", "sw-bolt-branch");
+    brGlow.style.stroke = color;
+    brGlow.style.strokeWidth = String(isFinisher ? 4.5 : 2.6);
+    const brCore = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    brCore.setAttribute("d", dBranch);
+    brCore.setAttribute("class", "sw-bolt-core");
+    brCore.style.strokeWidth = "1.2";
+    g.appendChild(brGlow);
+    g.appendChild(brCore);
+  }
+
+  // Optional diagonal tactical blaster/saber rail line (inspired by Zero Company screenshot!)
+  if (opts.striped) {
+    const rail = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    rail.setAttribute("x1", x1.toFixed(1));
+    rail.setAttribute("y1", y1.toFixed(1));
+    rail.setAttribute("x2", x2.toFixed(1));
+    rail.setAttribute("y2", y2.toFixed(1));
+    rail.setAttribute("class", "sw-blaster-rail");
+    rail.style.stroke = opts.railColor || "#f87171";
+    g.appendChild(rail);
+  }
+
+  svg.appendChild(g);
+  setTimeout(() => g.remove(), ttl);
+}
+
+function fireCannonShot(rock, kind = "finisher", hitLabel = "") {
   const arena = $("#meteor-arena");
   const svg = $("#meteor-laser-svg");
+  const fxLayer = $("#meteor-fx-layer");
   const turret = $("#meteor-turret");
   if (!arena || !svg) return;
 
-  const arenaH = Math.max(1, arena.clientHeight);
-  const targetY = Math.max(5, Math.min(92, ((rock.yPx + 20) / arenaH) * 100));
-  const targetX = rock.xPct;
+  const cannon = getCannonOriginPx();
+  const angle = aimCannonAt(rock.xPx, rock.yPx);
+  const muzzle = getTrooperMuzzlePx();
+  const startX = muzzle.x;
+  const startY = muzzle.y;
+  const lvl = gameState.meteorCannonLevel || 2;
+
+  svg.setAttribute("viewBox", `0 0 ${cannon.w} ${cannon.h}`);
 
   if (turret) {
-    const dx = targetX - 50;
-    const dy = targetY - 94;
-    const angle = Math.atan2(dx, -dy) * (180 / Math.PI);
-    turret.style.transform = `translateX(-50%) rotate(${Math.max(-68, Math.min(68, angle)).toFixed(1)}deg)`;
+    turret.classList.remove("is-recoil", "is-super-recoil");
+    void turret.offsetWidth;
+    turret.classList.add(kind === "finisher" ? "is-super-recoil" : "is-recoil");
   }
 
-  const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
-  line.setAttribute("x1", "50");
-  line.setAttribute("y1", "93");
-  line.setAttribute("x2", String(targetX.toFixed(1)));
-  line.setAttribute("y2", String(targetY.toFixed(1)));
-  line.setAttribute("class", "meteor-laser-beam");
-  svg.appendChild(line);
-  setTimeout(() => line.remove(), 220);
+  // Star Wars Kyber Crystal Palette by Cannon Level:
+  // LV.1 Jedi Emerald Green | LV.2 Force Cyan-Blue | LV.3 Amber Gold | LV.4 Sith Violet-Crimson
+  const levelPalettes = {
+    1: { glow: "#22c55e", mid: "#bbf7d0", rail: "#4ade80" },
+    2: { glow: "#38bdf8", mid: "#e0f2fe", rail: "#f87171" },
+    3: { glow: "#f59e0b", mid: "#fef08a", rail: "#fb923c" },
+    4: { glow: "#a855f7", mid: "#f5d0fe", rail: "#f43f5e" }
+  };
+  const pal = kind === "finisher"
+    ? { glow: "#38bdf8", mid: "#fef08a", rail: "#ef4444" }
+    : (levelPalettes[lvl] || levelPalettes[2]);
 
-  const fxLayer = $("#meteor-fx-layer");
+  // Jagged branching Force Lightning arcs from cannon barrel -> target!
+  appendLightningArc(svg, startX, startY, rock.xPx, rock.yPx, pal.glow, {
+    segments: kind === "finisher" ? 12 : 9,
+    jitter: kind === "finisher" ? 26 : 16,
+    finisher: kind === "finisher",
+    midColor: pal.mid,
+    striped: true,
+    railColor: pal.rail
+  });
+
+  // Extra twin secondary arc on finisher for epic Star Wars climax!
+  if (kind === "finisher") {
+    appendLightningArc(svg, startX, startY, rock.xPx, rock.yPx, "#f43f5e", {
+      segments: 10,
+      jitter: 32,
+      finisher: true,
+      midColor: "#fecdd3",
+      striped: false
+    });
+  }
+
   if (fxLayer) {
-    const burst = document.createElement("div");
-    burst.className = "meteor-explosion";
-    burst.style.left = `${targetX.toFixed(1)}%`;
-    burst.style.top = `${Math.max(16, rock.yPx + 18)}px`;
-    burst.innerHTML = `<span>💥</span>`;
-    fxLayer.appendChild(burst);
-    setTimeout(() => burst.remove(), 550);
+    // High-velocity lightsaber/blaster core bolt flying into target
+    const bolt = document.createElement("span");
+    bolt.className = kind === "finisher" ? "cannon-plasma-bolt is-finisher" : "cannon-plasma-bolt";
+    bolt.style.left = `${startX.toFixed(1)}px`;
+    bolt.style.top = `${startY.toFixed(1)}px`;
+    bolt.style.background = `linear-gradient(180deg, #ffffff 0%, ${pal.glow} 58%, transparent 100%)`;
+    bolt.style.boxShadow = `0 0 18px ${pal.glow}, 0 0 32px ${pal.glow}`;
+    fxLayer.appendChild(bolt);
+    if (bolt.animate) {
+      bolt.animate(
+        [
+          { transform: `translate(-50%, -50%) rotate(${angle.toFixed(1)}deg) scale(1.1)`, opacity: 1 },
+          { transform: `translate(${(rock.xPx - startX).toFixed(1)}px, ${(rock.yPx - startY).toFixed(1)}px) translate(-50%, -50%) rotate(${angle.toFixed(1)}deg) scale(${kind === "finisher" ? 2.1 : 1.35})`, opacity: 0.95 }
+        ],
+        { duration: kind === "finisher" ? 135 : 90, easing: "cubic-bezier(.2,.8,.3,1)", fill: "forwards" }
+      );
+    }
+    setTimeout(() => bolt.remove(), kind === "finisher" ? 155 : 110);
+
+    // Muzzle flash
+    const flash = document.createElement("span");
+    flash.className = kind === "finisher" ? "cannon-muzzle-flash is-finisher" : "cannon-muzzle-flash";
+    flash.style.left = `${startX.toFixed(1)}px`;
+    flash.style.top = `${startY.toFixed(1)}px`;
+    fxLayer.appendChild(flash);
+    setTimeout(() => flash.remove(), 180);
+
+    // Signature red-white Star Wars tactical hit marker (from Screenshot 1!)
+    const hitCross = document.createElement("span");
+    hitCross.className = kind === "finisher" ? "sw-impact-flash is-finisher" : "sw-impact-flash";
+    hitCross.style.left = `${rock.xPx.toFixed(1)}px`;
+    hitCross.style.top = `${rock.yPx.toFixed(1)}px`;
+    fxLayer.appendChild(hitCross);
+    setTimeout(() => hitCross.remove(), kind === "finisher" ? 560 : 300);
+
+    if (hitLabel && kind === "chip") {
+      const pop = document.createElement("span");
+      pop.className = "banca-hit-float";
+      pop.style.left = `${(rock.xPx + (Math.random() - 0.5) * 34).toFixed(1)}px`;
+      pop.style.top = `${(rock.yPx - 18).toFixed(1)}px`;
+      pop.textContent = hitLabel;
+      fxLayer.appendChild(pop);
+      setTimeout(() => pop.remove(), 460);
+    }
+
+    // Molten canyon sparks burst
+    const sparkCount = kind === "finisher" ? 18 : 7;
+    const colors = kind === "finisher"
+      ? ["#ffffff", "#38bdf8", "#fde047", "#f43f5e", "#4ade80"]
+      : ["#ffffff", pal.glow, "#fde047", "#fb923c"];
+    for (let i = 0; i < sparkCount; i++) {
+      const sp = document.createElement("span");
+      sp.className = "cannon-spark";
+      sp.style.left = `${rock.xPx.toFixed(1)}px`;
+      sp.style.top = `${rock.yPx.toFixed(1)}px`;
+      sp.style.background = colors[i % colors.length];
+      const a = (Math.PI * 2 * i) / sparkCount + (Math.random() - 0.5) * 0.35;
+      const dist = kind === "finisher" ? 48 + Math.random() * 68 : 22 + Math.random() * 28;
+      sp.style.setProperty("--sx", `${(Math.cos(a) * dist).toFixed(1)}px`);
+      sp.style.setProperty("--sy", `${(Math.sin(a) * dist).toFixed(1)}px`);
+      fxLayer.appendChild(sp);
+      setTimeout(() => sp.remove(), kind === "finisher" ? 560 : 310);
+    }
+
+    if (kind === "finisher") {
+      spawnFlyingCoins(rock.xPx, rock.yPx, rock.isBossRock ? 8 : 5);
+      // Brief rim-flash across canyon battlefield on destruction
+      arena.classList.remove("is-lightning-flash");
+      void arena.offsetWidth;
+      arena.classList.add("is-lightning-flash");
+    }
   }
+
+  if (kind === "chip") {
+    playGameTone("plasma");
+    if (rock.el) {
+      rock.el.classList.remove("is-struck");
+      void rock.el.offsetWidth;
+      rock.el.classList.add("is-struck");
+      if (gameState.meteorPlayStyle !== "radial") {
+        rock.yPx = Math.max(20, rock.yPx - 4.5);
+      }
+    }
+  } else {
+    playGameTone("finisher");
+  }
+}
+
+function spawnFlyingCoins(fromX, fromY, count) {
+  const fxLayer = $("#meteor-fx-layer");
+  const arena = $("#meteor-arena");
+  if (!fxLayer || !arena) return;
+  const endX = 82;
+  const endY = (arena.clientHeight || 490) - 34;
+
+  for (let i = 0; i < count; i++) {
+    const coin = document.createElement("span");
+    coin.className = "banca-fly-coin";
+    coin.textContent = "🪙";
+    coin.style.left = `${fromX.toFixed(1)}px`;
+    coin.style.top = `${fromY.toFixed(1)}px`;
+    fxLayer.appendChild(coin);
+    if (coin.animate) {
+      const spreadX = (Math.random() - 0.5) * 90;
+      const spreadY = -20 - Math.random() * 50;
+      coin.animate(
+        [
+          { transform: "translate(-50%, -50%) scale(0.6)", opacity: 1 },
+          { transform: `translate(${spreadX.toFixed(1)}px, ${spreadY.toFixed(1)}px) translate(-50%, -50%) scale(1.15)`, opacity: 1, offset: 0.35 },
+          { transform: `translate(${(endX - fromX).toFixed(1)}px, ${(endY - fromY).toFixed(1)}px) translate(-50%, -50%) scale(0.65)`, opacity: 0.3 }
+        ],
+        { duration: 680 + i * 70, easing: "cubic-bezier(.25,.7,.3,1)", fill: "forwards" }
+      );
+    }
+    setTimeout(() => coin.remove(), 760 + i * 70);
+  }
+}
+
+function spawnMeaningPopup(tx, ty, entry, xpEarned) {
+  const arena = $("#meteor-arena");
+  const layer = $("#meteor-meanings-layer");
+  if (!arena || !layer || !entry) return;
+
+  const w = arena.clientWidth || 800;
+  const h = arena.clientHeight || 490;
+  const clampedX = Math.max(106, Math.min(w - 106, tx));
+  const clampedY = Math.max(82, Math.min(h - 135, ty));
+
+  const card = document.createElement("div");
+  card.className = "meteor-meaning-pop";
+  card.style.left = `${clampedX.toFixed(1)}px`;
+  card.style.top = `${clampedY.toFixed(1)}px`;
+  card.innerHTML = `
+    <div class="meaning-pop-head">
+      <span lang="ja">${escapeHtml(entry.japanese)}${entry.reading && entry.reading !== entry.japanese ? ` · ${escapeHtml(entry.reading)}` : ""}</span>
+      <b>+${xpEarned} XP</b>
+    </div>
+    <strong>${escapeHtml(entry.vietnamese || "Đã tiêu diệt!")}</strong>
+    <div class="meaning-pop-timer" aria-hidden="true"><i></i></div>`;
+  layer.appendChild(card);
+
+  // Stay visibly readable for exactly 3 seconds, then smoothly fade out
+  setTimeout(() => card.classList.add("is-leaving"), 2650);
+  setTimeout(() => card.remove(), 3050);
 }
 
 function destroyMeteorRock(rock, fromUltimate) {
   const idx = gameState.meteorActiveRocks.findIndex((r) => r.id === rock.id);
   if (idx >= 0) gameState.meteorActiveRocks.splice(idx, 1);
+  if (gameState.meteorLockedRockId === rock.id) {
+    gameState.meteorLockedRockId = null;
+    gameState.meteorTypedBuffer = "";
+    updateMeteorLockStatusUi(null);
+  }
+
+  fireCannonShot(rock, "finisher");
   rock.el?.remove();
-  fireMeteorLaserAt(rock);
 
   gameState.meteorDestroyed++;
   if (!rock.isRetryRock) gameState.meteorCorrectCount++;
@@ -907,9 +1880,12 @@ function destroyMeteorRock(rock, fromUltimate) {
   if (!fromUltimate) {
     gameState.meteorUltCharge = Math.min(100, gameState.meteorUltCharge + 20);
   }
-  const baseXp = rock.isBossRock ? 28 : 16;
-  addXp(baseXp, gameState.combo >= 2 ? "combo" : "laser");
+  const baseXp = rock.isBossRock ? 30 : 18;
+  addXp(baseXp, gameState.combo >= 2 ? "combo" : "finisher");
   recordWordMemory(rock.entry.id, true);
+
+  // Reveal Vietnamese meaning right where the word vanished for 3.0s!
+  spawnMeaningPopup(rock.xPx, rock.yPx, rock.entry, baseXp);
 
   if (rock.entry.id && typeof recordVocabReward === "function") {
     recordVocabReward({
@@ -928,22 +1904,26 @@ function destroyMeteorRock(rock, fromUltimate) {
   if (!gameState.meteorActiveRocks.length && (gameState.meteorQueue.length || gameState.meteorWeakQueue.length)) {
     gameState.meteorSpawnCooldown = Math.min(gameState.meteorSpawnCooldown, 240);
   }
-  renderMeteorQuickTapOptions();
 }
 
 function handleMeteorImpact(rock) {
   const idx = gameState.meteorActiveRocks.findIndex((r) => r.id === rock.id);
   if (idx >= 0) gameState.meteorActiveRocks.splice(idx, 1);
+  if (gameState.meteorLockedRockId === rock.id) {
+    gameState.meteorLockedRockId = null;
+    gameState.meteorTypedBuffer = "";
+    updateTypingHudPill("");
+    updateMeteorLockStatusUi(null);
+  }
   rock.el?.remove();
 
-  const dmg = rock.isBossRock ? 30 : 20;
+  const dmg = rock.isBossRock ? 35 : 22;
   gameState.meteorHp = Math.max(0, gameState.meteorHp - dmg);
   breakCombo("hit");
   recordWordMemory(rock.entry.id, false);
   if (!gameState.meteorMistakes.some((m) => m.id === rock.entry.id)) {
     gameState.meteorMistakes.push(rock.entry);
   }
-  // Re-drop missed word after 9 seconds for active memory reinforcement!
   if (gameState.meteorHp > 0 && !rock.isRetryRock) {
     gameState.meteorWeakQueue.push({ entry: rock.entry, readyAt: performance.now() + 9000 });
   }
@@ -957,13 +1937,12 @@ function handleMeteorImpact(rock) {
   const alertEl = $("#meteor-alert-banner");
   if (alertEl) {
     alertEl.hidden = false;
-    alertEl.innerHTML = `💥 -${dmg}% HP! Đáp án “<b lang="ja">${escapeHtml(rock.entry.japanese)}</b>”: <strong>${escapeHtml(getMeteorExpectedAnswer(rock.entry))}</strong>`;
+    alertEl.innerHTML = `💥 -${dmg}% HP! “<b lang="ja">${escapeHtml(rock.entry.japanese)}</b>” (${escapeHtml(rock.canonicalRomaji)}) → <strong>${escapeHtml(rock.entry.vietnamese || "")}</strong>`;
     clearTimeout(alertEl._hideTimer);
-    alertEl._hideTimer = setTimeout(() => { alertEl.hidden = true; }, 2600);
+    alertEl._hideTimer = setTimeout(() => { alertEl.hidden = true; }, 3200);
   }
 
   updateMeteorVitalsUi();
-  renderMeteorQuickTapOptions();
   if (gameState.meteorHp <= 0) {
     finishMeteorGame(false);
   }
@@ -980,53 +1959,51 @@ function triggerMeteorUltimate() {
     arena.classList.add("is-ult-flash");
   }
   const rocks = [...gameState.meteorActiveRocks];
+  const svg = $("#meteor-laser-svg");
+  if (svg && rocks.length) {
+    const muzzle = getTrooperMuzzlePx();
+    svg.setAttribute("viewBox", `0 0 ${muzzle.w} ${muzzle.h}`);
+    rocks.forEach((r, idx) => {
+      appendLightningArc(svg, muzzle.x, muzzle.y, r.xPx, r.yPx, idx % 2 === 0 ? "#38bdf8" : "#f43f5e", {
+        segments: 13, jitter: 34, finisher: true, midColor: "#fef08a", striped: true, railColor: "#ef4444"
+      });
+    });
+  }
   rocks.forEach((rock) => destroyMeteorRock(rock, true));
   updateMeteorVitalsUi();
 }
 
 function showMeteorHint() {
   if (!gameState.meteorActiveRocks.length) return;
-  const lowest = [...gameState.meteorActiveRocks].sort((a, b) => b.yPx - a.yPx)[0];
-  const ans = getMeteorExpectedAnswer(lowest.entry);
-  const hint = ans.slice(0, Math.max(1, Math.ceil(ans.length / 2))) + "•".repeat(Math.max(0, ans.length - Math.ceil(ans.length / 2)));
+  const cannon = getCannonOriginPx();
+  const closest = [...gameState.meteorActiveRocks].sort(
+    (a, b) => Math.hypot(a.xPx - cannon.x, a.yPx - cannon.y) - Math.hypot(b.xPx - cannon.x, b.yPx - cannon.y)
+  )[0];
   const alertEl = $("#meteor-alert-banner");
   if (alertEl) {
     alertEl.hidden = false;
-    alertEl.innerHTML = `💡 Gợi ý cho <b lang="ja">${escapeHtml(lowest.entry.japanese)}</b>: <strong>${escapeHtml(hint)}</strong>`;
+    alertEl.innerHTML = `💡 <b lang="ja">${escapeHtml(closest.entry.japanese)}</b> · <b>${escapeHtml(closest.readingDisplay)}</b> · <code>${escapeHtml(closest.canonicalRomaji)}</code>`;
+    clearTimeout(alertEl._hideTimer);
+    alertEl._hideTimer = setTimeout(() => { alertEl.hidden = true; }, 3200);
   }
-  $("#meteor-input")?.focus();
-}
-
-function renderMeteorQuickTapOptions() {
-  const container = $("#meteor-tap-options");
-  if (!container) return;
-  if (!gameState.meteorTapMode || !gameState.meteorActiveRocks.length) {
-    container.hidden = true;
-    container.innerHTML = "";
-    return;
+  lockOntoMeteorRock(closest, true);
+  if (typeof speakJapaneseText === "function" && closest.entry.japanese) {
+    speakJapaneseText(closest.entry.japanese);
   }
-  const lowest = [...gameState.meteorActiveRocks].sort((a, b) => b.yPx - a.yPx)[0];
-  const targetAns = getMeteorExpectedAnswer(lowest.entry);
-  const pool = studyVocabulary().filter((e) => e.id !== lowest.entry.id && getMeteorExpectedAnswer(e));
-  const distractors = shuffled(pool).slice(0, 3).map((e) => getMeteorExpectedAnswer(e));
-  const choices = shuffled([targetAns, ...distractors]);
-  container.hidden = false;
-  container.innerHTML = choices.map((choice) => `
-    <button type="button" class="meteor-tap-btn" data-meteor-tap="${escapeHtml(choice)}">${escapeHtml(choice)}</button>
-  `).join("");
+  $("#meteor-input")?.focus({ preventScroll: true });
 }
 
 function finishMeteorGame(victory) {
   gameState.meteorEnded = true;
   stopAllGameTimers();
   renderGameSummary({
-    title: victory ? "Thành phố an toàn! Đã bắn hạ toàn bộ thiên thạch!" : "Khiên thành phố đã cạn HP!",
+    title: victory ? "Đại dương sạch bóng! Đã săn hạ toàn bộ mục tiêu!" : "Khiên pháo đài đã cạn HP!",
     correctCount: gameState.meteorCorrectCount,
     totalCount: Math.max(1, gameState.meteorTotalTarget),
     mistakes: gameState.meteorMistakes,
     note: victory
-      ? `Phản xạ gõ từ cực đỉnh! Bạn đạt Wave ${gameState.meteorWave} với ${Math.round(gameState.meteorHp)}% HP còn lại.`
-      : "Những từ bạn để rơi đã được đánh dấu Cần ôn (SRS) để xuất hiện nhiều hơn ở ván sau.",
+      ? `Tuyệt đỉnh Bắn Cá! Bạn đạt Wave ${gameState.meteorWave} với ${Math.round(gameState.meteorHp)}% HP còn lại.`
+      : "Những từ bạn để lọt đã được đưa vào hàng đợi Cần ôn (SRS) để luyện lại nhiều hơn.",
     replayHandler: () => {
       resetQuiz();
       renderQuiz();
@@ -1034,41 +2011,145 @@ function finishMeteorGame(victory) {
   });
 }
 
+/* ===== Fullscreen Toggle Helper (Native API + CSS Overlay Fallback) ===== */
+function syncFullscreenButtons() {
+  const activeEl = document.fullscreenElement || document.querySelector(".is-game-fullscreen");
+  const isMeteorFs = Boolean(activeEl && activeEl.id === "game-stage-meteor");
+  const isBossFs = Boolean(activeEl && activeEl.id === "boss-duel-shell");
+  const mBtn = $("#meteor-fullscreen-btn");
+  const bBtn = $("#boss-fullscreen-btn");
+  if (mBtn) mBtn.textContent = isMeteorFs ? "🗗 Thu nhỏ" : "⛶ Phóng to";
+  if (bBtn) bBtn.textContent = isBossFs ? "🗗 Thu nhỏ" : "⛶ Phóng to";
+}
+
+function toggleGameFullscreen(containerSel) {
+  const el = $(containerSel);
+  if (!el) return;
+  const isCurrentlyNative = document.fullscreenElement === el;
+  const isCurrentlyCss = el.classList.contains("is-game-fullscreen");
+
+  if (isCurrentlyNative) {
+    document.exitFullscreen?.().catch(() => {});
+    el.classList.remove("is-game-fullscreen");
+    syncFullscreenButtons();
+    return;
+  }
+  if (isCurrentlyCss) {
+    el.classList.remove("is-game-fullscreen");
+    syncFullscreenButtons();
+    return;
+  }
+
+  document.querySelectorAll(".is-game-fullscreen").forEach((other) => other.classList.remove("is-game-fullscreen"));
+  if (el.requestFullscreen) {
+    el.requestFullscreen().then(syncFullscreenButtons).catch(() => {
+      el.classList.add("is-game-fullscreen");
+      syncFullscreenButtons();
+    });
+  } else {
+    el.classList.add("is-game-fullscreen");
+    syncFullscreenButtons();
+  }
+}
+
 /* =====================================================================
-   NEW GAME 2: Samurai Boss RPG (Trảm Ma Ngữ Vựng)
+   NEW GAME 2: STAR WARS GALACTIC DUEL RPG (Trảm Ma Ngữ Vựng)
+   - Dynamic multi-boss campaign: ~4 words = 1 Boss (1..6 escalating bosses)
+   - Real Hero & Boss sprites standing on sunlit desert spaceport floor
+   - Hero lunge + dual saber slash arcs + sparks + Force Lightning on hit
+   - Stacked Blue Shield + Segmented Health bars above both fighters
    ===================================================================== */
+const SW_BOSS_ROSTER = [
+  { name: "Vanguard Trooper", title: "Chỉ huy Bão Trắng", sprite: "/img/boss-trooper.png?v=20261219-12", tint: "none", counterDmg: 21 },
+  { name: "Shadow Inquisitor", title: "Pháp Quan Bóng Tối", sprite: "/img/boss-inquisitor.png?v=20261219-12", tint: "none", counterDmg: 23 },
+  { name: "Cyber Commander", title: "Đô Đốc Người Máy", sprite: "/img/boss-trooper.png?v=20261219-12", tint: "hue-rotate(175deg) saturate(1.25)", counterDmg: 25 },
+  { name: "Crimson Warlord", title: "Lãnh Chúa Huyết Kiếm", sprite: "/img/boss-inquisitor.png?v=20261219-12", tint: "hue-rotate(-14deg) saturate(1.45) contrast(1.08)", counterDmg: 27 },
+  { name: "Void General", title: "Đại Tướng Hư Không", sprite: "/img/boss-trooper.png?v=20261219-12", tint: "hue-rotate(255deg) saturate(1.35)", counterDmg: 28 },
+  { name: "Supreme Dark Lord", title: "Chúa Tể Ngân Hà · Trùm Cuối", sprite: "/img/boss-inquisitor.png?v=20261219-12", tint: "saturate(1.5) brightness(0.92) drop-shadow(0 0 18px rgba(239,68,68,0.85))", counterDmg: 30 }
+];
+
+function buildBossCampaignPlan(totalWords) {
+  const n = Math.max(1, totalWords);
+  // 1 Boss per ~4 words, clamped cleanly between 1 and 6 escalating bosses
+  const bossCount = Math.max(1, Math.min(6, Math.ceil(n / 4)));
+  const baseWords = Math.floor(n / bossCount);
+  let remainder = n % bossCount;
+  const plan = [];
+
+  for (let i = 0; i < bossCount; i++) {
+    const wordsForBoss = baseWords + (remainder > 0 ? 1 : 0);
+    if (remainder > 0) remainder--;
+    const template = i === bossCount - 1 && bossCount >= 3
+      ? SW_BOSS_ROSTER[SW_BOSS_ROSTER.length - 1]
+      : SW_BOSS_ROSTER[i % SW_BOSS_ROSTER.length];
+    const isFinal = i === bossCount - 1 && bossCount >= 2;
+    const rawHp = wordsForBoss * 38 * (isFinal ? 1.25 : 1);
+    const maxHp = Math.max(80, Math.round(rawHp / 10) * 10);
+    plan.push({
+      ...template,
+      tier: i + 1,
+      isFinal,
+      wordsQuota: wordsForBoss,
+      maxHp,
+      hp: maxHp,
+      defeated: false
+    });
+  }
+  return plan;
+}
+
 function setupBossBattle(entries) {
   const valid = entries.filter((e) => e.japanese?.trim() && e.vietnamese?.trim());
-  gameState.bossQueue = valid.slice(0, 20).map((entry) => ({ entry, isWeakSpot: getWordSrs(entry.id).misses > 0 }));
+  gameState.bossQueue = valid.slice(0, 24).map((entry) => ({ entry, isWeakSpot: getWordSrs(entry.id).misses > 0 }));
+  gameState.bossPlan = buildBossCampaignPlan(gameState.bossQueue.length);
   gameState.bossIndex = 0;
-  gameState.bossHeroHp = 100;
-  gameState.bossHeroMaxHp = 100;
-  gameState.bossEnemyMaxHp = Math.max(80, gameState.bossQueue.length * 16);
+  gameState.bossHeroHp = 120;
+  gameState.bossHeroMaxHp = 120;
+  const activeBoss = gameState.bossPlan[0];
+  gameState.bossEnemyMaxHp = activeBoss ? activeBoss.maxHp : 100;
   gameState.bossEnemyHp = gameState.bossEnemyMaxHp;
-  gameState.bossFury = 0;
+  gameState.bossFury = 1; // Start with 1 fury so player can try Force Shield or 50/50 early!
   gameState.bossShieldActive = false;
   gameState.bossDoubleActive = false;
   gameState.bossAnswered = false;
   gameState.bossCorrectCount = 0;
   gameState.bossTotalAsked = gameState.bossQueue.length;
   gameState.bossMistakes = [];
+  gameState.bossTransitioning = false;
+}
+
+function renderBossQueueChips() {
+  const box = $("#boss-queue-chips");
+  if (!box || !Array.isArray(gameState.bossPlan)) return;
+  box.innerHTML = gameState.bossPlan.map((b, i) => {
+    const cls = b.defeated ? "is-dead" : i === gameState.bossIndex ? "is-current" : "is-upcoming";
+    return `<span class="sw-q-chip ${cls}" title="${escapeHtml(b.name)} (${b.maxHp} HP)">${b.defeated ? "✕" : b.tier}</span>`;
+  }).join("");
+  if ($("#boss-campaign-label")) {
+    const dead = gameState.bossPlan.filter((b) => b.defeated).length;
+    $("#boss-campaign-label").textContent = `CHIẾN DỊCH GALACTIC DUEL · ${dead}/${gameState.bossPlan.length} BOSS ĐÃ HẠ (${gameState.bossTotalAsked} từ)`;
+  }
 }
 
 function renderBossBattle() {
-  if (gameState.bossQueue.length < 2) {
-    $("#boss-word").textContent = "Chưa đủ từ vựng";
-    $("#boss-reading").textContent = "Chọn sổ có ít nhất 2 từ có nghĩa Việt để đấu Boss Yokai.";
-    $("#boss-options").innerHTML = "";
+  const plan = gameState.bossPlan || [];
+  if (gameState.bossTotalAsked < 2) {
+    if ($("#boss-word")) $("#boss-word").textContent = "Chưa đủ từ vựng";
+    if ($("#boss-reading")) $("#boss-reading").textContent = "Chọn sổ có ít nhất 2 từ có nghĩa Việt để đấu Boss Star Wars.";
+    if ($("#boss-options")) $("#boss-options").innerHTML = "";
     updateGameHud("0 / 0", "--", 0);
     return;
   }
-  if (gameState.bossEnemyHp <= 0 || !gameState.bossQueue.length) {
+
+  const allDefeated = plan.length > 0 && plan.every((b) => b.defeated);
+  if (allDefeated || (!gameState.bossQueue.length && !gameState.bossTransitioning)) {
+    const killedCount = plan.filter((b) => b.defeated).length;
     renderGameSummary({
-      title: `Chiến thắng! Đã tiêu diệt ${gameState.bossList[gameState.bossIndex % gameState.bossList.length].name}!`,
+      title: `Chiến thắng! Đã hạ ${killedCount} / ${plan.length} Boss Ngân Hà!`,
       correctCount: gameState.bossCorrectCount,
       totalCount: Math.max(1, gameState.bossTotalAsked),
       mistakes: gameState.bossMistakes,
-      note: "Những từ bạn chém hụt sẽ quay lại làm Điểm Yếu để khắc sâu vào trí nhớ dài hạn.",
+      note: "Những từ bạn chém hụt đã được ghi nhận thành Điểm Yếu (SRS) để quay lại ở các lượt đấu sau.",
       replayHandler: () => {
         resetQuiz();
         renderQuiz();
@@ -1076,13 +2157,14 @@ function renderBossBattle() {
     });
     return;
   }
+
   if (gameState.bossHeroHp <= 0) {
     renderGameSummary({
-      title: "Kiếm sĩ đã kiệt sức trước Yokai!",
+      title: "Chiến binh Kotoba đã ngã gục giữa hẻm núi!",
       correctCount: gameState.bossCorrectCount,
       totalCount: Math.max(1, gameState.bossTotalAsked),
       mistakes: gameState.bossMistakes,
-      note: "Hãy dùng kỹ năng Hộ Thể hoặc Nhất Kích để lật kèo ở lượt tái đấu!",
+      note: "Hãy tận dụng Khiên Force (1⚡) và Song Kiếm ×2 (2⚡) để hạ trọn chuỗi Boss!",
       replayHandler: () => {
         resetQuiz();
         renderQuiz();
@@ -1094,17 +2176,33 @@ function renderBossBattle() {
   const item = gameState.bossQueue.shift();
   gameState.bossCurrentEntry = item;
   gameState.bossAnswered = false;
+  gameState.bossTransitioning = false;
 
-  const boss = gameState.bossList[gameState.bossIndex % gameState.bossList.length];
-  $("#boss-monster-svg").textContent = boss.icon;
-  $("#boss-monster-name").textContent = boss.name;
-  $("#boss-stage-label").textContent = boss.title;
+  const boss = plan[Math.min(gameState.bossIndex, plan.length - 1)] || SW_BOSS_ROSTER[0];
+  gameState.bossEnemyMaxHp = boss.maxHp;
+  gameState.bossEnemyHp = boss.hp;
 
+  const bossSprite = $("#sw-boss-sprite");
+  const medallionImg = $("#boss-medallion-img");
+  if (bossSprite) {
+    bossSprite.src = boss.sprite;
+    bossSprite.style.filter = boss.tint || "none";
+    bossSprite.parentElement?.classList.remove("is-dead");
+  }
+  if (medallionImg) {
+    medallionImg.src = boss.sprite;
+    medallionImg.style.filter = boss.tint || "none";
+  }
+  if ($("#boss-monster-name")) $("#boss-monster-name").textContent = boss.name;
+  if ($("#boss-stage-label")) $("#boss-stage-label").textContent = `BOSS ${boss.tier}/${plan.length} · ${boss.title}`;
+  if ($("#boss-tier-badge")) $("#boss-tier-badge").textContent = String(boss.tier);
+
+  renderBossQueueChips();
   updateBossBars();
-  $("#boss-weak-tag").hidden = !item.isWeakSpot;
-  $("#boss-word").textContent = item.entry.japanese;
-  $("#boss-reading").textContent = item.entry.reading || "Chọn nghĩa chính xác để tung đòn chém";
-  $("#boss-feedback").textContent = "";
+  if ($("#boss-weak-tag")) $("#boss-weak-tag").hidden = !item.isWeakSpot;
+  if ($("#boss-word")) $("#boss-word").textContent = item.entry.japanese;
+  if ($("#boss-reading")) $("#boss-reading").textContent = item.entry.reading || "Chọn đúng nghĩa để vung song kiếm tấn công!";
+  if ($("#boss-feedback")) $("#boss-feedback").textContent = "";
 
   const all = studyVocabulary().filter((e) => e.vietnamese?.trim() && e.id !== item.entry.id);
   const distractors = shuffled(all).slice(0, 3);
@@ -1112,28 +2210,49 @@ function renderBossBattle() {
     { entry: item.entry, correct: true },
     ...distractors.map((e) => ({ entry: e, correct: false }))
   ]);
-  $("#boss-options").innerHTML = gameState.bossOptions.map((opt, idx) => `
-    <button type="button" class="quiz-option" data-boss-opt="${idx}">${escapeHtml(opt.entry.vietnamese)}</button>
-  `).join("");
-  updateGameHud(`${gameState.bossCorrectCount} / ${gameState.bossTotalAsked}`, `${gameState.bossHeroHp} HP`, gameState.bossHeroHp / 100);
+  if ($("#boss-options")) {
+    $("#boss-options").innerHTML = gameState.bossOptions.map((opt, idx) => `
+      <button type="button" class="quiz-option sw-duel-opt" data-boss-opt="${idx}">
+        <span class="sw-opt-idx">${idx + 1}</span>
+        <span>${escapeHtml(opt.entry.vietnamese)}</span>
+      </button>
+    `).join("");
+  }
+  updateGameHud(`${gameState.bossCorrectCount} / ${gameState.bossTotalAsked}`, `BOSS ${boss.tier}/${plan.length}`, gameState.bossHeroHp / gameState.bossHeroMaxHp);
 }
 
 function updateBossBars() {
-  const heroPct = Math.max(0, Math.round((gameState.bossHeroHp / gameState.bossHeroMaxHp) * 100));
-  const enemyPct = Math.max(0, Math.round((gameState.bossEnemyHp / gameState.bossEnemyMaxHp) * 100));
+  const heroPct = Math.max(0, Math.round((gameState.bossHeroHp / Math.max(1, gameState.bossHeroMaxHp)) * 100));
+  const enemyPct = Math.max(0, Math.round((gameState.bossEnemyHp / Math.max(1, gameState.bossEnemyMaxHp)) * 100));
+  // Galaxy-of-Heroes dual stacked bars: upper 35% blue Protection Shield, lower 65% Health!
+  const bossShieldPct = Math.max(0, Math.min(100, Math.round(((enemyPct - 65) / 35) * 100)));
+  const bossHealthPct = Math.max(0, Math.min(100, Math.round((enemyPct / 65) * 100)));
+
   if ($("#boss-hero-hp-fill")) $("#boss-hero-hp-fill").style.width = `${heroPct}%`;
   if ($("#boss-hero-hp-text")) $("#boss-hero-hp-text").textContent = `HP ${gameState.bossHeroHp} / ${gameState.bossHeroMaxHp}`;
   if ($("#boss-enemy-hp-fill")) $("#boss-enemy-hp-fill").style.width = `${enemyPct}%`;
   if ($("#boss-enemy-hp-text")) $("#boss-enemy-hp-text").textContent = `HP ${gameState.bossEnemyHp} / ${gameState.bossEnemyMaxHp}`;
+
+  if ($("#unit-hero-hp")) $("#unit-hero-hp").style.width = `${heroPct}%`;
+  if ($("#unit-hero-shield")) $("#unit-hero-shield").style.width = gameState.bossShieldActive ? "100%" : "0%";
+  if ($("#unit-boss-shield")) $("#unit-boss-shield").style.width = `${bossShieldPct}%`;
+  if ($("#unit-boss-hp")) $("#unit-boss-hp").style.width = `${bossHealthPct}%`;
+
   if ($("#boss-fury-pips")) {
-    $("#boss-fury-pips").textContent = `${"⚡".repeat(gameState.bossFury)}${"○".repeat(Math.max(0, 3 - gameState.bossFury))} (${gameState.bossFury}/3)`;
+    $("#boss-fury-pips").textContent = `${"⚡".repeat(gameState.bossFury)}${"○".repeat(Math.max(0, 3 - gameState.bossFury))} ${gameState.bossFury}/3`;
   }
 
   const dbl = $("#boss-skill-double");
   const shd = $("#boss-skill-shield");
   const cut = $("#boss-skill-cut");
-  if (dbl) dbl.disabled = gameState.bossFury < 2 || gameState.bossDoubleActive;
-  if (shd) shd.disabled = gameState.bossFury < 1 || gameState.bossShieldActive;
+  if (dbl) {
+    dbl.disabled = gameState.bossFury < 2 || gameState.bossDoubleActive;
+    dbl.classList.toggle("is-armed", gameState.bossDoubleActive);
+  }
+  if (shd) {
+    shd.disabled = gameState.bossFury < 1 || gameState.bossShieldActive;
+    shd.classList.toggle("is-armed", gameState.bossShieldActive);
+  }
   if (cut) cut.disabled = gameState.bossFury < 1 || gameState.bossAnswered;
 }
 
@@ -1143,31 +2262,103 @@ function activateBossSkill(skill) {
     gameState.bossFury -= 2;
     gameState.bossDoubleActive = true;
     playGameTone("ultimate");
-    $("#boss-feedback").textContent = "🔥 Đã tụ lực Nhất Kích ×2 sát thương cho đòn tiếp theo!";
+    if ($("#boss-feedback")) $("#boss-feedback").textContent = "🔥 Đã kích hoạt Song Kiếm ×2 sát thương cho nhát chém tiếp theo!";
   } else if (skill === "shield" && gameState.bossFury >= 1 && !gameState.bossShieldActive) {
     gameState.bossFury -= 1;
     gameState.bossShieldActive = true;
     playGameTone("combo");
-    $("#boss-feedback").textContent = "🛡 Đã bật Hộ Thể Khiên — miễn nhiễm sát thương nếu lỡ trả lời nhầm!";
+    if ($("#boss-feedback")) $("#boss-feedback").textContent = "🛡 Đã dựng Khiên Force — chặn đứng đòn phản công tiếp theo của Boss!";
   } else if (skill === "cut" && gameState.bossFury >= 1) {
     gameState.bossFury -= 1;
     playGameTone("slash");
-    const wrongButtons = [...$("#boss-options").querySelectorAll("[data-boss-opt]")]
+    const wrongButtons = [...document.querySelectorAll("#boss-options [data-boss-opt]")]
       .filter((btn) => !gameState.bossOptions[Number(btn.dataset.bossOpt)]?.correct && !btn.disabled);
-    shuffled(wrongButtons).slice(0, 2).forEach((btn) => { btn.disabled = true; btn.style.opacity = "0.28"; });
-    $("#boss-feedback").textContent = "🔍 Đã chém rụng 2 đáp án nhiễu!";
+    shuffled(wrongButtons).slice(0, 2).forEach((btn) => { btn.disabled = true; btn.style.opacity = "0.26"; });
+    if ($("#boss-feedback")) $("#boss-feedback").textContent = "🔍 Đã chém bay 2 đáp án nhiễu!";
   }
   updateBossBars();
 }
 
-function showBossFloatFx(text, isHeroHit = false) {
+function showBossFloatFx(text, isHeroHit = false, isCrit = false) {
   const layer = $("#boss-fx-layer");
   if (!layer) return;
   const fx = document.createElement("span");
-  fx.className = `boss-dmg-float ${isHeroHit ? "is-hero-hit" : "is-boss-hit"}`;
+  fx.className = `boss-dmg-float ${isHeroHit ? "is-hero-hit" : "is-boss-hit"} ${isCrit ? "is-crit" : ""}`;
   fx.textContent = text;
   layer.appendChild(fx);
-  setTimeout(() => fx.remove(), 900);
+  setTimeout(() => fx.remove(), 960);
+}
+
+function fireDuelSlashVfx(attackerIsHero, isCrit = false) {
+  const stage = $("#sw-duel-stage");
+  const svg = $("#sw-duel-fx-svg");
+  const heroEl = $("#sw-fighter-hero");
+  const bossEl = $("#sw-fighter-boss");
+  if (!stage || !svg) return;
+
+  const w = stage.clientWidth || 800;
+  const h = stage.clientHeight || 340;
+  svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+
+  const fromX = attackerIsHero ? w * 0.30 : w * 0.72;
+  const toX = attackerIsHero ? w * 0.72 : w * 0.28;
+  const midY = h * 0.56;
+
+  // Trigger physical dash lunge + hit recoil
+  if (attackerIsHero) {
+    heroEl?.classList.remove("is-hero-lunge");
+    void heroEl?.offsetWidth;
+    heroEl?.classList.add("is-hero-lunge");
+    setTimeout(() => {
+      bossEl?.classList.remove("is-struck-back");
+      void bossEl?.offsetWidth;
+      bossEl?.classList.add("is-struck-back");
+      if (typeof appendLightningArc === "function") {
+        appendLightningArc(svg, fromX + w * 0.14, midY - 10, toX, midY - 8, isCrit ? "#fbbf24" : "#38bdf8", {
+          segments: 8, jitter: isCrit ? 24 : 15, finisher: isCrit, midColor: "#bbf7d0", striped: true, railColor: "#22c55e"
+        });
+      }
+      // Twin diagonal lightsaber slash arcs right across Boss!
+      const slash = document.createElement("span");
+      slash.className = isCrit ? "sw-saber-slash is-crit" : "sw-saber-slash";
+      slash.style.left = `${toX.toFixed(1)}px`;
+      slash.style.top = `${midY.toFixed(1)}px`;
+      $("#boss-fx-layer")?.appendChild(slash);
+      setTimeout(() => slash.remove(), 420);
+      stage.classList.remove("is-duel-flash");
+      void stage.offsetWidth;
+      stage.classList.add("is-duel-flash");
+    }, 150);
+  } else {
+    bossEl?.classList.remove("is-boss-lunge");
+    void bossEl?.offsetWidth;
+    bossEl?.classList.add("is-boss-lunge");
+    setTimeout(() => {
+      heroEl?.classList.remove("is-hero-struck");
+      void heroEl?.offsetWidth;
+      heroEl?.classList.add("is-hero-struck");
+      if (typeof appendLightningArc === "function") {
+        appendLightningArc(svg, fromX - w * 0.12, midY - 6, toX, midY - 6, "#ef4444", {
+          segments: 8, jitter: 20, finisher: false, midColor: "#fecdd3", striped: true, railColor: "#f87171"
+        });
+      }
+      const slash = document.createElement("span");
+      slash.className = "sw-saber-slash is-enemy";
+      slash.style.left = `${toX.toFixed(1)}px`;
+      slash.style.top = `${midY.toFixed(1)}px`;
+      $("#boss-fx-layer")?.appendChild(slash);
+      setTimeout(() => slash.remove(), 400);
+    }, 150);
+  }
+}
+
+function showBossBanner(text, tone = "victory") {
+  const b = $("#sw-boss-banner");
+  if (!b) return;
+  b.hidden = false;
+  b.className = `sw-boss-banner is-${tone}`;
+  b.textContent = text;
+  setTimeout(() => { b.hidden = true; }, 1150);
 }
 
 function handleBossAnswer(event) {
@@ -1176,32 +2367,54 @@ function handleBossAnswer(event) {
   gameState.bossAnswered = true;
   const opt = gameState.bossOptions[Number(btn.dataset.bossOpt)];
   const current = gameState.bossCurrentEntry;
+  const plan = gameState.bossPlan || [];
+  const activeBoss = plan[Math.min(gameState.bossIndex, plan.length - 1)] || SW_BOSS_ROSTER[0];
 
-  const buttons = [...$("#boss-options").querySelectorAll("[data-boss-opt]")];
+  const buttons = [...document.querySelectorAll("#boss-options [data-boss-opt]")];
   buttons.forEach((b, i) => {
     b.disabled = true;
     if (gameState.bossOptions[i]?.correct) b.classList.add("correct");
   });
 
+  let delayMs = 980;
+
   if (opt?.correct) {
     btn.classList.add("correct");
     gameState.bossCorrectCount++;
     gameState.bossFury = Math.min(3, gameState.bossFury + 1);
+    const isCrit = Boolean(gameState.bossDoubleActive || current.isWeakSpot);
     const mult = (gameState.bossDoubleActive ? 2 : 1) * (current.isWeakSpot ? 1.5 : 1);
     gameState.bossDoubleActive = false;
-    const dmg = Math.round((22 + Math.min(18, gameState.combo * 3)) * mult);
-    gameState.bossEnemyHp = Math.max(0, gameState.bossEnemyHp - dmg);
+    const baseDmg = 35 + Math.min(24, gameState.combo * 8);
+    const dmg = Math.round(baseDmg * mult);
+
+    activeBoss.hp = Math.max(0, activeBoss.hp - dmg);
+    gameState.bossEnemyHp = activeBoss.hp;
     addXp(18, "slash");
     recordWordMemory(current.entry.id, true);
 
-    const yokaiCard = $("#boss-yokai-card");
-    if (yokaiCard) {
-      yokaiCard.classList.remove("is-slashed");
-      void yokaiCard.offsetWidth;
-      yokaiCard.classList.add("is-slashed");
+    fireDuelSlashVfx(true, isCrit);
+    showBossFloatFx(isCrit ? `CRIT -${dmg}!` : `-${dmg}`, false, isCrit);
+
+    if (activeBoss.hp <= 0 && !activeBoss.defeated) {
+      activeBoss.defeated = true;
+      gameState.bossTransitioning = true;
+      addXp(25, "finisher");
+      gameState.bossFury = Math.min(3, gameState.bossFury + 1);
+      $("#sw-fighter-boss")?.classList.add("is-dead");
+      showBossBanner(`✦ HẠ GỤC ${activeBoss.name.toUpperCase()}! +25 XP`, "victory");
+      if ($("#boss-feedback")) {
+        $("#boss-feedback").textContent = `💥 Đã tiêu diệt ${activeBoss.name}! (+25 XP thưởng hạ Boss)`;
+      }
+      if (gameState.bossIndex + 1 < plan.length) {
+        gameState.bossIndex++;
+        delayMs = 1350;
+      } else {
+        delayMs = 1250;
+      }
+    } else if ($("#boss-feedback")) {
+      $("#boss-feedback").textContent = `⚔️ Trúng đích! Gây ${dmg} sát thương${isCrit ? " CHÍ MẠNG" : ""} lên ${activeBoss.name}!`;
     }
-    showBossFloatFx(`⚔️ -${dmg}`, false);
-    $("#boss-feedback").textContent = `Trúng đích! Gây ${dmg} sát thương lên Yokai!`;
 
     if (current.entry.id && typeof recordVocabReward === "function") {
       recordVocabReward({
@@ -1222,24 +2435,26 @@ function handleBossAnswer(event) {
     if (!gameState.bossMistakes.some((m) => m.id === current.entry.id)) {
       gameState.bossMistakes.push(current.entry);
     }
-    // Re-queue 2 turns later as Weak Spot!
     const insertAt = Math.min(2, gameState.bossQueue.length);
     gameState.bossQueue.splice(insertAt, 0, { entry: current.entry, isWeakSpot: true });
 
     if (gameState.bossShieldActive) {
       gameState.bossShieldActive = false;
-      showBossFloatFx("🛡 ĐỠ ĐÒN!", true);
-      $("#boss-feedback").textContent = `Sai rồi! Khiên đã chặn sát thương. Đáp án: ${current.entry.vietnamese}`;
+      fireDuelSlashVfx(false, false);
+      showBossFloatFx("🛡 BLOCKED!", true, false);
+      if ($("#boss-feedback")) $("#boss-feedback").textContent = `🛡 Khiên Force đã chặn đứng đòn phản công! Đáp án: ${current.entry.vietnamese}`;
     } else {
-      const heroDmg = 20;
+      const heroDmg = activeBoss.counterDmg || 20;
       gameState.bossHeroHp = Math.max(0, gameState.bossHeroHp - heroDmg);
-      showBossFloatFx(`💥 -${heroDmg} HP`, true);
-      $("#boss-feedback").textContent = `Bị Yokai phản công -${heroDmg} HP! Đáp án: ${current.entry.vietnamese}`;
+      fireDuelSlashVfx(false, false);
+      showBossFloatFx(`-${heroDmg} HP`, true, false);
+      if ($("#boss-feedback")) $("#boss-feedback").textContent = `💥 Bị ${activeBoss.name} phản công -${heroDmg} HP! Đáp án: ${current.entry.vietnamese}`;
     }
   }
 
+  renderBossQueueChips();
   updateBossBars();
-  setTimeout(renderBossBattle, 950);
+  setTimeout(renderBossBattle, delayMs);
 }
 
 /* =====================================================================

@@ -289,6 +289,7 @@ function shiftNippoMonth(delta) {
 
 async function loadNippoMonth() {
   if (!state.authenticated) return;
+  setBoxLoading($("#nippo-calendar-grid"), true);
   try {
     const monthStr = monthKeyFromState();
     const data = await api(`/api/nippo?month=${encodeURIComponent(monthStr)}`);
@@ -300,6 +301,8 @@ async function loadNippoMonth() {
     await loadNippoDate(nippoState.selectedDate);
   } catch (error) {
     toast(error.message, "error");
+  } finally {
+    setBoxLoading($("#nippo-calendar-grid"), false);
   }
 }
 
@@ -454,53 +457,52 @@ async function saveOrExportNippo(exportNow, useAi) {
   const targetBtn = exportNow
     ? (useAi ? $("#nippo-export-ai") : $("#nippo-export-template"))
     : $("#nippo-save-draft");
-  const originalLabel = targetBtn.textContent;
-  targetBtn.disabled = true;
-  targetBtn.textContent = exportNow ? (useAi ? "OpenAI đang xuất Nippo…" : "Đang xuất Nippo…") : "Đang lưu…";
+  const loadingText = exportNow ? (useAi ? "OpenAI đang xuất Nippo…" : "Đang xuất Nippo…") : "Đang lưu…";
 
-  try {
-    const endpoint = exportNow
-      ? `/api/nippo/${encodeURIComponent(nippoState.selectedDate)}/export`
-      : `/api/nippo/${encodeURIComponent(nippoState.selectedDate)}`;
-    const method = exportNow ? "POST" : "PUT";
-    const result = await api(endpoint, { method, body: JSON.stringify(payload) });
+  await withButtonLoading(targetBtn, loadingText, async () => {
+    try {
+      const endpoint = exportNow
+        ? `/api/nippo/${encodeURIComponent(nippoState.selectedDate)}/export`
+        : `/api/nippo/${encodeURIComponent(nippoState.selectedDate)}`;
+      const method = exportNow ? "POST" : "PUT";
+      const result = await api(endpoint, { method, body: JSON.stringify(payload) });
 
-    nippoState.monthReports.set(result.date, {
-      date: result.date,
-      projectName: result.projectName,
-      workLocation: result.workLocation,
-      taskCount: (result.tasks || []).length,
-      hasExported: Boolean(result.generatedNippo),
-      updatedAt: result.updatedAt
-    });
-    renderNippoCalendar();
-    await loadNippoDate(nippoState.selectedDate);
+      nippoState.monthReports.set(result.date, {
+        date: result.date,
+        projectName: result.projectName,
+        workLocation: result.workLocation,
+        taskCount: (result.tasks || []).length,
+        hasExported: Boolean(result.generatedNippo),
+        updatedAt: result.updatedAt
+      });
+      renderNippoCalendar();
+      await loadNippoDate(nippoState.selectedDate);
 
-    if (exportNow) {
-      $("#nippo-output-meta").textContent = `${result.provider || "Mẫu chuẩn"} · ${result.date}`;
-      $("#nippo-output-card").scrollIntoView({ behavior: "smooth", block: "nearest" });
-      toast("Đã xuất và lưu Nippo vào lịch!", "success");
-    } else {
-      toast("Đã lưu bản nháp Nippo.", "success");
+      if (exportNow) {
+        $("#nippo-output-meta").textContent = `${result.provider || "Mẫu chuẩn"} · ${result.date}`;
+        $("#nippo-output-card").scrollIntoView({ behavior: "smooth", block: "nearest" });
+        toast("Đã xuất và lưu Nippo vào lịch!", "success");
+      } else {
+        toast("Đã lưu bản nháp Nippo.", "success");
+      }
+    } catch (error) {
+      toast(error.message, "error");
     }
-  } catch (error) {
-    toast(error.message, "error");
-  } finally {
-    targetBtn.disabled = false;
-    targetBtn.textContent = originalLabel;
-  }
+  });
 }
 
 async function deleteCurrentNippo() {
   if (!nippoState.currentExists) return;
   if (!confirm(`Xóa Nippo ngày ${nippoState.selectedDate}?`)) return;
-  try {
-    await api(`/api/nippo/${encodeURIComponent(nippoState.selectedDate)}`, { method: "DELETE" });
-    nippoState.monthReports.delete(nippoState.selectedDate);
-    renderNippoCalendar();
-    await loadNippoDate(nippoState.selectedDate);
-    toast("Đã xóa Nippo.", "success");
-  } catch (error) {
-    toast(error.message, "error");
-  }
+  await withButtonLoading($("#nippo-delete-btn"), "Đang xóa…", async () => {
+    try {
+      await api(`/api/nippo/${encodeURIComponent(nippoState.selectedDate)}`, { method: "DELETE" });
+      nippoState.monthReports.delete(nippoState.selectedDate);
+      renderNippoCalendar();
+      await loadNippoDate(nippoState.selectedDate);
+      toast("Đã xóa Nippo.", "success");
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
 }

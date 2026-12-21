@@ -23,8 +23,13 @@ public class VocabularyBookService {
     }
 
     public void synchronizeLegacyBooks(Long userId) {
+        synchronizeAndListBooks(userId);
+    }
+
+    public List<VocabularyBook> synchronizeAndListBooks(Long userId) {
+        List<VocabularyBook> books = new java.util.ArrayList<>(bookRepository.findAllByUserIdOrderByCreatedAtDesc(userId));
         java.util.Set<String> existingNames = new java.util.HashSet<>();
-        for (VocabularyBook book : bookRepository.findAllByUserIdOrderByCreatedAtDesc(userId)) {
+        for (VocabularyBook book : books) {
             if (book.getName() != null) {
                 existingNames.add(book.getName().trim().toLowerCase(java.util.Locale.ROOT));
             }
@@ -40,8 +45,9 @@ public class VocabularyBookService {
             }
         }
         if (!missing.isEmpty()) {
-            bookRepository.saveAll(missing);
+            books.addAll(0, bookRepository.saveAll(missing));
         }
+        return books;
     }
 
     public Map<String, Object> bookSummary(VocabularyBook book, String ownerName, MasteryStats stats) {

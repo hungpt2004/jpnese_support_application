@@ -33,10 +33,12 @@ public class DashboardController extends ApiControllerSupport {
         AppUser user = sessionUserService.requireUser(request);
         Map<String, Object> dashboard = new LinkedHashMap<>();
         dashboard.put("name", user.getDisplayName());
-        dashboard.put("vocabularyCount", vocabularyRepository.countByUserId(user.getId()));
-        dashboard.put("questions", questionCatalog.all().size());
+        long vocabCount = vocabularyRepository.countByUserId(user.getId());
+        int questionCount = questionCatalog.all().size();
+        dashboard.put("vocabularyCount", vocabCount);
+        dashboard.put("questions", questionCount);
         dashboard.put("streak", loginStreakService.summary(user.getId()));
-        dashboard.putAll(rewardService.dashboardSnapshot(user.getId()));
+        dashboard.putAll(rewardService.dashboardSnapshot(user.getId(), vocabCount, questionCount));
         return dashboard;
     }
 

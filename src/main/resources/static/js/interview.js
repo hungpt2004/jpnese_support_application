@@ -126,7 +126,8 @@ function bindInterviewExtras() {
     if (practicedBtn) {
       toggleInterviewQuestionPracticed(
         practicedBtn.dataset.togglePracticed,
-        practicedBtn.dataset.questionCategory || ""
+        practicedBtn.dataset.questionCategory || "",
+        practicedBtn
       );
     }
   });
@@ -213,23 +214,25 @@ async function loadInterviewProgress() {
   }
 }
 
-async function toggleInterviewQuestionPracticed(questionText, category) {
+async function toggleInterviewQuestionPracticed(questionText, category, triggerBtn = null) {
   if (!state.authenticated || !questionText) return;
   const wasDone = interviewState.completedSet.has(questionText);
-  try {
-    const progress = await api("/api/interview/progress/toggle", {
-      method: "POST",
-      body: JSON.stringify({ question: questionText, category, completed: !wasDone })
-    });
-    interviewState.progress = progress;
-    interviewState.completedSet = new Set(progress.completedQuestions || []);
-    renderCategoryChips();
-    renderInterviewProgress();
-    renderQuestions();
-    toast(!wasDone ? "✓ Đã cộng tiến độ hoàn thành câu hỏi!" : "Đã bỏ đánh dấu câu hỏi.", "success");
-  } catch (error) {
-    toast(error.message, "error");
-  }
+  await withButtonLoading(triggerBtn, "", async () => {
+    try {
+      const progress = await api("/api/interview/progress/toggle", {
+        method: "POST",
+        body: JSON.stringify({ question: questionText, category, completed: !wasDone })
+      });
+      interviewState.progress = progress;
+      interviewState.completedSet = new Set(progress.completedQuestions || []);
+      renderCategoryChips();
+      renderInterviewProgress();
+      renderQuestions();
+      toast(!wasDone ? "✓ Đã cộng tiến độ hoàn thành câu hỏi!" : "Đã bỏ đánh dấu câu hỏi.", "success");
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
 }
 
 function renderInterviewProgress() {
@@ -359,53 +362,50 @@ async function generateInterviewAnswer(event) {
   const level = $("#interview-ai-level")?.value || "N2";
   const tone = $("#interview-ai-tone")?.value || "standard";
 
-  button.disabled = true;
-  button.textContent = "Đang soạn câu trả lời…";
   output.hidden = true;
   toast(experience ? "Đang soạn câu trả lời từ kinh nghiệm của bạn…" : "Đang tạo câu trả lời mẫu…", "info", 0);
 
-  try {
-    const answer = await api("/api/interview/answer", {
-      method: "POST",
-      body: JSON.stringify({
-        question: card.dataset.questionText || card.querySelector("h2")?.textContent || "",
-        category: card.dataset.questionCategory || card.querySelector(".category-tag")?.textContent || "",
-        experience,
-        level,
-        tone,
-        model
-      })
-    });
-    const phrases = Array.isArray(answer.keyPhrases) ? answer.keyPhrases : [];
-    output.innerHTML = `
-      ${answer.sampleExperience === "true" ? `<p class="answer-sample-note">Đây là tình huống giả định để tham khảo, không phải trải nghiệm thực tế của bạn.</p>` : ""}
-      <div class="answer-toolbar">
-        <span class="ai-provider-badge">${escapeHtml(answer.provider || "AI")}</span>
-        <div class="answer-mini-actions">
-          <button type="button" class="mini-action-btn" data-speak-ja="${escapeHtml(answer.answerJapanese)}">🔊 Nghe</button>
-          <button type="button" class="mini-action-btn" data-copy-ja="${escapeHtml(answer.answerJapanese)}">📋 Copy</button>
+  await withButtonLoading(button, "Đang soạn câu trả lời…", async () => {
+    try {
+      const answer = await api("/api/interview/answer", {
+        method: "POST",
+        body: JSON.stringify({
+          question: card.dataset.questionText || card.querySelector("h2")?.textContent || "",
+          category: card.dataset.questionCategory || card.querySelector(".category-tag")?.textContent || "",
+          experience,
+          level,
+          tone,
+          model
+        })
+      });
+      const phrases = Array.isArray(answer.keyPhrases) ? answer.keyPhrases : [];
+      output.innerHTML = `
+        ${answer.sampleExperience === "true" ? `<p class="answer-sample-note">Đây là tình huống giả định để tham khảo, không phải trải nghiệm thực tế của bạn.</p>` : ""}
+        <div class="answer-toolbar">
+          <span class="ai-provider-badge">${escapeHtml(answer.provider || "AI")}</span>
+          <div class="answer-mini-actions">
+            <button type="button" class="mini-action-btn" data-speak-ja="${escapeHtml(answer.answerJapanese)}">🔊 Nghe</button>
+            <button type="button" class="mini-action-btn" data-copy-ja="${escapeHtml(answer.answerJapanese)}">📋 Copy</button>
+          </div>
         </div>
-      </div>
-      <span class="answer-label">CÂU TRẢ LỜI TIẾNG NHẬT</span>
-      <p class="answer-japanese" lang="ja">${escapeHtml(answer.answerJapanese)}</p>
-      ${answer.answerReading ? `<p class="answer-reading" lang="ja"><strong>Cách đọc:</strong> ${escapeHtml(answer.answerReading)}</p>` : ""}
-      <p class="answer-translation"><strong>Dịch nghĩa:</strong> ${escapeHtml(answer.answerVietnamese)}</p>
-      <div class="answer-breakdown">
-        <p><strong>Nguyên nhân / lý do</strong>${escapeHtml(answer.reason)}</p>
-        <p><strong>Cách xử lý</strong>${escapeHtml(answer.handling)}</p>
-        <p><strong>${answer.sampleExperience === "true" ? "Câu chuyện minh họa" : "Câu chuyện thực tế"}</strong>${escapeHtml(answer.story)}</p>
-      </div>
-      ${phrases.length ? `<div class="phrase-chip-list" style="margin-top:10px">${phrases.map((p) => `<div class="phrase-chip"><strong lang="ja">${escapeHtml(p.ja)}</strong><small lang="ja">${escapeHtml(p.reading || "")}</small><span>${escapeHtml(p.vi)}</span></div>`).join("")}</div>` : ""}
-      ${answer.followUpQuestion ? `<div class="followup-box"><strong>Câu hỏi đào sâu có thể gặp:</strong><br><span lang="ja">${escapeHtml(answer.followUpQuestion)}</span></div>` : ""}`;
-    output.hidden = false;
-    toast("Đã soạn xong câu trả lời.", "success");
-    if (typeof loadInterviewProgress === "function") loadInterviewProgress();
-  } catch (error) {
-    toast(error.message, "error");
-  } finally {
-    button.disabled = false;
-    button.textContent = "✦ Soạn câu trả lời";
-  }
+        <span class="answer-label">CÂU TRẢ LỜI TIẾNG NHẬT</span>
+        <p class="answer-japanese" lang="ja">${escapeHtml(answer.answerJapanese)}</p>
+        ${answer.answerReading ? `<p class="answer-reading" lang="ja"><strong>Cách đọc:</strong> ${escapeHtml(answer.answerReading)}</p>` : ""}
+        <p class="answer-translation"><strong>Dịch nghĩa:</strong> ${escapeHtml(answer.answerVietnamese)}</p>
+        <div class="answer-breakdown">
+          <p><strong>Nguyên nhân / lý do</strong>${escapeHtml(answer.reason)}</p>
+          <p><strong>Cách xử lý</strong>${escapeHtml(answer.handling)}</p>
+          <p><strong>${answer.sampleExperience === "true" ? "Câu chuyện minh họa" : "Câu chuyện thực tế"}</strong>${escapeHtml(answer.story)}</p>
+        </div>
+        ${phrases.length ? `<div class="phrase-chip-list" style="margin-top:10px">${phrases.map((p) => `<div class="phrase-chip"><strong lang="ja">${escapeHtml(p.ja)}</strong><small lang="ja">${escapeHtml(p.reading || "")}</small><span>${escapeHtml(p.vi)}</span></div>`).join("")}</div>` : ""}
+        ${answer.followUpQuestion ? `<div class="followup-box"><strong>Câu hỏi đào sâu có thể gặp:</strong><br><span lang="ja">${escapeHtml(answer.followUpQuestion)}</span></div>` : ""}`;
+      output.hidden = false;
+      toast("Đã soạn xong câu trả lời.", "success");
+      if (typeof loadInterviewProgress === "function") loadInterviewProgress();
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
 }
 
 async function evaluateUserInterviewAnswer(event) {
@@ -421,53 +421,50 @@ async function evaluateUserInterviewAnswer(event) {
   const model = $("#interview-ai-model")?.value || "gpt-4o-mini";
   const level = $("#interview-ai-level")?.value || "N2";
 
-  button.disabled = true;
-  button.textContent = "Đang chấm điểm…";
   output.hidden = true;
   toast("Đang đánh giá câu trả lời của bạn…", "info", 0);
 
-  try {
-    const res = await api("/api/interview/evaluate", {
-      method: "POST",
-      body: JSON.stringify({
-        question: card.dataset.questionText || card.querySelector("h2")?.textContent || "",
-        category: card.dataset.questionCategory || card.querySelector(".category-tag")?.textContent || "",
-        userAnswer,
-        level,
-        model
-      })
-    });
-    output.innerHTML = `
-      <div class="answer-toolbar">
-        <span class="ai-provider-badge">${escapeHtml(res.provider || "AI")}</span>
-        <div class="answer-mini-actions">
-          <button type="button" class="mini-action-btn" data-speak-ja="${escapeHtml(res.naturalVersionJa)}">🔊 Nghe bản sửa</button>
-          <button type="button" class="mini-action-btn" data-copy-ja="${escapeHtml(res.naturalVersionJa)}">📋 Copy bản sửa</button>
+  await withButtonLoading(button, "Đang chấm điểm…", async () => {
+    try {
+      const res = await api("/api/interview/evaluate", {
+        method: "POST",
+        body: JSON.stringify({
+          question: card.dataset.questionText || card.querySelector("h2")?.textContent || "",
+          category: card.dataset.questionCategory || card.querySelector(".category-tag")?.textContent || "",
+          userAnswer,
+          level,
+          model
+        })
+      });
+      output.innerHTML = `
+        <div class="answer-toolbar">
+          <span class="ai-provider-badge">${escapeHtml(res.provider || "AI")}</span>
+          <div class="answer-mini-actions">
+            <button type="button" class="mini-action-btn" data-speak-ja="${escapeHtml(res.naturalVersionJa)}">🔊 Nghe bản sửa</button>
+            <button type="button" class="mini-action-btn" data-copy-ja="${escapeHtml(res.naturalVersionJa)}">📋 Copy bản sửa</button>
+          </div>
         </div>
-      </div>
-      <div class="eval-score-row">
-        <div class="eval-score-badge">${Number(res.score) || 0}</div>
-        <div>
-          <strong>Điểm đánh giá (thang 100)</strong>
-          <div style="font-size:12px;color:#383c52">Trình độ mục tiêu: JLPT ${escapeHtml(level)}</div>
+        <div class="eval-score-row">
+          <div class="eval-score-badge">${Number(res.score) || 0}</div>
+          <div>
+            <strong>Điểm đánh giá (thang 100)</strong>
+            <div style="font-size:12px;color:#383c52">Trình độ mục tiêu: JLPT ${escapeHtml(level)}</div>
+          </div>
         </div>
-      </div>
-      <div class="answer-breakdown">
-        <p><strong>Điểm tốt</strong>${escapeHtml(res.strengths)}</p>
-        <p><strong>Cần cải thiện</strong>${escapeHtml(res.improvements)}</p>
-        ${res.keigoFeedback ? `<p><strong>Nhận xét kính ngữ &amp; văn phong</strong>${escapeHtml(res.keigoFeedback)}</p>` : ""}
-      </div>
-      <span class="answer-label" style="margin-top:10px;display:block">PHIÊN BẢN TỰ NHIÊN HƠN</span>
-      <p class="answer-japanese" lang="ja">${escapeHtml(res.naturalVersionJa)}</p>
-      ${res.naturalVersionReading ? `<p class="answer-reading" lang="ja"><strong>Cách đọc:</strong> ${escapeHtml(res.naturalVersionReading)}</p>` : ""}
-      ${res.naturalVersionVi ? `<p class="answer-translation"><strong>Dịch nghĩa:</strong> ${escapeHtml(res.naturalVersionVi)}</p>` : ""}`;
-    output.hidden = false;
-    toast("Đã hoàn thành chấm điểm!", "success");
-    if (typeof loadInterviewProgress === "function") loadInterviewProgress();
-  } catch (error) {
-    toast(error.message, "error");
-  } finally {
-    button.disabled = false;
-    button.textContent = "🎯 Chấm điểm & Sửa tự nhiên hơn";
-  }
+        <div class="answer-breakdown">
+          <p><strong>Điểm tốt</strong>${escapeHtml(res.strengths)}</p>
+          <p><strong>Cần cải thiện</strong>${escapeHtml(res.improvements)}</p>
+          ${res.keigoFeedback ? `<p><strong>Nhận xét kính ngữ &amp; văn phong</strong>${escapeHtml(res.keigoFeedback)}</p>` : ""}
+        </div>
+        <span class="answer-label" style="margin-top:10px;display:block">PHIÊN BẢN TỰ NHIÊN HƠN</span>
+        <p class="answer-japanese" lang="ja">${escapeHtml(res.naturalVersionJa)}</p>
+        ${res.naturalVersionReading ? `<p class="answer-reading" lang="ja"><strong>Cách đọc:</strong> ${escapeHtml(res.naturalVersionReading)}</p>` : ""}
+        ${res.naturalVersionVi ? `<p class="answer-translation"><strong>Dịch nghĩa:</strong> ${escapeHtml(res.naturalVersionVi)}</p>` : ""}`;
+      output.hidden = false;
+      toast("Đã hoàn thành chấm điểm!", "success");
+      if (typeof loadInterviewProgress === "function") loadInterviewProgress();
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
 }

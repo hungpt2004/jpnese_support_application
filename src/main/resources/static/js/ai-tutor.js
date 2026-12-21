@@ -236,23 +236,28 @@ async function stopAiReply() {
   const completion = state.aiRequestCompletion;
   if (!controller || !requestId) return;
   controller.abort();
-  try {
-    await api(`/api/ai/chat/stop/${requestId}`, { method: "POST" });
-  } catch (error) {
-    if (!controller.signal.aborted) toast(error.message, "error");
-  }
-  if (completion) await completion;
+  await withButtonLoading($("#ai-chat-stop"), "Đang dừng…", async () => {
+    try {
+      await api(`/api/ai/chat/stop/${requestId}`, { method: "POST" });
+    } catch (error) {
+      if (!controller.signal.aborted) toast(error.message, "error");
+    }
+    if (completion) await completion;
+  });
 }
 
 async function editAiMessage(index) {
   const message = state.aiMessages[index];
   if (!message || message.role !== "user" || state.aiGenerating) return;
   if (message.id && state.aiConversationId) {
+    setBoxLoading($("#ai-chat-messages"), true);
     try {
       await api(`/api/ai/conversations/${state.aiConversationId}/messages/${message.id}`, { method: "DELETE" });
     } catch (error) {
       toast(error.message, "error");
       return;
+    } finally {
+      setBoxLoading($("#ai-chat-messages"), false);
     }
   }
   $("#ai-chat-input").value = message.content;

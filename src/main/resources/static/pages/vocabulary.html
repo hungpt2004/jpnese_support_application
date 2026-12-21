@@ -12,6 +12,7 @@
     <div class="tab-switch">
       <button class="tab-button active" data-vocab-tab="list">Sổ từ <span id="list-count">0</span></button>
       <button class="tab-button" data-vocab-tab="cards">Flashcard</button>
+      <button class="tab-button" data-vocab-tab="study">🎓 Học &amp; Luyện thi</button>
       <button class="tab-button" data-vocab-tab="quiz">🎮 Trò chơi</button>
       <button class="tab-button" data-vocab-tab="rewards">🎁 Đổi quà <span id="rewards-tab-points">0</span></button>
     </div>
@@ -80,6 +81,7 @@
         <div class="vocab-form-grid">
           <label>Từ tiếng Nhật <span>*</span><input name="japanese" required maxlength="200" placeholder="例：要件定義"></label>
           <label>Cách đọc (Hiragana / Katakana)<input name="reading" maxlength="200" placeholder="ようけんていぎ"></label>
+          <label>Âm Hán Việt (tùy chọn)<input name="hanViet" maxlength="200" placeholder="YÊU KIỆN ĐỊNH NGHĨA"></label>
           <label>Nghĩa tiếng Việt<input name="vietnamese" maxlength="500" placeholder="Định nghĩa yêu cầu"></label>
           <label>Câu ví dụ<input name="example" maxlength="600" placeholder="プロジェクトの要件を定義します。"></label>
         </div>
@@ -103,14 +105,14 @@
         <label class="file-dropzone" id="file-dropzone">
           <span class="dropzone-icon">📤</span>
           <strong>Chọn hoặc kéo thả file từ vựng vào đây</strong>
-          <small>Hỗ trợ CSV, TSV, TXT hoặc PDF (tối đa 5 MB). Sau khi tải lên sẽ hiện bảng preview để kiểm tra và sửa trước khi lưu.</small>
+          <small>Hỗ trợ Excel (.xlsx), CSV, TSV, TXT hoặc PDF (tối đa 5 MB). Tự nhận diện cột dù khác thứ tự hoặc không có tiêu đề, có bảng chỉnh sửa trước khi lưu.</small>
           <span class="button button-outline button-small">Chọn file từ máy</span>
-          <input type="file" id="file-input" accept=".csv,.tsv,.txt,.pdf">
+          <input type="file" id="file-input" accept=".csv,.tsv,.txt,.pdf,.xlsx">
         </label>
 
         <div class="file-options-bar">
-          <p class="import-hint">Thứ tự cột gợi ý: <code>Tiếng Nhật, Cách đọc, Nghĩa tiếng Việt, Câu ví dụ</code></p>
-          <label class="import-ai"><input type="checkbox" id="file-ai"> Luôn dùng AI nhận diện cột</label>
+          <p class="import-hint">Không cần đúng thứ tự cột — hệ thống tự phân tích ngữ nghĩa &amp; cho phép ghép lại cột trực tiếp. <button type="button" class="mini-action-btn" id="download-import-template">⬇ Tải file mẫu CSV</button></p>
+          <label class="import-ai"><input type="checkbox" id="file-ai"> Dùng AI tăng cường nhận diện cột</label>
         </div>
       </form>
 
@@ -157,6 +159,7 @@
       <button type="button" class="button button-outline" id="import-cancel">Đóng</button>
     </div>
     <div class="import-preview-badges" id="import-preview-badges"></div>
+    <section class="import-column-mapper" id="import-column-mapper" hidden aria-label="Ánh xạ cột dữ liệu từ file"></section>
     <div class="import-preview-set">
       <label>Tên sổ từ sẽ lưu <span>*</span><input id="import-preview-set-name" maxlength="100" placeholder="Nhập tên sổ từ"></label>
     </div>
@@ -209,6 +212,20 @@
       <span class="fc-counter is-mastered"><span>→</span> Thuộc: <b id="fc-count-mastered">0</b></span>
     </div>
 
+    <div class="fc-anki-bar" id="fc-anki-bar">
+      <div class="fc-anki-queues" aria-label="Hàng đợi ôn tập Anki">
+        <span class="anki-pill is-new">Mới: <b id="fc-anki-new">0</b></span>
+        <span class="anki-pill is-due">Đến hạn: <b id="fc-anki-due">0</b></span>
+        <span class="anki-pill is-learned">Đã thuộc: <b id="fc-anki-learned">0</b></span>
+      </div>
+      <div class="fc-filter-chips" role="group" aria-label="Lọc thẻ ôn tập">
+        <button type="button" class="fc-filter-chip is-active" data-fc-filter="all">Tất cả</button>
+        <button type="button" class="fc-filter-chip" data-fc-filter="starred">★ Từ khó (<span id="fc-filter-star-count">0</span>)</button>
+        <button type="button" class="fc-filter-chip" data-fc-filter="due">⏰ Đến hạn Anki (<span id="fc-filter-due-count">0</span>)</button>
+        <button type="button" class="fc-filter-chip" data-fc-filter="unlearned">Chưa thuộc</button>
+      </div>
+    </div>
+
     <div class="fc-stage" id="fc-stage">
       <span class="fc-guide is-left" id="fc-guide-left" aria-hidden="true">← Chưa thuộc</span>
       <span class="fc-guide is-right" id="fc-guide-right" aria-hidden="true">Thuộc →</span>
@@ -225,7 +242,10 @@
             <div class="fc-face fc-front">
               <div class="fc-face-top">
                 <span class="card-hint">NHẤN ĐỂ LẬT · KÉO ĐỂ ĐÁNH DẤU</span>
-                <button type="button" class="fc-speak-btn" data-fc-speak aria-label="Nghe phát âm tiếng Nhật" title="Nghe phát âm">🔊</button>
+                <div class="fc-top-actions">
+                  <button type="button" class="fc-star-btn" id="fc-star-btn-front" data-fc-star aria-label="Đánh dấu từ khó" aria-pressed="false" title="Đánh dấu ★ Từ khó">☆</button>
+                  <button type="button" class="fc-speak-btn" data-fc-speak aria-label="Nghe phát âm tiếng Nhật" title="Nghe phát âm">🔊</button>
+                </div>
               </div>
               <div class="fc-face-body">
                 <strong id="card-front" lang="ja"></strong>
@@ -237,10 +257,17 @@
             <div class="fc-face fc-back">
               <div class="fc-face-top">
                 <span class="card-hint">NHẤN ĐỂ XEM TỪ</span>
-                <button type="button" class="fc-speak-btn" data-fc-speak aria-label="Nghe phát âm tiếng Nhật" title="Nghe phát âm">🔊</button>
+                <div class="fc-top-actions">
+                  <button type="button" class="fc-star-btn" id="fc-star-btn-back" data-fc-star aria-label="Đánh dấu từ khó" aria-pressed="false" title="Đánh dấu ★ Từ khó">☆</button>
+                  <button type="button" class="fc-speak-btn" data-fc-speak aria-label="Nghe phát âm tiếng Nhật" title="Nghe phát âm">🔊</button>
+                </div>
               </div>
               <div class="fc-face-body">
                 <small id="card-reading" lang="ja"></small>
+                <div class="fc-hanviet-row" id="card-hanviet-row" hidden>
+                  <span class="fc-hanviet-badge" id="card-hanviet"></span>
+                  <button type="button" class="fc-hanviet-edit" data-fc-edit-hanviet aria-label="Sửa nghĩa Hán Việt" title="Sửa âm/nghĩa Hán Việt">✎</button>
+                </div>
                 <span class="card-divider"></span>
                 <span id="card-back" class="card-back"></span>
                 <span id="card-example" class="card-example" lang="ja"></span>
@@ -274,6 +301,16 @@
       <button type="button" class="mastery-chip is-unlearned fc-action-btn" data-flashcard-mastery="UNLEARNED">✕ Chưa thuộc <kbd>←</kbd></button>
       <button type="button" class="mastery-chip is-partial fc-action-btn" data-flashcard-mastery="PARTIAL">◐ Sơ sơ <kbd>↓</kbd></button>
       <button type="button" class="mastery-chip is-mastered fc-action-btn" data-flashcard-mastery="MASTERED">✓ Thuộc <kbd>→</kbd></button>
+    </div>
+
+    <div class="fc-anki-actions" id="fc-anki-actions" role="group" aria-label="Lặp lại ngắt quãng Anki SM-2">
+      <span class="fc-anki-label">Lịch ôn Anki SM-2</span>
+      <div class="fc-anki-buttons">
+        <button type="button" class="anki-rate-btn is-again" data-anki-rate="AGAIN"><strong>Lại</strong><small id="anki-iv-again">1 phút</small></button>
+        <button type="button" class="anki-rate-btn is-hard" data-anki-rate="HARD"><strong>Khó</strong><small id="anki-iv-hard">1 ngày</small></button>
+        <button type="button" class="anki-rate-btn is-good" data-anki-rate="GOOD"><strong>Tốt</strong><small id="anki-iv-good">1 ngày</small></button>
+        <button type="button" class="anki-rate-btn is-easy" data-anki-rate="EASY"><strong>Dễ</strong><small id="anki-iv-easy">4 ngày</small></button>
+      </div>
     </div>
 
     <div class="card-controls fc-nav-controls">
@@ -356,18 +393,23 @@
       <div class="game-stage-card" id="game-stage-card">
         <div class="confetti-layer" id="game-confetti"></div>
 
-        <!-- NEW GAME 1: Meteor Defense (Thiên thạch Hán tự) -->
+        <!-- NEW GAME 1: Thiên Thạch Hán Tự (Star Wars Tactical Outpost) -->
         <div id="game-stage-meteor">
           <div class="arcade-toolbar">
             <div class="arcade-toolbar-left">
-              <label>Đáp án cần gõ
-                <select id="meteor-answer-mode" class="deck-filter">
-                  <option value="vietnamese" selected>Nghĩa tiếng Việt</option>
-                  <option value="reading">Cách đọc Hiragana</option>
-                  <option value="japanese">Chữ tiếng Nhật</option>
+              <label>Cách chơi
+                <select id="meteor-play-style" class="deck-filter">
+                  <option value="burst" selected>⚡ Pháo đài Hẻm núi (Gõ từng chữ rớt xuống)</option>
+                  <option value="radial">🌐 Bệ bát giác 360° (Súng ở giữa tâm)</option>
                 </select>
               </label>
-              <label>Tốc độ rơi
+              <label>Kiểu gõ tiếng Nhật
+                <select id="meteor-answer-mode" class="deck-filter">
+                  <option value="romaji" selected>Romaji &amp; Hiragana (Từng ký tự)</option>
+                  <option value="kana">Kanji / Hiragana trực tiếp (IME)</option>
+                </select>
+              </label>
+              <label>Tốc độ
                 <select id="meteor-speed-mode" class="deck-filter">
                   <option value="chill">🐢 Thư giãn</option>
                   <option value="normal" selected>⚡ Tiêu chuẩn</option>
@@ -376,96 +418,195 @@
               </label>
             </div>
             <div class="arcade-toolbar-right">
-              <button type="button" class="button button-outline button-small" id="meteor-tap-toggle" aria-pressed="false">📱 Chạm nhanh: Tắt</button>
+              <button type="button" class="button button-outline button-small" id="meteor-romaji-toggle" aria-pressed="false" title="Mặc định tắt để luyện trí nhớ; bấm để hiện phiên âm khi cần">あ Gợi ý cách đọc: Tắt</button>
+              <button type="button" class="button button-outline button-small" id="meteor-fullscreen-btn" title="Phóng to toàn màn hình (Esc để thoát)">⛶ Phóng to</button>
               <button type="button" class="button button-outline button-small" id="meteor-pause-btn">⏸ Tạm dừng</button>
               <button type="button" class="button button-outline button-small" id="meteor-restart-btn">↻ Chơi lại</button>
             </div>
           </div>
 
-          <div class="meteor-vitals-bar">
-            <div class="meteor-hp-box">
-              <span>🛡 Khiên thành phố (HP)</span>
-              <div class="meteor-hp-track"><div class="meteor-hp-fill" id="meteor-hp-fill" style="width:100%"></div></div>
-              <strong id="meteor-hp-text">100%</strong>
+          <div class="meteor-arena banca-stage sw-stage is-style-burst" id="meteor-arena" tabindex="0" aria-label="Sân chơi Thiên thạch Hán tự phong cách Star Wars — gõ từng chữ tiếng Nhật để phóng tia sét phá hủy">
+            <!-- Photorealistic Sci-Fi Canyon Outpost Atmosphere -->
+            <div class="sw-ambient-glow" aria-hidden="true"></div>
+            <div class="sw-embers" aria-hidden="true">
+              <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
             </div>
-            <div class="meteor-wave-box">
-              <span class="meteor-wave-pill" id="meteor-wave-pill">WAVE 1</span>
-              <button type="button" class="meteor-ult-btn" id="meteor-ult-btn" disabled>⚡ Bão Plasma <b id="meteor-ult-pct">0%</b></button>
-            </div>
-          </div>
+            <div class="sw-vignette" aria-hidden="true"></div>
 
-          <div class="meteor-arena" id="meteor-arena">
-            <div class="meteor-stars" aria-hidden="true"></div>
-            <svg class="meteor-fuji-silhouette" viewBox="0 0 800 110" preserveAspectRatio="none" aria-hidden="true">
-              <path d="M0,110 L170,58 L300,90 L405,20 L510,92 L640,48 L800,110 Z" fill="rgba(48, 52, 102, 0.55)"/>
-              <path d="M380,36 L405,20 L430,36 Q415,32 405,38 Q393,32 380,36 Z" fill="rgba(255,255,255,0.22)"/>
-            </svg>
-            <svg class="meteor-laser-svg" id="meteor-laser-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
-            <div class="meteor-rocks-layer" id="meteor-rocks-layer"></div>
-            <div class="meteor-fx-layer" id="meteor-fx-layer"></div>
-            <div class="meteor-shield-dome" id="meteor-shield-dome">
-              <div class="meteor-turret" id="meteor-turret">
-                <div class="turret-barrel"></div>
-                <div class="turret-core">言</div>
+            <!-- Star Wars: Zero Company Top Mission HUD -->
+            <div class="banca-top-hud sw-top-hud">
+              <div class="sw-mission-card">
+                <div class="sw-mission-title">
+                  <span class="sw-diamond" aria-hidden="true">◆</span>
+                  <span>PHÒNG THỦ TRẠM LIÊN LẠC</span>
+                </div>
+                <div class="banca-hp-pill sw-hp-row">
+                  <span>SHIELD</span>
+                  <div class="meteor-hp-track"><div class="meteor-hp-fill" id="meteor-hp-fill" style="width:100%"></div></div>
+                  <strong id="meteor-hp-text">100%</strong>
+                </div>
+              </div>
+              <div class="banca-status-pills">
+                <span class="meteor-mode-chip sw-lock-chip" id="meteor-lock-status">⌖ Sẵn sàng khóa mục tiêu</span>
+                <span class="meteor-wave-pill sw-wave-pill" id="meteor-wave-pill">SECTOR 1</span>
               </div>
             </div>
+
+            <!-- Live Force Lightning & Target Layers -->
+            <svg class="meteor-laser-svg" id="meteor-laser-svg" aria-hidden="true"></svg>
+            <div class="meteor-rocks-layer" id="meteor-rocks-layer"></div>
+            <div class="meteor-fx-layer" id="meteor-fx-layer"></div>
+            <div class="meteor-meanings-layer" id="meteor-meanings-layer"></div>
+
+            <!-- Elite Black-Armored Stealth Trooper Shooter -->
+            <div class="meteor-cannon-hub sw-trooper-hub" id="meteor-cannon-hub">
+              <div class="sw-trooper-ground-ring" aria-hidden="true"></div>
+              <div class="meteor-turret sw-trooper-unit is-power-2" id="meteor-turret" aria-hidden="true">
+                <img class="sw-trooper-sprite" id="sw-trooper-sprite" src="/img/stealth-trooper.png?v=20261219-13" alt="Chiến binh giáp đen bắn tia sét">
+              </div>
+            </div>
+
+            <!-- Live Floating Keystroke HUD (ZERO Fire button!) -->
+            <div class="banca-live-hud" id="banca-live-hud">
+              <div class="banca-typing-pill sw-typing-pill" id="banca-typing-pill">
+                <span class="banca-typing-label">⌨ INPUT</span>
+                <strong id="banca-typing-text" class="banca-typing-text">Gõ ngay chữ tiếng Nhật…</strong>
+                <span class="banca-typing-cursor" aria-hidden="true"></span>
+              </div>
+              <button type="button" class="banca-hint-pill sw-hint-pill" id="meteor-hint-btn" title="Nghe &amp; xem gợi ý từ gần nhất">💡 Gợi ý</button>
+              <input type="text" id="meteor-input" class="banca-ime-sink" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" lang="ja" aria-label="Ô nhận ký tự gõ tiếng Nhật hoặc Romaji">
+            </div>
+
+            <!-- Brushed Gunmetal Tactical Command Bar (Zero Company Inspired!) -->
+            <div class="banca-console sw-console" id="banca-console">
+              <div class="banca-coin-dock" id="banca-coin-dock">
+                <span class="sw-score-tag">XP</span>
+                <div class="banca-flip-digits sw-flip-digits" id="banca-flip-digits" aria-label="Điểm XP">
+                  <span>0</span><span>0</span><span>0</span><span>0</span><span>0</span><span>0</span>
+                </div>
+              </div>
+
+              <div class="banca-cannon-dock sw-turret-dock">
+                <button type="button" class="banca-power-btn sw-power-btn" id="banca-power-minus" aria-label="Đổi màu tinh thể Kyber thấp hơn">−</button>
+                <div class="banca-cannon-slot" id="banca-cannon-slot">
+                  <span class="banca-power-badge sw-power-badge" id="banca-power-badge">LV.2</span>
+                </div>
+                <button type="button" class="banca-power-btn sw-power-btn" id="banca-power-plus" aria-label="Đổi màu tinh thể Kyber cao hơn">＋</button>
+              </div>
+
+              <button type="button" class="banca-ult-dock sw-ult-dock" id="meteor-ult-btn" disabled title="Nhấn hoặc bấm Space khi đầy 100% để phóng Bão Sét Thần Lực">
+                <span class="banca-ult-label">⚡ BÃO SÉT <b id="meteor-ult-pct">0%</b></span>
+                <span class="banca-ult-track sw-ult-track"><i id="banca-ult-fill" style="width:0%"></i></span>
+              </button>
+            </div>
+
             <div class="meteor-alert-banner" id="meteor-alert-banner" hidden></div>
           </div>
 
-          <form class="meteor-input-bar" id="meteor-form">
-            <input type="text" id="meteor-input" autocomplete="off" placeholder="Gõ đáp án của thiên thạch đang rơi để bắn nổ ngay...">
-            <button type="button" class="button button-outline" id="meteor-hint-btn" title="Gợi ý thiên thạch thấp nhất">💡 Gợi ý</button>
-            <button type="submit" class="button button-primary">🚀 Bắn</button>
-          </form>
-          <div class="meteor-tap-options" id="meteor-tap-options" hidden></div>
+          <p class="banca-tip-line">Gõ thẳng từng chữ tiếng Nhật từ bàn phím — không cần bấm nút bắn! (VD: <b>しょうがない</b> → <code>s</code> <code>h</code> <code>o</code> <code>u</code> <code>g</code> <code>a</code> <code>n</code> <code>a</code> <code>i</code>) · Nhấn <code>−</code>/<code>＋</code> đổi tinh thể Kyber · Nhấn <kbd>Space</kbd> khi đầy năng lượng phóng <b>Bão Sét Thần Lực</b>.</p>
         </div>
 
-        <!-- NEW GAME 2: Samurai Boss RPG (Trảm ma ngữ vựng) -->
+        <!-- NEW GAME 2: Star Wars Galactic Duel RPG (Trảm ma ngữ vựng) -->
         <div id="game-stage-boss" hidden>
-          <div class="boss-arena">
-            <div class="boss-fx-layer" id="boss-fx-layer"></div>
-            <div class="boss-combatants">
-              <div class="combatant-card is-hero">
-                <div class="combatant-head">
-                  <span class="combatant-avatar">🥷</span>
-                  <div>
-                    <strong>Kiếm sĩ Kotoba</strong>
-                    <small id="boss-hero-hp-text">HP 100 / 100</small>
-                  </div>
-                </div>
-                <div class="boss-hp-track"><div class="boss-hp-fill is-hero" id="boss-hero-hp-fill" style="width:100%"></div></div>
-                <div class="boss-fury-row"><span>Nộ khí:</span><div class="boss-fury-pips" id="boss-fury-pips">⚡ 0 / 3</div></div>
+          <div class="boss-arena sw-duel-shell" id="boss-duel-shell">
+            <div class="sw-duel-toolbar">
+              <div class="sw-duel-campaign-info">
+                <span class="sw-diamond" aria-hidden="true">◆</span>
+                <strong id="boss-campaign-label">CHIẾN DỊCH GALACTIC DUEL · 0 BOSS</strong>
               </div>
-
-              <div class="boss-vs-badge">VS</div>
-
-              <div class="combatant-card is-yokai" id="boss-yokai-card">
-                <div class="combatant-head">
-                  <span class="combatant-avatar" id="boss-monster-svg">👹</span>
-                  <div>
-                    <strong id="boss-monster-name">Yokai Hán Tự</strong>
-                    <small id="boss-enemy-hp-text">HP 150 / 150</small>
-                  </div>
-                </div>
-                <div class="boss-hp-track"><div class="boss-hp-fill is-boss" id="boss-enemy-hp-fill" style="width:100%"></div></div>
-                <div class="boss-fury-row"><span id="boss-stage-label">Đợt 1 · Tập trung chém chuẩn!</span></div>
+              <div class="arcade-toolbar-right">
+                <button type="button" class="button button-outline button-small" id="boss-fullscreen-btn" title="Phóng to toàn màn hình (Esc để thoát)">⛶ Phóng to</button>
+                <button type="button" class="button button-outline button-small" id="boss-restart-btn">↻ Đấu lại</button>
               </div>
             </div>
 
-            <div class="boss-prompt-box" id="boss-prompt-card">
-              <span class="boss-weak-tag" id="boss-weak-tag" hidden>弱点 TỪ HAY QUÊN · ×1.5 SÁT THƯƠNG</span>
-              <strong id="boss-word" lang="ja"></strong>
-              <small id="boss-reading" lang="ja"></small>
+            <!-- Cinematic Desert Spaceport Duel Floor (Galaxy of Heroes Style!) -->
+            <div class="sw-duel-stage" id="sw-duel-stage">
+              <div class="sw-duel-vignette" aria-hidden="true"></div>
+              <div class="sw-embers" aria-hidden="true">
+                <i></i><i></i><i></i><i></i><i></i><i></i>
+              </div>
+
+              <!-- Top HUD: Hero status left | Boss Portrait Medallion right -->
+              <div class="sw-duel-hud-top">
+                <div class="sw-duel-hero-hud">
+                  <img class="sw-medallion-img is-hero" src="/img/hero-knight.png?v=20261219-12" alt="Chiến binh Kotoba">
+                  <div class="sw-hud-meta">
+                    <strong>Chiến binh Kotoba</strong>
+                    <div class="boss-hp-track sw-seg-track"><div class="boss-hp-fill is-hero" id="boss-hero-hp-fill" style="width:100%"></div></div>
+                    <div class="sw-hud-sub">
+                      <small id="boss-hero-hp-text">HP 100 / 100</small>
+                      <span class="boss-fury-pips" id="boss-fury-pips">⚡ 0/3</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="sw-boss-queue-chips" id="boss-queue-chips" aria-label="Danh sách Boss còn lại"></div>
+
+                <div class="sw-duel-boss-hud">
+                  <div class="sw-hud-meta is-right">
+                    <strong id="boss-monster-name">Dark Inquisitor</strong>
+                    <div class="boss-hp-track sw-seg-track is-boss"><div class="boss-hp-fill is-boss" id="boss-enemy-hp-fill" style="width:100%"></div></div>
+                    <div class="sw-hud-sub is-right">
+                      <small id="boss-stage-label">BOSS 1 / 3</small>
+                      <small id="boss-enemy-hp-text">HP 140 / 140</small>
+                    </div>
+                  </div>
+                  <div class="sw-medallion-ring is-boss">
+                    <img class="sw-medallion-img" id="boss-medallion-img" src="/img/boss-inquisitor.png?v=20261219-12" alt="Boss">
+                    <span class="sw-boss-tier-badge" id="boss-tier-badge">1</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Two Actual Fighters Standing on the Desert Spaceport Courtyard -->
+              <svg class="sw-duel-fx-svg" id="sw-duel-fx-svg" aria-hidden="true"></svg>
+              <div class="boss-fx-layer" id="boss-fx-layer"></div>
+
+              <div class="sw-fighter is-hero" id="sw-fighter-hero">
+                <div class="sw-unit-bars">
+                  <div class="sw-unit-shield"><i id="unit-hero-shield" style="width:0%"></i></div>
+                  <div class="sw-unit-hp"><i id="unit-hero-hp" style="width:100%"></i></div>
+                </div>
+                <div class="sw-ground-ring is-hero" aria-hidden="true"></div>
+                <img class="sw-fighter-sprite" src="/img/hero-knight.png?v=20261219-12" alt="Chiến binh Song Kiếm">
+              </div>
+
+              <div class="sw-fighter is-boss" id="sw-fighter-boss">
+                <div class="sw-unit-bars">
+                  <div class="sw-unit-shield is-boss"><i id="unit-boss-shield" style="width:100%"></i></div>
+                  <div class="sw-unit-hp is-boss"><i id="unit-boss-hp" style="width:100%"></i></div>
+                </div>
+                <div class="sw-ground-ring is-boss" aria-hidden="true"></div>
+                <img class="sw-fighter-sprite" id="sw-boss-sprite" src="/img/boss-inquisitor.png?v=20261219-12" alt="Boss đối thủ">
+              </div>
+
+              <div class="sw-boss-banner" id="sw-boss-banner" hidden></div>
+
+              <!-- Bottom-Right Galaxy-of-Heroes Square Skill Buttons -->
+              <div class="sw-skill-dock" role="group" aria-label="Kỹ năng chiến đấu">
+                <button type="button" class="sw-skill-tile" id="boss-skill-double" data-boss-skill="double" title="Song Kiếm ×2 sát thương (Tốn 2⚡)">
+                  <span>🔥</span><small>×2 DMG</small><b>2⚡</b>
+                </button>
+                <button type="button" class="sw-skill-tile" id="boss-skill-shield" data-boss-skill="shield" title="Khiên Force chặn 1 đòn (Tốn 1⚡)">
+                  <span>🛡</span><small>KHIÊN</small><b>1⚡</b>
+                </button>
+                <button type="button" class="sw-skill-tile" id="boss-skill-cut" data-boss-skill="cut" title="Chém bỏ 2 đáp án sai (Tốn 1⚡)">
+                  <span>🔍</span><small>50/50</small><b>1⚡</b>
+                </button>
+              </div>
             </div>
 
-            <div class="boss-skills-bar">
-              <button type="button" class="boss-skill-btn" id="boss-skill-double" data-boss-skill="double">🔥 Nhất Kích ×2 (2⚡)</button>
-              <button type="button" class="boss-skill-btn" id="boss-skill-shield" data-boss-skill="shield">🛡 Hộ Thể Khiên (1⚡)</button>
-              <button type="button" class="boss-skill-btn" id="boss-skill-cut" data-boss-skill="cut">🔍 Trảm 50/50 (1⚡)</button>
+            <!-- Tactical Holo Word Prompt & Answer Choices -->
+            <div class="sw-duel-deck">
+              <div class="boss-prompt-box sw-prompt-card" id="boss-prompt-card">
+                <span class="boss-weak-tag" id="boss-weak-tag" hidden>弱点 ĐIỂM YẾU · ×1.5 CRIT DMG</span>
+                <strong id="boss-word" lang="ja"></strong>
+                <small id="boss-reading" lang="ja"></small>
+              </div>
+              <div class="quiz-options sw-duel-options" id="boss-options"></div>
+              <p class="quiz-feedback boss-feedback sw-duel-feedback" id="boss-feedback" aria-live="polite"></p>
             </div>
-
-            <div class="quiz-options" id="boss-options"></div>
-            <p class="quiz-feedback boss-feedback" id="boss-feedback" aria-live="polite"></p>
           </div>
         </div>
 
@@ -593,6 +734,8 @@
       </div>
     </div>
   </div>
+
+  <div class="study-studio-panel" id="study-studio-panel" hidden></div>
 
   <div class="rewards-panel" id="rewards-panel" hidden></div>
 </section>

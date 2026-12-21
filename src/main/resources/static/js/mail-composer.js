@@ -225,35 +225,32 @@ function generateTemplateMail() {
 async function generateMailWithAi(event) {
   event.preventDefault();
   const btn = $("#mail-ai-btn");
-  btn.disabled = true;
-  btn.textContent = "OpenAI đang soạn mail…";
   toast("OpenAI đang soạn mail chuẩn văn phong Nhật…", "info", 0);
 
-  try {
-    const scenarioSelect = $("#mail-scenario");
-    const scenarioLabel = scenarioSelect?.options[scenarioSelect.selectedIndex]?.text || "";
-    const result = await api("/api/mail/generate", {
-      method: "POST",
-      body: JSON.stringify({
-        category: mailState.category,
-        scenario: scenarioLabel,
-        politeness: mailState.politeness,
-        recipientName: $("#mail-recipient-name").value.trim(),
-        recipientOrg: $("#mail-recipient-org").value.trim(),
-        senderName: $("#mail-sender-name").value.trim(),
-        senderOrg: $("#mail-sender-org").value.trim(),
-        scheduleInfo: $("#mail-schedule").value.trim(),
-        details: $("#mail-details").value.trim()
-      })
-    });
-    renderMailResult(result);
-    toast("OpenAI đã soạn xong email tiếng Nhật!", "success");
-  } catch (error) {
-    toast(error.message, "error");
-  } finally {
-    btn.disabled = false;
-    btn.innerHTML = "✦ Soạn &amp; trau chuốt bằng OpenAI";
-  }
+  await withButtonLoading(btn, "OpenAI đang soạn mail…", async () => {
+    try {
+      const scenarioSelect = $("#mail-scenario");
+      const scenarioLabel = scenarioSelect?.options[scenarioSelect.selectedIndex]?.text || "";
+      const result = await api("/api/mail/generate", {
+        method: "POST",
+        body: JSON.stringify({
+          category: mailState.category,
+          scenario: scenarioLabel,
+          politeness: mailState.politeness,
+          recipientName: $("#mail-recipient-name").value.trim(),
+          recipientOrg: $("#mail-recipient-org").value.trim(),
+          senderName: $("#mail-sender-name").value.trim(),
+          senderOrg: $("#mail-sender-org").value.trim(),
+          scheduleInfo: $("#mail-schedule").value.trim(),
+          details: $("#mail-details").value.trim()
+        })
+      });
+      renderMailResult(result);
+      toast("OpenAI đã soạn xong email tiếng Nhật!", "success");
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  });
 }
 
 function renderMailResult(data) {
