@@ -8,6 +8,7 @@ import com.example.it_jp_interview_server.repository.VocabularyBookRepository;
 import com.example.it_jp_interview_server.repository.VocabularyEntryRepository;
 import com.example.it_jp_interview_server.repository.StudyRoomMemberRepository;
 import com.example.it_jp_interview_server.repository.StudyRoomRepository;
+import com.example.it_jp_interview_server.repository.UserNotificationRepository;
 import com.example.it_jp_interview_server.repository.CommunityCommentRepository;
 import com.example.it_jp_interview_server.repository.CommunityFollowRepository;
 import com.example.it_jp_interview_server.repository.CommunityPostReactionRepository;
@@ -98,6 +99,9 @@ class ItJpInterviewServerApplicationTests {
     private StudyRoomMemberRepository studyRoomMemberRepository;
 
     @Autowired
+    private UserNotificationRepository userNotificationRepository;
+
+    @Autowired
     private ObjectMapper objectMapper;
 
     @Autowired
@@ -114,6 +118,7 @@ class ItJpInterviewServerApplicationTests {
         communityPostRepository.deleteAll();
         studyRoomMemberRepository.deleteAll();
         studyRoomRepository.deleteAll();
+        userNotificationRepository.deleteAll();
         bookRepository.deleteAll();
         vocabularyRepository.deleteAll();
         loginActivityRepository.deleteAll();
@@ -723,12 +728,34 @@ class ItJpInterviewServerApplicationTests {
                 .andExpect(jsonPath("$.isPublic").value(true))
                 .andExpect(jsonPath("$.entryCount").value(1));
 
+        MvcResult createdSecond = mockMvc.perform(post("/api/vocabulary/books")
+                        .session(session)
+                        .header("X-CSRF-TOKEN", csrfToken)
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"name":"JLPT N2 IT","isPublic":true}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.isPublic").value(true))
+                .andReturn();
+        long secondBookId = objectMapper.readTree(createdSecond.getResponse().getContentAsString()).path("id").asLong();
+
+        Long ownerId = userRepository.findByEmail("books@example.com").orElseThrow().getId();
+
         mockMvc.perform(get("/api/community/books").param("q", "JLPT"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].name").value("JLPT N3"));
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].ownerId").value(ownerId))
+                .andExpect(jsonPath("$[0].usageCount").value(0));
         mockMvc.perform(get("/api/community/books/" + bookId))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.entries[0].japanese").value("改善"));
+                .andExpect(jsonPath("$.entries[0].japanese").value("改善"))
+                .andExpect(jsonPath("$.book.authorPublicBookCount").value(2));
+        mockMvc.perform(get("/api/community/authors/" + ownerId + "/books"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.authorId").value(ownerId))
+                .andExpect(jsonPath("$.publicBookCount").value(2))
+                .andExpect(jsonPath("$.books.length()").value(2));
 
         MvcResult learnerRegistration = register("learner-books@example.com");
         JsonNode learnerSessionBody = objectMapper.readTree(learnerRegistration.getResponse().getContentAsString());
@@ -741,6 +768,7 @@ class ItJpInterviewServerApplicationTests {
                         .content("{}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.copiedCount").value(1))
+                .andExpect(jsonPath("$.sourceUsageCount").value(1))
                 .andExpect(jsonPath("$.book.name").value("JLPT N3 (bản sao)"));
         mockMvc.perform(get("/api/vocabulary").session(learnerSession))
                 .andExpect(status().isOk())
@@ -750,6 +778,55 @@ class ItJpInterviewServerApplicationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].name").value("JLPT N3 (bản sao)"));
 
+        // Popular sort prioritizes the book saved by other user, and usageCount persists on author's view
+        mockMvc.perform(get("/api/community/books").param("sort", "popular").session(learnerSession))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(bookId))
+                .andExpect(jsonPath("$[0].usageCount").value(1))
+                .andExpect(jsonPath("$[0].savedByMe").value(true));
+
+        // Author receives notification when another user saves their public book
+        mockMvc.perform(get("/api/dashboard").session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.unreadNotificationCount").value(1));
+        MvcResult notifRes = mockMvc.perform(get("/api/notifications").session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.unreadCount").value(1))
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].type").value("BOOK_SAVED"))
+                .andExpect(jsonPath("$.items[0].referenceId").value(bookId))
+                .andExpect(jsonPath("$.items[0].isRead").value(false))
+                .andReturn();
+        long notifId = objectMapper.readTree(notifRes.getResponse().getContentAsString())
+                .path("items").get(0).path("id").asLong();
+
+        // Learner cannot mark author's notification as read
+        mockMvc.perform(post("/api/notifications/" + notifId + "/read")
+                        .session(learnerSession)
+                        .header("X-CSRF-TOKEN", learnerCsrf)
+                        .contentType(APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isNotFound());
+
+        // Author marks notification read
+        mockMvc.perform(post("/api/notifications/" + notifId + "/read")
+                        .session(session)
+                        .header("X-CSRF-TOKEN", csrfToken)
+                        .contentType(APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.isRead").value(true))
+                .andExpect(jsonPath("$.unreadCount").value(0));
+
+        // Making books private hides both from public catalog
+        mockMvc.perform(post("/api/vocabulary/books/" + secondBookId + "/visibility")
+                        .session(session)
+                        .header("X-CSRF-TOKEN", csrfToken)
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"isPublic":false}
+                                """))
+                .andExpect(status().isOk());
         mockMvc.perform(post("/api/vocabulary/books/" + bookId + "/visibility")
                         .session(session)
                         .header("X-CSRF-TOKEN", csrfToken)
@@ -764,6 +841,10 @@ class ItJpInterviewServerApplicationTests {
         mockMvc.perform(get("/api/community/books"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(0));
+        mockMvc.perform(get("/api/community/authors/" + ownerId + "/books"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.publicBookCount").value(0))
+                .andExpect(jsonPath("$.books.length()").value(0));
     }
 
     @Test

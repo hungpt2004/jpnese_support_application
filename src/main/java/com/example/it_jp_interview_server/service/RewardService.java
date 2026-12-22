@@ -527,7 +527,8 @@ public class RewardService {
         if (gameMode == null) return "speed-quiz";
         return switch (gameMode.trim().toLowerCase()) {
             case "typing-sprint", "kana-scramble", "speed-quiz", "match-pairs",
-                    "meteor-defense", "boss-battle", "audio-blitz", "memory-palace" -> gameMode.trim().toLowerCase();
+                    "meteor-defense", "boss-battle", "audio-blitz", "memory-palace",
+                    "adaptive-learn", "dictation", "kanji-hira", "quizlet-test" -> gameMode.trim().toLowerCase();
             default -> "speed-quiz";
         };
     }
@@ -537,8 +538,8 @@ public class RewardService {
             case "meteor-defense" -> 16;
             case "typing-sprint" -> 15;
             case "boss-battle" -> 13;
-            case "kana-scramble", "audio-blitz" -> 12;
-            case "speed-quiz", "memory-palace" -> 10;
+            case "kana-scramble", "audio-blitz", "dictation", "kanji-hira", "quizlet-test" -> 12;
+            case "speed-quiz", "memory-palace", "adaptive-learn" -> 10;
             case "match-pairs" -> 8;
             default -> 8;
         };
@@ -553,6 +554,10 @@ public class RewardService {
             case "typing-sprint" -> "Gõ cứu núi";
             case "kana-scramble" -> "Đảo chữ";
             case "match-pairs" -> "Ghép cặp";
+            case "adaptive-learn" -> "Học thích ứng";
+            case "dictation" -> "Nghe chép chính tả";
+            case "kanji-hira" -> "Kanji → Hiragana";
+            case "quizlet-test" -> "Kiểm tra Quizlet";
             default -> "Phản xạ nhanh";
         };
     }

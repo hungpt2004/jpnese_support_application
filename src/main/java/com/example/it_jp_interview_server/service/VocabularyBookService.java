@@ -134,7 +134,10 @@ public class VocabularyBookService {
         summary.put("partialCount", partialCount);
         summary.put("unlearnedCount", unlearnedCount);
         summary.put("masteryPercent", masteryPercent);
+        summary.put("ownerId", book.getUserId());
         summary.put("ownerName", ownerName);
+        summary.put("usageCount", book.getUsageCount());
+        summary.put("sourceBookId", book.getSourceBookId());
         summary.put("createdAt", book.getCreatedAt());
         return summary;
     }

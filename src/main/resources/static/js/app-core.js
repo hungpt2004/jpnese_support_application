@@ -1,6 +1,10 @@
 const state = {
   authenticated: false,
   name: "",
+  email: "",
+  avatarUrl: "",
+  authProvider: "LOCAL",
+  googleClientId: "",
   csrfToken: "",
   vocabulary: [],
   vocabularyBooks: [],
@@ -199,7 +203,7 @@ async function loadPageFragments() {
   const pageNames = ["home", "ai-tutor", "study-rooms", "kaiwa", "vocabulary", "translation", "community", "interview", "mail", "nippo", "conversation", "keigo"];
   const resources = ["landing", "shared-ui", ...pageNames];
   const fragments = await Promise.all(resources.map(async (name) => {
-    const response = await fetch(`/pages/${name}.html?v=20261222-4`, { credentials: "same-origin" });
+    const response = await fetch(`/pages/${name}.html?v=20261222-7`, { credentials: "same-origin" });
     if (!response.ok) throw new Error(`Không thể tải giao diện ${name} (${response.status}).`);
     return [name, await response.text()];
   }));
@@ -259,30 +263,61 @@ function showApplication() {
   $(".app-shell").hidden = false;
 }
 
+function renderUserAvatar(container, displayName, avatarUrl) {
+  if (!container) return;
+  const fallbackChar = (displayName || "K").trim().charAt(0).toUpperCase() || "K";
+  const safeUrl = typeof avatarUrl === "string" && avatarUrl.startsWith("https://") ? avatarUrl : "";
+  if (!safeUrl) {
+    container.classList.remove("has-photo");
+    container.textContent = fallbackChar;
+    return;
+  }
+  container.classList.add("has-photo");
+  container.innerHTML = `<img src="${escapeHtml(safeUrl)}" alt="${escapeHtml(displayName || "Avatar")}" referrerpolicy="no-referrer">`;
+  const img = container.querySelector("img");
+  if (img) {
+    img.addEventListener("error", () => {
+      container.classList.remove("has-photo");
+      container.textContent = fallbackChar;
+    }, { once: true });
+  }
+}
+
 function setAuthenticated(session) {
   state.authenticated = Boolean(session.authenticated);
   state.name = session.name || "";
+  if (session.email !== undefined) state.email = session.email || "";
+  state.avatarUrl = state.authenticated ? (session.avatarUrl || "") : "";
+  if (session.authProvider) state.authProvider = session.authProvider;
+  if (session.googleClientId !== undefined) state.googleClientId = session.googleClientId || "";
   state.csrfToken = session.csrfToken || "";
   const label = state.authenticated ? state.name : "Khách";
   $("#profile-name").textContent = label;
-  $("#profile-subtitle").textContent = state.authenticated ? "Không gian học của bạn" : "Đăng nhập để đồng bộ";
-  $("#avatar").textContent = state.authenticated ? label.trim().charAt(0).toUpperCase() : "K";
+  $("#profile-subtitle").textContent = state.authenticated ? (state.email || "Không gian học của bạn") : "Đăng nhập để đồng bộ";
+  renderUserAvatar($("#avatar"), label, state.avatarUrl);
   $("#welcome-name").textContent = state.authenticated ? label : "người học";
   $("#auth-button").textContent = state.authenticated ? "Đăng xuất" : "Đăng nhập";
   const topbarPointsBtn = $("#topbar-points-btn");
   if (topbarPointsBtn) topbarPointsBtn.hidden = !state.authenticated;
+  const topbarNotifWrap = $("#topbar-notif-wrap");
+  if (topbarNotifWrap) topbarNotifWrap.hidden = !state.authenticated;
   const badgeChip = $("#profile-badge-chip");
   if (badgeChip && !state.authenticated) {
     badgeChip.hidden = true;
     badgeChip.textContent = "";
   }
+  window.initGoogleSignInUi?.();
   if (state.authenticated) {
     showApplication();
     window.kotobaRealtime?.connect();
     loadDashboard();
     if (typeof loadRewardsSummary === "function") loadRewardsSummary();
+    if (typeof loadNotifications === "function") loadNotifications(true);
   }
   else {
+    state.email = "";
+    state.authProvider = "LOCAL";
+    window.hideProfileModal?.();
     window.kotobaRealtime?.disconnect();
     hideLogoutConfirmation();
     $("#landing-page").hidden = false;
@@ -295,6 +330,8 @@ function setAuthenticated(session) {
     state.vocabulary = [];
     if ($("#rank-profile-panel")) { $("#rank-profile-panel").hidden = true; $("#rank-profile-panel").innerHTML = ""; }
     if (typeof resetRewardsUi === "function") resetRewardsUi();
+    if (typeof resetNotificationsUi === "function") resetNotificationsUi();
+    if (typeof resetCelebrationTracking === "function") resetCelebrationTracking();
     resetAiChat(null);
     $("#ai-conversation-list").innerHTML = `<p class="ai-history-empty">Các cuộc trò chuyện của bạn sẽ hiện ở đây.</p>`;
     renderVocabulary();
@@ -308,7 +345,7 @@ async function init() {
     await loadPageFragments();
     $("#today-label").textContent = new Intl.DateTimeFormat("vi-VN", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
     initScrollReveal();
-    $("#profile-button").addEventListener("click", () => state.authenticated ? requestLogoutConfirmation() : showAuth());
+    $("#profile-button").addEventListener("click", () => state.authenticated ? window.openProfileModal?.() : showAuth());
     try {
       const session = await sessionPromise;
       if (session && session.__error) throw session.__error;
@@ -421,7 +458,9 @@ function bindEvents() {
     interviewNavToggle.setAttribute("aria-expanded", "false");
   });
   document.querySelectorAll(".landing-nav a, .landing-footer a, .landing-hero-actions a").forEach((link) => link.addEventListener("click", (event) => {
-    const target = document.querySelector(link.getAttribute("href"));
+    const href = link.getAttribute("href") || "";
+    if (!href.startsWith("#") || href.length < 2) return;
+    const target = document.querySelector(href);
     if (target) {
       event.preventDefault();
       const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -443,20 +482,32 @@ function bindEvents() {
     openVocabularyAdd();
   }));
   $("#add-word-button")?.addEventListener("click", openVocabularyAdd);
+  $("#open-community-books-btn")?.addEventListener("click", () => {
+    navigate("community");
+    selectCommunityTab("books");
+  });
   $("#vocab-add-close")?.addEventListener("click", closeVocabularyAdd);
   $("#vocabulary-form")?.addEventListener("submit", saveVocabulary);
   $("#book-create-form")?.addEventListener("submit", createVocabularyBook);
   $("#my-books-list")?.addEventListener("click", handleMyBooksClick);
-  $("#community-search-form").addEventListener("submit", (event) => {
+  $("#community-search-form")?.addEventListener("submit", (event) => {
     event.preventDefault();
-    loadCommunityBooks($("#community-search").value);
+    loadCommunityBooks($("#community-search")?.value || "");
   });
-  $("#community-book-grid").addEventListener("click", (event) => {
-    const button = event.target.closest("[data-community-book]");
-    if (button) openCommunityBook(button.dataset.communityBook, button);
-  });
-  $("#community-book-content").addEventListener("click", saveCommunityBook);
+  document.querySelectorAll("[data-community-sort]").forEach((btn) => btn.addEventListener("click", () => {
+    setCommunityBookSort?.(btn.dataset.communitySort);
+    if (typeof communityBooksUi !== "undefined" && communityBooksUi.activeAuthorId && !$("#community-author-profile")?.hidden) {
+      openAuthorBooks(communityBooksUi.activeAuthorId);
+    } else {
+      loadCommunityBooks($("#community-search")?.value || "");
+    }
+  }));
+  $("#community-book-grid")?.addEventListener("click", (event) => handleCommunityBooksClick?.(event));
+  $("#community-author-books-grid")?.addEventListener("click", (event) => handleCommunityBooksClick?.(event));
+  $("#community-book-content")?.addEventListener("click", (event) => handleCommunityBooksClick?.(event));
+  $("#community-author-back")?.addEventListener("click", () => loadCommunityBooks($("#community-search")?.value || ""));
   bindCommunityEvents();
+  bindNotificationEvents?.();
   $("#ai-chat-form").addEventListener("submit", sendAiMessage);
   $("#ai-chat-input").addEventListener("keydown", (event) => {
     if (event.key === "Enter" && !event.shiftKey) {
@@ -506,17 +557,25 @@ function bindEvents() {
   $("#room-timer-minutes").addEventListener("change", () => {
     if (!state.roomTimerRunning) state.roomTimerCanContinue = false;
   });
-  $("#community-back").addEventListener("click", () => {
-    $("#community-book-detail").hidden = true;
-    $("#community-library").hidden = false;
+  $("#community-back")?.addEventListener("click", () => {
+    if (typeof goBackFromCommunityBookDetail === "function") goBackFromCommunityBookDetail();
+    else {
+      if ($("#community-book-detail")) $("#community-book-detail").hidden = true;
+      if ($("#community-library")) $("#community-library").hidden = false;
+    }
   });
   $("#file-input").addEventListener("change", importVocabulary);
   document.querySelectorAll("[data-add-mode]").forEach((button) => button.addEventListener("click", () => setVocabularyAddMode(button.dataset.addMode)));
   $("#vocabulary-ai-form").addEventListener("submit", buildAiPreview);
   $("#import-add-row").addEventListener("click", () => {
     if (!state.pendingImport) return;
-    state.pendingImport.entries = readImportPreviewEntries();
-    state.pendingImport.entries.push({ japanese: "", reading: "", hanViet: "", vietnamese: "", example: "" });
+    const list = state.pendingImport.entries || (state.pendingImport.entries = []);
+    list.push({ japanese: "", reading: "", hanViet: "", vietnamese: "", example: "" });
+    state.pendingImport.search = "";
+    state.pendingImport.onlyMissing = false;
+    state.pendingImport.page = Math.max(1, Math.ceil(list.length / (state.pendingImport.pageSize || 50)));
+    if ($("#import-preview-search")) $("#import-preview-search").value = "";
+    if ($("#import-preview-missing-only")) $("#import-preview-missing-only").checked = false;
     renderImportPreview();
   });
   $("#import-cancel").addEventListener("click", closeImportPreview);
@@ -582,6 +641,7 @@ function bindEvents() {
     if (!button) return;
     setQuestionCategory(button.dataset.category);
   });
+  if (typeof bindProfileAndGoogleAuthEvents === "function") bindProfileAndGoogleAuthEvents();
   if (typeof bindVocabGameEvents === "function") bindVocabGameEvents();
   if (typeof bindStudyRoomExtras === "function") bindStudyRoomExtras();
   if (typeof bindKaiwaEvents === "function") bindKaiwaEvents();
@@ -657,7 +717,10 @@ function navigate(view) {
     if (typeof loadInterviewAiStatus === "function") loadInterviewAiStatus();
     if (typeof loadInterviewProgress === "function") loadInterviewProgress();
   }
-  if (view === "home" && typeof initHomeQuoteCard === "function") initHomeQuoteCard();
+  if (view === "home") {
+    if (typeof initHomeQuoteCard === "function") initHomeQuoteCard();
+    if (typeof refreshDashboardStats === "function") refreshDashboardStats({ triggerCelebration: false });
+  }
 }
 
 function showAuth() {
@@ -685,6 +748,25 @@ function setAuthMode(mode) {
   $("#auth-submit").innerHTML = registering ? "Tạo tài khoản <span>→</span>" : "Đăng nhập <span>→</span>";
 }
 
+function applySuccessfulAuthSession(session, message) {
+  setAuthenticated(session);
+  hideAuth();
+  if (state.pendingView) {
+    const destination = state.pendingView;
+    const category = state.pendingCategory;
+    state.pendingView = "";
+    state.pendingCategory = "";
+    navigate(destination);
+    if (destination === "interview" && category) setQuestionCategory(category);
+    if (destination === "vocabulary" && state.pendingDictionaryWord) {
+      $("#vocabulary-form [name='japanese']").value = state.pendingDictionaryWord;
+      $("#vocabulary-form [name='japanese']").focus();
+      state.pendingDictionaryWord = "";
+    }
+  }
+  toast(message, "success");
+}
+
 async function submitAuth(event) {
   event.preventDefault();
   const formEl = event.currentTarget;
@@ -703,22 +785,7 @@ async function submitAuth(event) {
   await withButtonLoading(submitBtn, isRegister ? "Đang tạo tài khoản…" : "Đang đăng nhập…", async () => {
     try {
       const session = await api(path, { method: "POST", body: JSON.stringify(body) });
-      setAuthenticated(session);
-      hideAuth();
-      if (state.pendingView) {
-        const destination = state.pendingView;
-        const category = state.pendingCategory;
-        state.pendingView = "";
-        state.pendingCategory = "";
-        navigate(destination);
-        if (destination === "interview" && category) setQuestionCategory(category);
-        if (destination === "vocabulary" && state.pendingDictionaryWord) {
-          $("#vocabulary-form [name='japanese']").value = state.pendingDictionaryWord;
-          $("#vocabulary-form [name='japanese']").focus();
-          state.pendingDictionaryWord = "";
-        }
-      }
-      toast(isRegister ? "Tài khoản đã sẵn sàng. よろしくお願いします！" : "Đăng nhập thành công.", "success");
+      applySuccessfulAuthSession(session, isRegister ? "Tài khoản đã sẵn sàng. よろしくお願いします！" : "Đăng nhập thành công.");
     } catch (error) {
       toast(error.message, "error");
     } finally {
@@ -755,10 +822,14 @@ async function performLogout(triggerBtn = $("#logout-confirm-yes")) {
   });
 }
 
-async function loadDashboard() {
+async function loadDashboard({ triggerCelebration = false, allowDailyFlame = true } = {}) {
   setBoxLoading($("#rank-profile-panel"), true);
   try {
     const dashboard = await api("/api/dashboard");
+    if (typeof window.syncDashboardState === "function") {
+      window.syncDashboardState(dashboard, { triggerCelebration, allowDailyFlame });
+      return dashboard;
+    }
     $("#vocabulary-count").textContent = dashboard.vocabularyCount;
     $("#nav-count").textContent = dashboard.vocabularyCount;
     $("#question-count").textContent = dashboard.questions;
@@ -779,6 +850,8 @@ async function loadDashboard() {
         badgeChip.hidden = true;
       }
     }
+    const unreadNotifs = Number(dashboard.unreadNotificationCount) || 0;
+    if (typeof updateNotificationBadge === "function") updateNotificationBadge(unreadNotifs);
     renderLoginStreak(dashboard.streak);
     if (typeof window.renderRankProfileCard === "function") {
       window.renderRankProfileCard(dashboard.rankInfo, dashboard.name, dashboard.streak);
@@ -786,9 +859,10 @@ async function loadDashboard() {
     if ($("#home-streak-pill") && dashboard.streak) {
       $("#home-streak-pill").textContent = Number(dashboard.streak.currentStreak) || 0;
     }
-    // Load vocabulary lazily when the user opens Từ vựng (dashboard already shows total count)
+    return dashboard;
   } catch (error) {
     toast(error.message, "error");
+    return null;
   } finally {
     setBoxLoading($("#rank-profile-panel"), false);
   }

@@ -7,15 +7,14 @@ import org.apache.pdfbox.text.PDFTextStripper;
 import org.apache.pdfbox.text.TextPosition;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
-import org.w3c.dom.Document;
-import org.w3c.dom.Element;
-import org.w3c.dom.NodeList;
-
-import javax.xml.parsers.DocumentBuilder;
-import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.stream.XMLInputFactory;
+import javax.xml.stream.XMLStreamConstants;
+import javax.xml.stream.XMLStreamReader;
+import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.StringReader;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
@@ -48,8 +47,9 @@ public class VocabularyImportService {
         }
     }
 
-    private static final long MAX_FILE_SIZE = 5 * 1024 * 1024;
-    private static final int MAX_ROWS = 500;
+    private static final long MAX_FILE_SIZE = 20L * 1024 * 1024;
+    private static final int MAX_ROWS = 20_000;
+    private static final int MAX_TEXT_CHARS = 10_000_000;
     private static final int MAX_COLS = 15;
 
     private static final Pattern JAPANESE = Pattern.compile("[\\u3040-\\u30ff\\u3400-\\u9fff]");
@@ -73,7 +73,7 @@ public class VocabularyImportService {
 
     public ImportResult previewFile(Long userId, MultipartFile file, String setName, boolean useAi) throws IOException {
         if (file.isEmpty() || file.getSize() > MAX_FILE_SIZE) {
-            throw new IllegalArgumentException("Chọn file không rỗng và nhỏ hơn 5 MB.");
+            throw new IllegalArgumentException("Chọn file không rỗng và nhỏ hơn 20 MB.");
         }
         String name = file.getOriginalFilename() == null ? "" : file.getOriginalFilename().toLowerCase(Locale.ROOT);
         List<List<String>> rows;
@@ -89,16 +89,16 @@ public class VocabularyImportService {
                 stripper.setSortByPosition(true);
                 content = stripper.getText(document);
             }
-            if (content.length() > 250_000) {
-                throw new IllegalArgumentException("Nội dung file vượt quá giới hạn xử lý.");
+            if (content.length() > MAX_TEXT_CHARS) {
+                throw new IllegalArgumentException("Nội dung file vượt quá giới hạn xử lý (10 triệu ký tự).");
             }
             ParsedTextRows parsed = parseTextRows(content, '\t');
             rows = parsed.rows();
             delimiterLabel = "PDF";
         } else if (name.endsWith(".csv") || name.endsWith(".tsv") || name.endsWith(".txt")) {
             String content = decodeTextBytes(file.getBytes());
-            if (content.length() > 250_000) {
-                throw new IllegalArgumentException("Nội dung file vượt quá giới hạn xử lý.");
+            if (content.length() > MAX_TEXT_CHARS) {
+                throw new IllegalArgumentException("Nội dung file vượt quá giới hạn xử lý (10 triệu ký tự).");
             }
             char forcedDelim = name.endsWith(".tsv") ? '\t' : '\0';
             ParsedTextRows parsed = parseTextRows(content, forcedDelim);
@@ -155,8 +155,7 @@ public class VocabularyImportService {
         }
 
         List<VocabularyEntry> entries = new ArrayList<>();
-        Set<String> existingWords = new HashSet<>(vocabularyRepository.findAllByUserIdOrderByCreatedAtDesc(userId)
-                .stream().map(entry -> normalizeJapanese(entry.getJapanese()).toLowerCase(Locale.ROOT)).toList());
+        Set<String> existingWords = new HashSet<>(vocabularyRepository.findNormalizedJapaneseByUserId(userId));
         int duplicatesSkipped = 0;
         int firstDataRow = hasHeader ? 1 : 0;
         String resolvedSet = limit(setName == null || setName.isBlank() ? "Từ vựng đã nhập" : setName.trim(), 100);
@@ -191,7 +190,12 @@ public class VocabularyImportService {
 
     public ImportResult importFile(Long userId, MultipartFile file, String setName, boolean useAi) throws IOException {
         ImportResult preview = previewFile(userId, file, setName, useAi);
-        List<VocabularyEntry> savedEntries = preview.entries().stream().map(vocabularyRepository::save).toList();
+        List<VocabularyEntry> all = preview.entries();
+        List<VocabularyEntry> savedEntries = new ArrayList<>(all.size());
+        for (int start = 0; start < all.size(); start += 500) {
+            List<VocabularyEntry> chunk = all.subList(start, Math.min(all.size(), start + 500));
+            savedEntries.addAll(vocabularyRepository.saveAll(chunk));
+        }
         return new ImportResult(
                 savedEntries, preview.duplicatesSkipped(), preview.rawHeaders(), preview.rawRows(),
                 preview.hasHeader(), preview.columnMapping(), preview.detectionSource(), preview.delimiterLabel()
@@ -427,13 +431,16 @@ public class VocabularyImportService {
         return new String(bytes, cs);
     }
 
-    private static ParsedTextRows parseTextRows(String content, char forcedDelimiter) {
+    private static ParsedTextRows parseTextRows(String content, char forcedDelimiter) throws IOException {
         List<String> nonEmpty = new ArrayList<>();
-        for (String line : content.replace("\uFEFF", "").split("\\R")) {
-            if (nonEmpty.size() >= MAX_ROWS + 1) break;
-            String trimmed = line.trim();
-            if (trimmed.isEmpty() || trimmed.startsWith("#")) continue;
-            nonEmpty.add(trimmed);
+        try (BufferedReader reader = new BufferedReader(new StringReader(content))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (nonEmpty.size() >= MAX_ROWS + 1) break;
+                String trimmed = line.replace("\uFEFF", "").trim();
+                if (trimmed.isEmpty() || trimmed.startsWith("#")) continue;
+                nonEmpty.add(trimmed);
+            }
         }
         if (nonEmpty.isEmpty()) {
             return new ParsedTextRows(List.of(), "CSV");
@@ -548,80 +555,140 @@ public class VocabularyImportService {
     }
 
     private static byte[] readAllBytesLimited(InputStream is) throws IOException {
-        return is.readNBytes(2_500_000);
+        return is.readNBytes(25_000_000);
     }
 
-    private static Document parseSecureXml(byte[] xmlBytes) throws Exception {
-        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
-        factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
-        factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
-        factory.setExpandEntityReferences(false);
-        DocumentBuilder builder = factory.newDocumentBuilder();
-        return builder.parse(new ByteArrayInputStream(xmlBytes));
+    private static XMLInputFactory createSecureXmlInputFactory() {
+        XMLInputFactory factory = XMLInputFactory.newInstance();
+        factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
+        factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
+        return factory;
     }
 
     private static List<String> parseSharedStringsXml(byte[] xmlBytes) throws Exception {
-        Document doc = parseSecureXml(xmlBytes);
-        NodeList sis = doc.getElementsByTagName("si");
-        List<String> strings = new ArrayList<>(sis.getLength());
-        for (int i = 0; i < sis.getLength(); i++) {
-            Element si = (Element) sis.item(i);
-            NodeList ts = si.getElementsByTagName("t");
-            StringBuilder sb = new StringBuilder();
-            for (int j = 0; j < ts.getLength(); j++) {
-                sb.append(ts.item(j).getTextContent());
+        List<String> strings = new ArrayList<>();
+        XMLStreamReader reader = createSecureXmlInputFactory().createXMLStreamReader(new ByteArrayInputStream(xmlBytes));
+        boolean inSi = false;
+        boolean inText = false;
+        StringBuilder current = new StringBuilder();
+        try {
+            while (reader.hasNext()) {
+                int event = reader.next();
+                if (event == XMLStreamConstants.START_ELEMENT) {
+                    String tag = reader.getLocalName();
+                    if ("si".equals(tag)) {
+                        inSi = true;
+                        current.setLength(0);
+                    } else if (inSi && "t".equals(tag)) {
+                        inText = true;
+                    }
+                } else if (inText && (event == XMLStreamConstants.CHARACTERS || event == XMLStreamConstants.CDATA)) {
+                    current.append(reader.getText());
+                } else if (event == XMLStreamConstants.END_ELEMENT) {
+                    String tag = reader.getLocalName();
+                    if ("t".equals(tag)) {
+                        inText = false;
+                    } else if ("si".equals(tag) && inSi) {
+                        strings.add(current.toString());
+                        inSi = false;
+                    }
+                }
             }
-            strings.add(sb.toString());
+        } finally {
+            reader.close();
         }
         return strings;
     }
 
     private static List<List<String>> parseWorksheetXml(byte[] xmlBytes, List<String> sharedStrings) throws Exception {
-        Document doc = parseSecureXml(xmlBytes);
-        NodeList rowNodes = doc.getElementsByTagName("row");
         List<List<String>> rows = new ArrayList<>();
-        for (int r = 0; r < rowNodes.getLength() && rows.size() < MAX_ROWS + 1; r++) {
-            Element rowEl = (Element) rowNodes.item(r);
-            NodeList cellNodes = rowEl.getElementsByTagName("c");
-            Map<Integer, String> colMap = new HashMap<>();
-            int maxCol = -1;
-            int sequentialCol = 0;
-            for (int c = 0; c < cellNodes.getLength(); c++) {
-                Element cell = (Element) cellNodes.item(c);
-                int colIdx = parseCellColIndex(cell.getAttribute("r"), sequentialCol);
-                sequentialCol = colIdx + 1;
-                if (colIdx >= MAX_COLS) continue;
+        XMLStreamReader reader = createSecureXmlInputFactory().createXMLStreamReader(new ByteArrayInputStream(xmlBytes));
+        boolean inRow = false;
+        boolean inCell = false;
+        boolean inInlineStr = false;
+        boolean inTextTag = false;
+        boolean inValueTag = false;
+        Map<Integer, String> colMap = new HashMap<>();
+        int maxCol = -1;
+        int sequentialCol = 0;
+        int currentColIdx = -1;
+        String currentType = "";
+        StringBuilder textBuf = new StringBuilder();
 
-                String type = cell.getAttribute("t");
-                String val = "";
-                if ("inlineStr".equals(type)) {
-                    NodeList ts = cell.getElementsByTagName("t");
-                    if (ts.getLength() > 0) val = ts.item(0).getTextContent();
-                } else {
-                    NodeList vs = cell.getElementsByTagName("v");
-                    if (vs.getLength() > 0) {
-                        String raw = vs.item(0).getTextContent();
-                        if ("s".equals(type)) {
-                            int idx = Integer.parseInt(raw.trim());
-                            val = (idx >= 0 && idx < sharedStrings.size()) ? sharedStrings.get(idx) : "";
-                        } else {
-                            val = raw;
+        try {
+            while (reader.hasNext()) {
+                int event = reader.next();
+                if (event == XMLStreamConstants.START_ELEMENT) {
+                    String tag = reader.getLocalName();
+                    if ("row".equals(tag)) {
+                        if (rows.size() >= MAX_ROWS + 1) break;
+                        inRow = true;
+                        colMap.clear();
+                        maxCol = -1;
+                        sequentialCol = 0;
+                    } else if (inRow && "c".equals(tag)) {
+                        inCell = true;
+                        String ref = reader.getAttributeValue(null, "r");
+                        currentType = reader.getAttributeValue(null, "t");
+                        if (currentType == null) currentType = "";
+                        currentColIdx = parseCellColIndex(ref, sequentialCol);
+                        sequentialCol = currentColIdx + 1;
+                        textBuf.setLength(0);
+                    } else if (inCell && "is".equals(tag)) {
+                        inInlineStr = true;
+                    } else if (inCell && "t".equals(tag) && (inInlineStr || "inlineStr".equals(currentType))) {
+                        inTextTag = true;
+                        textBuf.setLength(0);
+                    } else if (inCell && "v".equals(tag)) {
+                        inValueTag = true;
+                        textBuf.setLength(0);
+                    }
+                } else if ((inTextTag || inValueTag)
+                        && (event == XMLStreamConstants.CHARACTERS || event == XMLStreamConstants.CDATA)) {
+                    textBuf.append(reader.getText());
+                } else if (event == XMLStreamConstants.END_ELEMENT) {
+                    String tag = reader.getLocalName();
+                    if ("t".equals(tag) && inTextTag) {
+                        inTextTag = false;
+                    } else if ("v".equals(tag) && inValueTag) {
+                        inValueTag = false;
+                    } else if ("is".equals(tag)) {
+                        inInlineStr = false;
+                    } else if ("c".equals(tag) && inCell) {
+                        if (currentColIdx >= 0 && currentColIdx < MAX_COLS) {
+                            String raw = textBuf.toString();
+                            String val;
+                            if ("s".equals(currentType) && !raw.isBlank()) {
+                                try {
+                                    int idx = Integer.parseInt(raw.trim());
+                                    val = (idx >= 0 && idx < sharedStrings.size()) ? sharedStrings.get(idx) : "";
+                                } catch (NumberFormatException ignored) {
+                                    val = raw;
+                                }
+                            } else {
+                                val = raw;
+                            }
+                            String trimmed = val.trim();
+                            if (!trimmed.isEmpty()) {
+                                colMap.put(currentColIdx, trimmed);
+                                if (currentColIdx > maxCol) maxCol = currentColIdx;
+                            }
                         }
+                        inCell = false;
+                    } else if ("row".equals(tag) && inRow) {
+                        if (maxCol >= 0) {
+                            List<String> rowList = new ArrayList<>(maxCol + 1);
+                            for (int col = 0; col <= maxCol; col++) {
+                                rowList.add(colMap.getOrDefault(col, ""));
+                            }
+                            rows.add(rowList);
+                        }
+                        inRow = false;
                     }
                 }
-                if (val != null && !val.trim().isEmpty()) {
-                    colMap.put(colIdx, val.trim());
-                    if (colIdx > maxCol) maxCol = colIdx;
-                }
             }
-            if (maxCol >= 0) {
-                List<String> rowList = new ArrayList<>(maxCol + 1);
-                for (int col = 0; col <= maxCol; col++) {
-                    rowList.add(colMap.getOrDefault(col, ""));
-                }
-                rows.add(rowList);
-            }
+        } finally {
+            reader.close();
         }
         return rows;
     }

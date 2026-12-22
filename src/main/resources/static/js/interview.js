@@ -228,6 +228,7 @@ async function toggleInterviewQuestionPracticed(questionText, category, triggerB
       renderCategoryChips();
       renderInterviewProgress();
       renderQuestions();
+      window.refreshDashboardStats?.({ triggerCelebration: true });
       toast(!wasDone ? "✓ Đã cộng tiến độ hoàn thành câu hỏi!" : "Đã bỏ đánh dấu câu hỏi.", "success");
     } catch (error) {
       toast(error.message, "error");
@@ -402,6 +403,7 @@ async function generateInterviewAnswer(event) {
       output.hidden = false;
       toast("Đã soạn xong câu trả lời.", "success");
       if (typeof loadInterviewProgress === "function") loadInterviewProgress();
+      window.refreshDashboardStats?.({ triggerCelebration: true });
     } catch (error) {
       toast(error.message, "error");
     }
@@ -463,6 +465,7 @@ async function evaluateUserInterviewAnswer(event) {
       output.hidden = false;
       toast("Đã hoàn thành chấm điểm!", "success");
       if (typeof loadInterviewProgress === "function") loadInterviewProgress();
+      window.refreshDashboardStats?.({ triggerCelebration: true });
     } catch (error) {
       toast(error.message, "error");
     }

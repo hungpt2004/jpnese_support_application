@@ -4,7 +4,10 @@
       <p class="eyebrow"><span class="eyebrow-line"></span> SỔ TỪ &amp; TRÒ CHƠI</p>
       <h1>Từ vựng <span class="heading-accent">言葉</span></h1>
     </div>
-    <button class="button button-primary vocab-add-trigger" id="add-word-button">＋ Thêm từ / Sổ từ</button>
+    <div class="vocab-heading-actions">
+      <button type="button" class="button button-outline" id="open-community-books-btn">共 Sổ từ công khai</button>
+      <button class="button button-primary vocab-add-trigger" id="add-word-button">＋ Thêm từ / Sổ từ</button>
+    </div>
   </div>
 
   <div class="vocabulary-toolbar">
@@ -103,7 +106,7 @@
         <label class="file-dropzone" id="file-dropzone">
           <span class="dropzone-icon">📤</span>
           <strong>Chọn hoặc kéo thả file từ vựng vào đây</strong>
-          <small>Hỗ trợ Excel (.xlsx), CSV, TSV, TXT hoặc PDF (tối đa 5 MB). Tự nhận diện cột dù khác thứ tự hoặc không có tiêu đề, có bảng chỉnh sửa trước khi lưu.</small>
+          <small>Hỗ trợ Excel (.xlsx), CSV, TSV, TXT hoặc PDF (tối đa 20 MB · lên tới 20.000 dòng). Tự nhận diện cột &amp; phân trang xem trước mượt mà.</small>
           <span class="button button-outline button-small">Chọn file từ máy</span>
           <input type="file" id="file-input" accept=".csv,.tsv,.txt,.pdf,.xlsx">
         </label>
@@ -161,6 +164,11 @@
     <div class="import-preview-set">
       <label>Tên sổ từ sẽ lưu <span>*</span><input id="import-preview-set-name" maxlength="100" placeholder="Nhập tên sổ từ"></label>
     </div>
+    <div class="import-preview-toolbar" id="import-preview-toolbar" hidden>
+      <input type="search" id="import-preview-search" class="import-preview-search" placeholder="Lọc nhanh từ trong bảng xem trước…" aria-label="Tìm trong bảng xem trước">
+      <label class="import-ai"><input type="checkbox" id="import-preview-missing-only"> Chỉ xem dòng thiếu ô</label>
+      <div class="import-preview-pagination" id="import-preview-pagination" hidden></div>
+    </div>
     <div class="import-preview-list" id="import-preview-list"></div>
     <div class="import-preview-actions">
       <button type="button" class="button button-outline" id="import-add-row">＋ Thêm dòng</button>
@@ -186,7 +194,10 @@
   <div class="flashcard-panel" id="flashcard-panel" hidden>
     <div class="fc-head-row">
       <button type="button" class="flashcard-exit" data-vocab-back>← Quay lại sổ từ</button>
-      <label class="study-book-select" style="margin:0">Sổ từ ôn tập<select id="flashcard-book-select" class="deck-filter"><option value="">Chọn sổ từ để ôn tập</option></select></label>
+      <div class="fc-head-controls">
+        <label class="study-book-select" style="margin:0">Sổ từ ôn tập<select id="flashcard-book-select" class="deck-filter"><option value="">Chọn sổ từ để ôn tập</option></select></label>
+        <button type="button" class="button button-outline button-small" id="flashcard-fullscreen-btn" title="Mở flashcard toàn màn hình (Esc để thoát)">⛶ Toàn màn hình</button>
+      </div>
     </div>
 
     <div class="flashcard-top">
@@ -345,37 +356,117 @@
       </div>
 
       <div class="game-mode-grid" role="tablist" aria-label="Chọn chế độ trò chơi từ vựng">
-        <button type="button" class="game-mode-card is-active" data-game-mode="meteor-defense">
-          <span class="game-mode-icon" aria-hidden="true">☄️</span>
-          <strong>Thiên thạch Hán tự</strong>
+        <button type="button" class="game-mode-card is-active" data-game-mode="meteor-defense" data-game-theme="starwars">
+          <div class="game-card-cover">
+            <span class="game-card-tag">ARCADE · STAR WARS</span>
+            <span class="game-mode-icon" aria-hidden="true">☄️</span>
+          </div>
+          <div class="game-card-body">
+            <strong>Thiên thạch Hán tự</strong>
+            <small>Gõ từng chữ Nhật bắn tia sét phá thiên thạch đang rơi.</small>
+          </div>
+          <div class="game-card-foot">
+            <span class="game-card-xp">+16 🪙 / từ</span>
+            <span class="game-play-cta">PLAY ▶</span>
+          </div>
         </button>
-        <button type="button" class="game-mode-card" data-game-mode="boss-battle">
-          <span class="game-mode-icon" aria-hidden="true">⚔️</span>
-          <strong>Trảm ma ngữ vựng</strong>
+        <button type="button" class="game-mode-card" data-game-mode="boss-battle" data-game-theme="duel">
+          <div class="game-card-cover">
+            <span class="game-card-tag">RPG · ĐỐI KHÁNG</span>
+            <span class="game-mode-icon" aria-hidden="true">⚔️</span>
+          </div>
+          <div class="game-card-body">
+            <strong>Trảm ma ngữ vựng</strong>
+            <small>Chọn đúng nghĩa để tung chiêu hạ từng Boss Star Wars.</small>
+          </div>
+          <div class="game-card-foot">
+            <span class="game-card-xp">+13 🪙 / từ</span>
+            <span class="game-play-cta">PLAY ▶</span>
+          </div>
         </button>
-        <button type="button" class="game-mode-card" data-game-mode="audio-blitz">
-          <span class="game-mode-icon" aria-hidden="true">🎧</span>
-          <strong>Thám tử âm thanh</strong>
+        <button type="button" class="game-mode-card" data-game-mode="audio-blitz" data-game-theme="audio">
+          <div class="game-card-cover">
+            <span class="game-card-tag">LISTENING · PHẢN XẠ</span>
+            <span class="game-mode-icon" aria-hidden="true">🎧</span>
+          </div>
+          <div class="game-card-body">
+            <strong>Thám tử âm thanh</strong>
+            <small>Nghe phát âm tiếng Nhật chuẩn rồi chọn đáp án đúng.</small>
+          </div>
+          <div class="game-card-foot">
+            <span class="game-card-xp">+12 🪙 / từ</span>
+            <span class="game-play-cta">PLAY ▶</span>
+          </div>
         </button>
-        <button type="button" class="game-mode-card" data-game-mode="memory-palace">
-          <span class="game-mode-icon" aria-hidden="true">🧠</span>
-          <strong>Cung điện ký ức</strong>
+        <button type="button" class="game-mode-card" data-game-mode="memory-palace" data-game-theme="memory">
+          <div class="game-card-cover">
+            <span class="game-card-tag">3D · GHI NHỚ</span>
+            <span class="game-mode-icon" aria-hidden="true">🧠</span>
+          </div>
+          <div class="game-card-body">
+            <strong>Cung điện ký ức</strong>
+            <small>Ghi nhớ vị trí thẻ sau 3 giây để lật cặp chính xác.</small>
+          </div>
+          <div class="game-card-foot">
+            <span class="game-card-xp">+10 🪙 / cặp</span>
+            <span class="game-play-cta">PLAY ▶</span>
+          </div>
         </button>
-        <button type="button" class="game-mode-card" data-game-mode="speed-quiz">
-          <span class="game-mode-icon" aria-hidden="true">⚡</span>
-          <strong>Phản xạ nhanh</strong>
+        <button type="button" class="game-mode-card" data-game-mode="speed-quiz" data-game-theme="speed">
+          <div class="game-card-cover">
+            <span class="game-card-tag">BLITZ · 12 GIÂY</span>
+            <span class="game-mode-icon" aria-hidden="true">⚡</span>
+          </div>
+          <div class="game-card-body">
+            <strong>Phản xạ nhanh</strong>
+            <small>Trắc nghiệm đếm ngược tốc độ cao tích thưởng nhanh.</small>
+          </div>
+          <div class="game-card-foot">
+            <span class="game-card-xp">+10~15 🪙 / câu</span>
+            <span class="game-play-cta">PLAY ▶</span>
+          </div>
         </button>
-        <button type="button" class="game-mode-card" data-game-mode="match-pairs">
-          <span class="game-mode-icon" aria-hidden="true">🧩</span>
-          <strong>Ghép thẻ siêu tốc</strong>
+        <button type="button" class="game-mode-card" data-game-mode="match-pairs" data-game-theme="match">
+          <div class="game-card-cover">
+            <span class="game-card-tag">MATCH · CẶP THẺ</span>
+            <span class="game-mode-icon" aria-hidden="true">🧩</span>
+          </div>
+          <div class="game-card-body">
+            <strong>Ghép thẻ siêu tốc</strong>
+            <small>Nối từ tiếng Nhật với nghĩa tiếng Việt trong chớp mắt.</small>
+          </div>
+          <div class="game-card-foot">
+            <span class="game-card-xp">+8 🪙 / cặp</span>
+            <span class="game-play-cta">PLAY ▶</span>
+          </div>
         </button>
-        <button type="button" class="game-mode-card" data-game-mode="typing-sprint">
-          <span class="game-mode-icon" aria-hidden="true">⛰</span>
-          <strong>Gõ nhanh cứu núi</strong>
+        <button type="button" class="game-mode-card" data-game-mode="typing-sprint" data-game-theme="fuji">
+          <div class="game-card-cover">
+            <span class="game-card-tag">TYPING · LEO NÚI</span>
+            <span class="game-mode-icon" aria-hidden="true">⛰</span>
+          </div>
+          <div class="game-card-body">
+            <strong>Gõ nhanh cứu núi</strong>
+            <small>Gõ đúng cách đọc hoặc nghĩa để chinh phục đỉnh Phú Sĩ.</small>
+          </div>
+          <div class="game-card-foot">
+            <span class="game-card-xp">+15 🪙 / từ</span>
+            <span class="game-play-cta">PLAY ▶</span>
+          </div>
         </button>
-        <button type="button" class="game-mode-card" data-game-mode="kana-scramble">
-          <span class="game-mode-icon" aria-hidden="true">🔤</span>
-          <strong>Đảo chữ ghép từ</strong>
+        <button type="button" class="game-mode-card" data-game-mode="kana-scramble" data-game-theme="kana">
+          <div class="game-card-cover">
+            <span class="game-card-tag">PUZZLE · KANA</span>
+            <span class="game-mode-icon" aria-hidden="true">🔤</span>
+          </div>
+          <div class="game-card-body">
+            <strong>Đảo chữ ghép từ</strong>
+            <small>Sắp xếp các âm tiết Kana hoặc từ ghép đúng thứ tự.</small>
+          </div>
+          <div class="game-card-foot">
+            <span class="game-card-xp">+12 🪙 / từ</span>
+            <span class="game-play-cta">PLAY ▶</span>
+          </div>
         </button>
       </div>
 

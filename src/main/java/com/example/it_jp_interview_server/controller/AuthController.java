@@ -2,6 +2,7 @@ package com.example.it_jp_interview_server.controller;
 
 import com.example.it_jp_interview_server.model.AppUser;
 import com.example.it_jp_interview_server.repository.AppUserRepository;
+import com.example.it_jp_interview_server.service.GoogleAuthService;
 import com.example.it_jp_interview_server.service.LoginStreakService;
 import com.example.it_jp_interview_server.service.SessionUserService;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -22,22 +23,28 @@ public class AuthController extends ApiControllerSupport {
     private final AppUserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final LoginStreakService loginStreakService;
+    private final GoogleAuthService googleAuthService;
 
     public AuthController(SessionUserService sessionUserService, AppUserRepository userRepository,
-                          PasswordEncoder passwordEncoder, LoginStreakService loginStreakService) {
+                          PasswordEncoder passwordEncoder, LoginStreakService loginStreakService,
+                          GoogleAuthService googleAuthService) {
         super(sessionUserService);
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.loginStreakService = loginStreakService;
+        this.googleAuthService = googleAuthService;
     }
 
     @GetMapping("/api/session")
     public Map<String, Object> session(HttpServletRequest request) {
         HttpSession session = request.getSession(true);
         String name = sessionUserService.cachedDisplayName(session);
+        String avatarUrl = name == null ? "" : sessionUserService.cachedAvatarUrl(session);
         return Map.of(
                 "authenticated", name != null,
                 "name", name == null ? "" : name,
+                "avatarUrl", avatarUrl,
+                "googleClientId", googleAuthService.getClientId(),
                 "csrfToken", sessionUserService.csrf(session)
         );
     }
@@ -83,6 +90,19 @@ public class AuthController extends ApiControllerSupport {
         if (user == null || !passwordEncoder.matches(password, user.getPasswordHash())) {
             return error(HttpStatus.UNAUTHORIZED, "Email hoặc mật khẩu chưa chính xác.");
         }
+        loginStreakService.recordLogin(user);
+        return ResponseEntity.ok(sessionUserService.loginSession(user, request));
+    }
+
+    @PostMapping("/api/auth/google")
+    public ResponseEntity<?> loginWithGoogle(
+            @RequestBody(required = false) Map<String, String> body,
+            HttpServletRequest request) {
+        String idToken = value(body, "idToken");
+        if (idToken.isBlank()) {
+            idToken = value(body, "credential");
+        }
+        AppUser user = googleAuthService.authenticateWithIdToken(idToken);
         loginStreakService.recordLogin(user);
         return ResponseEntity.ok(sessionUserService.loginSession(user, request));
     }

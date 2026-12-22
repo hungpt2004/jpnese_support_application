@@ -6,43 +6,53 @@ import com.example.it_jp_interview_server.model.VocabularyEntry;
 import com.example.it_jp_interview_server.repository.AppUserRepository;
 import com.example.it_jp_interview_server.repository.VocabularyBookRepository;
 import com.example.it_jp_interview_server.repository.VocabularyEntryRepository;
+import com.example.it_jp_interview_server.service.NotificationService;
 import com.example.it_jp_interview_server.service.SessionUserService;
 import com.example.it_jp_interview_server.service.VocabularyBookService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 @RestController
 public class VocabularyBookController extends ApiControllerSupport {
+    private static final int MAX_PUBLIC_BOOKS_FEED = 100;
+
     private final AppUserRepository userRepository;
     private final VocabularyBookRepository bookRepository;
     private final VocabularyEntryRepository vocabularyRepository;
     private final VocabularyBookService bookService;
+    private final NotificationService notificationService;
 
     public VocabularyBookController(
             SessionUserService sessionUserService,
             AppUserRepository userRepository,
             VocabularyBookRepository bookRepository,
             VocabularyEntryRepository vocabularyRepository,
-            VocabularyBookService bookService) {
+            VocabularyBookService bookService,
+            NotificationService notificationService) {
         super(sessionUserService);
         this.userRepository = userRepository;
         this.bookRepository = bookRepository;
         this.vocabularyRepository = vocabularyRepository;
         this.bookService = bookService;
+        this.notificationService = notificationService;
     }
 
     @GetMapping("/api/vocabulary/books")
@@ -57,9 +67,9 @@ public class VocabularyBookController extends ApiControllerSupport {
     }
 
     @PostMapping("/api/vocabulary/books")
-    public ResponseEntity<?> createVocabularyBook(@RequestBody Map<String, String> body, HttpServletRequest request) {
+    public ResponseEntity<?> createVocabularyBook(@RequestBody Map<String, Object> body, HttpServletRequest request) {
         AppUser user = requireUser(request);
-        String name = limit(value(body, "name"), 100);
+        String name = limit(body == null || body.get("name") == null ? "" : String.valueOf(body.get("name")), 100);
         if (name.isBlank()) {
             return error(HttpStatus.BAD_REQUEST, "Tên sổ từ không được để trống.");
         }
@@ -67,7 +77,11 @@ public class VocabularyBookController extends ApiControllerSupport {
             return error(HttpStatus.CONFLICT, "Bạn đã có sổ từ cùng tên.");
         }
         VocabularyBook book = new VocabularyBook(user.getId(), name);
-        book.setDescription(limit(value(body, "description"), 500));
+        String description = limit(body == null || body.get("description") == null ? "" : String.valueOf(body.get("description")), 500);
+        book.setDescription(description);
+        if (body != null && body.get("isPublic") instanceof Boolean isPublic) {
+            book.setPublic(isPublic);
+        }
         book = bookRepository.save(book);
         return ResponseEntity.ok(bookService.bookSummary(book, user.getDisplayName(), 0));
     }
@@ -102,48 +116,81 @@ public class VocabularyBookController extends ApiControllerSupport {
         book.setPublic(isPublic);
         book = bookRepository.save(book);
         return ResponseEntity.ok(bookService.bookSummary(book, user.getDisplayName(),
-                vocabularyRepository.findAllByUserIdAndSetNameOrderByCreatedAtDesc(user.getId(), book.getName())));
+                vocabularyRepository.findAllByUserIdAndSetNameIgnoreCaseOrderByCreatedAtDesc(user.getId(), book.getName())));
     }
 
     @GetMapping("/api/community/books")
     @Transactional(readOnly = true)
-    public List<Map<String, Object>> communityBooks(@RequestParam(defaultValue = "") String q) {
+    public List<Map<String, Object>> communityBooks(
+            @RequestParam(defaultValue = "") String q,
+            @RequestParam(required = false) Long authorId,
+            @RequestParam(defaultValue = "newest") String sort,
+            HttpServletRequest request) {
         String query = q.trim().toLowerCase(Locale.ROOT);
-        List<VocabularyBook> books = bookRepository.findTop50ByIsPublicTrueOrderByCreatedAtDesc();
-        if (books.isEmpty()) return List.of();
-        List<Long> ownerIds = books.stream().map(VocabularyBook::getUserId).distinct().toList();
-        Map<Long, String> authorNames = new LinkedHashMap<>();
-        userRepository.findAllById(ownerIds)
-                .forEach(user -> authorNames.put(user.getId(), user.getDisplayName()));
-        Map<String, Long> countByOwnerAndSet = new java.util.HashMap<>();
-        for (Object[] row : vocabularyRepository.countGroupedByUserIdsAndSetName(ownerIds)) {
-            countByOwnerAndSet.put(row[0] + "\0" + row[1], ((Number) row[2]).longValue());
+        List<VocabularyBook> allPublic = authorId != null
+                ? bookRepository.findAllByUserIdAndIsPublicTrueOrderByCreatedAtDesc(authorId)
+                : bookRepository.findAllByIsPublicTrueOrderByCreatedAtDesc();
+        if (allPublic.isEmpty()) return List.of();
+
+        AppUser viewer = currentViewer(request);
+        return enrichCommunityBooks(allPublic, query, sort, viewer, authorId == null && query.isBlank());
+    }
+
+    @GetMapping("/api/community/authors/{authorId}/books")
+    @Transactional(readOnly = true)
+    public ResponseEntity<?> communityAuthorBooks(
+            @PathVariable Long authorId,
+            @RequestParam(defaultValue = "newest") String sort,
+            HttpServletRequest request) {
+        AppUser author = userRepository.findById(authorId).orElse(null);
+        if (author == null) {
+            return error(HttpStatus.NOT_FOUND, "Không tìm thấy tác giả.");
         }
-        return books.stream()
-                .filter(book -> {
-                    String author = authorNames.getOrDefault(book.getUserId(), "Người học Kotoba");
-                    return query.isBlank() || book.getName().toLowerCase(Locale.ROOT).contains(query)
-                            || book.getDescription().toLowerCase(Locale.ROOT).contains(query)
-                            || author.toLowerCase(Locale.ROOT).contains(query);
-                })
-                .map(book -> bookService.bookSummary(book, authorNames.getOrDefault(book.getUserId(), "Người học Kotoba"),
-                        countByOwnerAndSet.getOrDefault(book.getUserId() + "\0" + book.getName(), 0L)))
-                .toList();
+        List<VocabularyBook> books = bookRepository.findAllByUserIdAndIsPublicTrueOrderByCreatedAtDesc(authorId);
+        AppUser viewer = currentViewer(request);
+        List<Map<String, Object>> items = books.isEmpty()
+                ? List.of()
+                : enrichCommunityBooks(books, "", sort, viewer, false);
+        long totalWords = items.stream()
+                .mapToLong(item -> ((Number) item.getOrDefault("entryCount", 0L)).longValue())
+                .sum();
+        long totalUsageCount = books.stream()
+                .mapToLong(VocabularyBook::getUsageCount)
+                .sum();
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("authorId", author.getId());
+        result.put("authorName", author.getDisplayName());
+        result.put("publicBookCount", items.size());
+        result.put("totalWords", totalWords);
+        result.put("totalUsageCount", totalUsageCount);
+        result.put("books", items);
+        return ResponseEntity.ok(result);
     }
 
     @GetMapping("/api/community/books/{id}")
-    public ResponseEntity<?> communityBook(@PathVariable Long id) {
+    @Transactional(readOnly = true)
+    public ResponseEntity<?> communityBook(@PathVariable Long id, HttpServletRequest request) {
         VocabularyBook book = bookRepository.findById(id).filter(VocabularyBook::isPublic).orElse(null);
         if (book == null) {
             return error(HttpStatus.NOT_FOUND, "Sổ từ này không tồn tại hoặc không được chia sẻ công khai.");
         }
         String author = userRepository.findById(book.getUserId())
                 .map(AppUser::getDisplayName).orElse("Người học Kotoba");
+        List<VocabularyEntry> entries = vocabularyRepository.findAllByUserIdAndSetNameIgnoreCaseOrderByCreatedAtDesc(
+                book.getUserId(), book.getName());
+        int authorPublicBookCount = bookRepository.findAllByUserIdAndIsPublicTrueOrderByCreatedAtDesc(book.getUserId()).size();
+
+        AppUser viewer = currentViewer(request);
+        Map<String, Object> bookMap = bookService.bookSummary(book, author, entries.size());
+        bookMap.put("authorPublicBookCount", authorPublicBookCount);
+        bookMap.put("mine", viewer != null && viewer.getId().equals(book.getUserId()));
+        bookMap.put("savedByMe", viewer != null && !bookRepository
+                .findAllByUserIdAndSourceBookIdIn(viewer.getId(), List.of(book.getId())).isEmpty());
+
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("book", bookService.bookSummary(book, author,
-                vocabularyRepository.countByUserIdAndSetName(book.getUserId(), book.getName())));
-        result.put("entries", vocabularyRepository.findAllByUserIdAndSetNameOrderByCreatedAtDesc(
-                book.getUserId(), book.getName()));
+        result.put("book", bookMap);
+        result.put("entries", entries);
         return ResponseEntity.ok(result);
     }
 
@@ -167,23 +214,115 @@ public class VocabularyBookController extends ApiControllerSupport {
         String sourceOwnerName = sourceOwner == null ? "người học Kotoba" : sourceOwner.getDisplayName();
         VocabularyBook savedBook = new VocabularyBook(user.getId(), copyName);
         savedBook.setDescription(limit("Sao chép từ sổ công khai của " + sourceOwnerName, 500));
+        savedBook.setSourceBookId(sourceBook.getId());
         savedBook = bookRepository.save(savedBook);
 
-        List<VocabularyEntry> sourceEntries = vocabularyRepository.findAllByUserIdAndSetNameOrderByCreatedAtDesc(
+        List<VocabularyEntry> sourceEntries = vocabularyRepository.findAllByUserIdAndSetNameIgnoreCaseOrderByCreatedAtDesc(
                 sourceBook.getUserId(), sourceBook.getName());
         int copiedCount = 0;
         for (VocabularyEntry entry : sourceEntries) {
             if (vocabularyRepository.existsByUserIdAndJapaneseIgnoreCase(user.getId(), entry.getJapanese())) {
                 continue;
             }
-            vocabularyRepository.save(new VocabularyEntry(
-                    user.getId(), entry.getJapanese(), copyName, entry.getReading(), entry.getVietnamese(), entry.getExample()));
+            VocabularyEntry copied = new VocabularyEntry(
+                    user.getId(), entry.getJapanese(), copyName, entry.getReading(), entry.getVietnamese(), entry.getExample());
+            if (entry.getHanViet() != null && !entry.getHanViet().isBlank()) {
+                copied.setHanViet(entry.getHanViet());
+            }
+            vocabularyRepository.save(copied);
             copiedCount++;
         }
-        return ResponseEntity.ok(Map.of(
-                "book", bookService.bookSummary(savedBook, user.getDisplayName(), copiedCount),
-                "copiedCount", copiedCount,
-                "duplicatesSkipped", sourceEntries.size() - copiedCount
-        ));
+
+        boolean countedAsOtherUser = !sourceBook.getUserId().equals(user.getId());
+        long updatedUsageCount = sourceBook.getUsageCount();
+        if (countedAsOtherUser) {
+            bookRepository.incrementUsageCount(sourceBook.getId());
+            updatedUsageCount = bookRepository.findById(sourceBook.getId())
+                    .map(VocabularyBook::getUsageCount)
+                    .orElse(sourceBook.getUsageCount() + 1L);
+            notificationService.notifyBookSaved(sourceBook, user, copiedCount, updatedUsageCount);
+        }
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("book", bookService.bookSummary(savedBook, user.getDisplayName(), copiedCount));
+        result.put("copiedCount", copiedCount);
+        result.put("duplicatesSkipped", sourceEntries.size() - copiedCount);
+        result.put("sourceBookId", sourceBook.getId());
+        result.put("sourceUsageCount", updatedUsageCount);
+        return ResponseEntity.ok(result);
+    }
+
+    private AppUser currentViewer(HttpServletRequest request) {
+        return request == null ? null : sessionUserService.currentUser(request.getSession(false));
+    }
+
+    private List<Map<String, Object>> enrichCommunityBooks(
+            List<VocabularyBook> allPublic,
+            String query,
+            String sort,
+            AppUser viewer,
+            boolean limitToFeedSize) {
+        List<Long> ownerIds = allPublic.stream().map(VocabularyBook::getUserId).distinct().toList();
+        Map<Long, String> authorNames = new LinkedHashMap<>();
+        userRepository.findAllById(ownerIds)
+                .forEach(user -> authorNames.put(user.getId(), user.getDisplayName()));
+
+        Map<Long, Integer> publicBookCountsByAuthor = new HashMap<>();
+        for (VocabularyBook b : allPublic) {
+            publicBookCountsByAuthor.merge(b.getUserId(), 1, Integer::sum);
+        }
+
+        Map<String, Long> countByOwnerAndSet = new HashMap<>();
+        for (Object[] row : vocabularyRepository.countGroupedByUserIdsAndSetName(ownerIds)) {
+            countByOwnerAndSet.merge(
+                    row[0] + "\0" + normalizeSetKey(row[1] == null ? "" : String.valueOf(row[1])),
+                    ((Number) row[2]).longValue(),
+                    Long::sum
+            );
+        }
+
+        Set<Long> savedSourceIds = new HashSet<>();
+        if (viewer != null) {
+            List<Long> bookIds = allPublic.stream().map(VocabularyBook::getId).toList();
+            if (!bookIds.isEmpty()) {
+                for (VocabularyBook saved : bookRepository.findAllByUserIdAndSourceBookIdIn(viewer.getId(), bookIds)) {
+                    if (saved.getSourceBookId() != null) savedSourceIds.add(saved.getSourceBookId());
+                }
+            }
+        }
+
+        Comparator<VocabularyBook> comparator = "popular".equalsIgnoreCase(sort)
+                ? Comparator.comparingLong(VocabularyBook::getUsageCount).reversed()
+                        .thenComparing(VocabularyBook::getCreatedAt, Comparator.reverseOrder())
+                : Comparator.comparing(VocabularyBook::getCreatedAt, Comparator.reverseOrder());
+
+        var stream = allPublic.stream()
+                .filter(book -> {
+                    if (query.isBlank()) return true;
+                    String author = authorNames.getOrDefault(book.getUserId(), "Người học Kotoba");
+                    return book.getName().toLowerCase(Locale.ROOT).contains(query)
+                            || book.getDescription().toLowerCase(Locale.ROOT).contains(query)
+                            || author.toLowerCase(Locale.ROOT).contains(query);
+                })
+                .sorted(comparator);
+
+        if (limitToFeedSize) {
+            stream = stream.limit(MAX_PUBLIC_BOOKS_FEED);
+        }
+
+        return stream.map(book -> {
+            String authorName = authorNames.getOrDefault(book.getUserId(), "Người học Kotoba");
+            long entryCount = countByOwnerAndSet.getOrDefault(
+                    book.getUserId() + "\0" + normalizeSetKey(book.getName()), 0L);
+            Map<String, Object> item = bookService.bookSummary(book, authorName, entryCount);
+            item.put("authorPublicBookCount", publicBookCountsByAuthor.getOrDefault(book.getUserId(), 1));
+            item.put("mine", viewer != null && viewer.getId().equals(book.getUserId()));
+            item.put("savedByMe", savedSourceIds.contains(book.getId()));
+            return item;
+        }).toList();
+    }
+
+    private static String normalizeSetKey(String setName) {
+        return setName == null ? "" : setName.trim().toLowerCase(Locale.ROOT);
     }
 }

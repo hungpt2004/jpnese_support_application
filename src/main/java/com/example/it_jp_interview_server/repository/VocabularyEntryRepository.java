@@ -14,6 +14,8 @@ public interface VocabularyEntryRepository extends JpaRepository<VocabularyEntry
 
     List<VocabularyEntry> findAllByUserIdAndSetNameOrderByCreatedAtDesc(Long userId, String setName);
 
+    List<VocabularyEntry> findAllByUserIdAndSetNameIgnoreCaseOrderByCreatedAtDesc(Long userId, String setName);
+
     Optional<VocabularyEntry> findByIdAndUserId(Long id, Long userId);
 
     boolean existsByUserIdAndJapaneseIgnoreCase(Long userId, String japanese);
@@ -24,10 +26,15 @@ public interface VocabularyEntryRepository extends JpaRepository<VocabularyEntry
 
     long countByUserIdAndSetName(Long userId, String setName);
 
+    long countByUserIdAndSetNameIgnoreCase(Long userId, String setName);
+
     long deleteByUserIdAndSetNameIgnoreCase(Long userId, String setName);
 
     @Query("select distinct entry.setName from VocabularyEntry entry where entry.userId = :userId")
     Set<String> findDistinctSetNamesByUserId(@Param("userId") Long userId);
+
+    @Query("select lower(trim(entry.japanese)) from VocabularyEntry entry where entry.userId = :userId")
+    Set<String> findNormalizedJapaneseByUserId(@Param("userId") Long userId);
 
     @Query("select entry.setName, entry.masteryStatus, count(entry) from VocabularyEntry entry " +
             "where entry.userId = :userId group by entry.setName, entry.masteryStatus")

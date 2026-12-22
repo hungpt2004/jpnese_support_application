@@ -1,64 +1,275 @@
+const communityBooksUi = {
+  sort: "newest",
+  activeAuthorId: null,
+  activeAuthorName: "",
+  activeAuthorData: null,
+  returnView: "library"
+};
+
+function showCommunityBooksSubView(view) {
+  const libraryEl = $("#community-library");
+  const authorEl = $("#community-author-profile");
+  const detailEl = $("#community-book-detail");
+  if (libraryEl) libraryEl.hidden = view !== "library";
+  if (authorEl) authorEl.hidden = view !== "author";
+  if (detailEl) detailEl.hidden = view !== "detail";
+}
+
+function setCommunityBookSort(sort) {
+  communityBooksUi.sort = sort === "popular" ? "popular" : "newest";
+  document.querySelectorAll("[data-community-sort]").forEach((btn) => {
+    btn.classList.toggle("is-active", btn.dataset.communitySort === communityBooksUi.sort);
+  });
+}
+
+function renderCommunityBookCard(book, options = {}) {
+  const authorName = book.ownerName || "Người học Kotoba";
+  const initial = escapeHtml(authorName.trim().charAt(0).toUpperCase() || "?");
+  const usageCount = Number(book.usageCount) || 0;
+  const entryCount = Number(book.entryCount) || 0;
+  const otherBooksCount = Math.max(0, (Number(book.authorPublicBookCount) || 1) - 1);
+
+  const statusBadge = book.mine
+    ? `<span class="community-status-pill is-mine">Của bạn</span>`
+    : book.savedByMe
+      ? `<span class="community-status-pill is-saved">✓ Đã lưu</span>`
+      : "";
+
+  const authorControl = options.inAuthorProfile
+    ? `<span class="community-author-static"><span class="community-author-mini-avatar">${initial}</span><span>${escapeHtml(authorName)}</span></span>`
+    : `<button type="button" class="community-author-link" data-author-books="${book.ownerId}" title="Xem các sổ từ công khai của ${escapeHtml(authorName)}">
+        <span class="community-author-mini-avatar">${initial}</span>
+        <span class="community-author-link-text">
+          <strong>${escapeHtml(authorName)}</strong>
+          ${otherBooksCount > 0 ? `<small>+${otherBooksCount} sổ khác</small>` : `<small>Xem trang tác giả</small>`}
+        </span>
+      </button>`;
+
+  const saveActionBtn = book.mine
+    ? `<button type="button" class="button button-outline button-small" data-open-own-book="${escapeHtml(book.name)}">Mở sổ của bạn</button>`
+    : `<button type="button" class="button button-outline button-small" data-save-community-book="${book.id}" title="Lưu bản sao về sổ từ của bạn">${book.savedByMe ? "＋ Lưu bản sao mới" : "＋ Lưu về sổ"}</button>`;
+
+  return `
+    <article class="community-book-card" data-community-card="${book.id}">
+      <div class="community-book-top">
+        <span class="community-book-mark" aria-hidden="true">共</span>
+        <div class="community-book-badges">
+          <span class="community-book-tag">CÔNG KHAI</span>
+          ${statusBadge}
+        </div>
+      </div>
+      <h2>${escapeHtml(book.name)}</h2>
+      <p class="community-book-desc">${escapeHtml(book.description || "Bộ từ vựng chia sẻ bởi cộng đồng người học Kotoba.")}</p>
+      <div class="community-book-author-row">${authorControl}</div>
+      <div class="community-book-stats">
+        <span class="community-stat-chip" title="Số từ trong sổ">言 ${entryCount} từ</span>
+        <span class="community-stat-chip is-usage" data-usage-badge="${book.id}" title="Lượt người học khác đã lưu về">${usageCount} lượt dùng</span>
+      </div>
+      <div class="community-card-actions">
+        <button type="button" class="button button-primary button-small" data-community-book="${book.id}">Xem sổ từ <span>→</span></button>
+        ${saveActionBtn}
+      </div>
+    </article>`;
+}
+
 async function loadCommunityBooks(query = "") {
   if (!state.authenticated) return;
-  $("#community-book-detail").hidden = true;
-  $("#community-library").hidden = false;
-  $("#community-book-grid").innerHTML = typeof inlineLoadingMarkup === "function"
-    ? inlineLoadingMarkup("Đang tìm sổ từ công khai…")
-    : `<div class="community-loading">Đang tìm sổ từ công khai…</div>`;
-  $("#community-empty").hidden = true;
+  communityBooksUi.activeAuthorId = null;
+  communityBooksUi.returnView = "library";
+  showCommunityBooksSubView("library");
+
+  const gridEl = $("#community-book-grid");
+  const emptyEl = $("#community-empty");
+  const totalEl = $("#community-books-total");
+  const countPill = $("#community-books-count");
+
+  if (gridEl) {
+    gridEl.innerHTML = typeof inlineLoadingMarkup === "function"
+      ? inlineLoadingMarkup("Đang tìm sổ từ công khai…")
+      : `<div class="community-loading">Đang tìm sổ từ công khai…</div>`;
+  }
+  if (emptyEl) emptyEl.hidden = true;
+
   try {
-    const result = await api(`/api/community/books?q=${encodeURIComponent(query.trim())}`);
-    state.communityBooks = result;
-    $("#community-book-grid").innerHTML = result.map((book) => `
-      <article class="community-book-card">
-        <span class="community-book-mark">共</span><span class="community-book-tag">SỔ TỪ CÔNG KHAI</span>
-        <h2>${escapeHtml(book.name)}</h2>
-        <p>${escapeHtml(book.description || "Chia sẻ bởi cộng đồng người học Kotoba.")}</p>
-        <div class="community-book-meta"><span>✎ ${escapeHtml(book.ownerName)}</span><span>${book.entryCount} từ</span></div>
-        <button type="button" class="button button-outline" data-community-book="${book.id}">Xem sổ từ <span>→</span></button>
-      </article>`).join("");
-    $("#community-empty").hidden = result.length > 0;
+    const params = new URLSearchParams();
+    if (query.trim()) params.set("q", query.trim());
+    params.set("sort", communityBooksUi.sort);
+    const result = await api(`/api/community/books?${params.toString()}`);
+    state.communityBooks = Array.isArray(result) ? result : [];
+
+    if (totalEl) {
+      totalEl.textContent = query.trim()
+        ? `${state.communityBooks.length} kết quả cho “${query.trim()}”`
+        : `${state.communityBooks.length} sổ từ đang mở công khai`;
+    }
+    if (countPill && !query.trim()) {
+      countPill.textContent = String(state.communityBooks.length);
+      countPill.hidden = state.communityBooks.length === 0;
+    }
+
+    if (gridEl) {
+      gridEl.innerHTML = state.communityBooks.map((book) => renderCommunityBookCard(book)).join("");
+    }
+    if (emptyEl) emptyEl.hidden = state.communityBooks.length > 0;
   } catch (error) {
-    $("#community-book-grid").textContent = "";
+    if (gridEl) gridEl.textContent = "";
+    if (totalEl) totalEl.textContent = "Không tải được danh sách";
     toast(error.message, "error");
   }
+}
+
+async function openAuthorBooks(authorId, triggerBtn = null) {
+  if (!state.authenticated || !authorId) return;
+  await withButtonLoading(triggerBtn, "Đang tải…", async () => {
+    const gridEl = $("#community-author-books-grid");
+    const bannerEl = $("#community-author-banner");
+    const emptyEl = $("#community-author-empty");
+    communityBooksUi.activeAuthorId = Number(authorId);
+    communityBooksUi.returnView = "author";
+    showCommunityBooksSubView("author");
+    if (gridEl) {
+      gridEl.innerHTML = typeof inlineLoadingMarkup === "function"
+        ? inlineLoadingMarkup("Đang tải các sổ từ công khai của tác giả…")
+        : `<div class="community-loading">Đang tải…</div>`;
+    }
+    if (emptyEl) emptyEl.hidden = true;
+
+    try {
+      const data = await api(`/api/community/authors/${encodeURIComponent(authorId)}/books?sort=${encodeURIComponent(communityBooksUi.sort)}`);
+      communityBooksUi.activeAuthorData = data;
+      communityBooksUi.activeAuthorName = data.authorName || "Người học Kotoba";
+      const authorInitial = escapeHtml(communityBooksUi.activeAuthorName.trim().charAt(0).toUpperCase() || "?");
+      const books = Array.isArray(data.books) ? data.books : [];
+
+      if (bannerEl) {
+        bannerEl.innerHTML = `
+          <div class="community-author-banner-main">
+            <span class="community-author-avatar-lg">${authorInitial}</span>
+            <div class="community-author-banner-copy">
+              <p class="eyebrow">TÁC GIẢ CHIA SẺ</p>
+              <h2>${escapeHtml(communityBooksUi.activeAuthorName)}</h2>
+              <p>${books.length} sổ từ đang mở công khai · ${Number(data.totalWords) || 0} từ vựng · ${Number(data.totalUsageCount) || 0} lượt người khác sử dụng</p>
+            </div>
+          </div>
+          <div class="community-author-metrics">
+            <div class="author-metric-pill"><strong>${books.length}</strong><small>Sổ công khai</small></div>
+            <div class="author-metric-pill"><strong>${Number(data.totalWords) || 0}</strong><small>Từ vựng</small></div>
+            <div class="author-metric-pill"><strong>${Number(data.totalUsageCount) || 0}</strong><small>Lượt dùng</small></div>
+          </div>`;
+      }
+
+      if (gridEl) {
+        gridEl.innerHTML = books.map((book) => renderCommunityBookCard(book, { inAuthorProfile: true })).join("");
+      }
+      if (emptyEl) emptyEl.hidden = books.length > 0;
+      $("#community-author-profile")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (error) {
+      if (gridEl) gridEl.textContent = "";
+      toast(error.message, "error");
+    }
+  });
 }
 
 async function openCommunityBook(bookId, triggerBtn = null) {
   await withButtonLoading(triggerBtn, "Đang mở…", async () => {
     try {
+      const wasInAuthor = !$("#community-author-profile")?.hidden;
+      communityBooksUi.returnView = wasInAuthor ? "author" : "library";
+
       const { book, entries } = await api(`/api/community/books/${encodeURIComponent(bookId)}`);
+      const authorName = book.ownerName || "Người học Kotoba";
+      const authorInitial = escapeHtml(authorName.trim().charAt(0).toUpperCase() || "?");
+      const usageCount = Number(book.usageCount) || 0;
+      const authorTotalPublic = Number(book.authorPublicBookCount) || 1;
+      const safeEntries = Array.isArray(entries) ? entries : [];
+
+      const backBtn = $("#community-back");
+      if (backBtn) {
+        backBtn.textContent = communityBooksUi.returnView === "author"
+          ? `← Sổ của ${authorName}`
+          : "← Danh sách sổ từ công khai";
+      }
+
       $("#community-book-content").innerHTML = `
-        <header class="community-detail-heading"><p class="eyebrow">SỔ TỪ CÔNG KHAI</p><h2>${escapeHtml(book.name)}</h2>
-          <p>${escapeHtml(book.description || "Chia sẻ bởi cộng đồng người học Kotoba.")}</p>
-          <span>Người tạo: ${escapeHtml(book.ownerName)} · ${entries.length} từ</span>
-          <button type="button" class="button button-primary community-save-book" data-save-community-book="${book.id}">＋ Lưu bản sao vào sổ từ của tôi</button></header>
-        <div class="community-entry-list">${entries.length ? entries.map((entry) => `
-          <article class="community-entry"><strong lang="ja">${escapeHtml(entry.japanese)}</strong>
-            ${entry.reading ? `<span class="word-reading">${escapeHtml(entry.reading)}</span>` : ""}
+        <header class="community-detail-heading">
+          <div class="community-detail-top">
+            <div>
+              <p class="eyebrow">SỔ TỪ CÔNG KHAI</p>
+              <h2>${escapeHtml(book.name)}</h2>
+              <p class="community-detail-desc">${escapeHtml(book.description || "Chia sẻ bởi cộng đồng người học Kotoba.")}</p>
+            </div>
+            <div class="community-detail-actions">
+              ${book.mine
+                ? `<button type="button" class="button button-outline" data-open-own-book="${escapeHtml(book.name)}">Mở trong sổ của tôi →</button>`
+                : `<button type="button" class="button button-primary community-save-book" data-save-community-book="${book.id}">${book.savedByMe ? "＋ Lưu thêm bản sao mới" : "＋ Lưu bản sao vào sổ từ của tôi"}</button>`}
+            </div>
+          </div>
+
+          <div class="community-detail-meta-bar">
+            <button type="button" class="community-author-link" data-author-books="${book.ownerId}" title="Xem tất cả sổ từ công khai của ${escapeHtml(authorName)}">
+              <span class="community-author-mini-avatar">${authorInitial}</span>
+              <span class="community-author-link-text">
+                <strong>Tác giả: ${escapeHtml(authorName)}</strong>
+                <small>${authorTotalPublic > 1 ? `Xem cả ${authorTotalPublic} sổ công khai của tác giả →` : "Xem trang tác giả →"}</small>
+              </span>
+            </button>
+            <div class="community-detail-stats">
+              <span class="community-stat-chip">言 ${safeEntries.length} từ vựng</span>
+              <span class="community-stat-chip is-usage" data-usage-badge="${book.id}">${usageCount} lượt dùng</span>
+            </div>
+          </div>
+        </header>
+        <div class="community-entry-list">${safeEntries.length ? safeEntries.map((entry) => `
+          <article class="community-entry">
+            <div class="community-entry-head">
+              <strong lang="ja">${escapeHtml(entry.japanese)}</strong>
+              ${entry.reading ? `<span class="word-reading" lang="ja">${escapeHtml(entry.reading)}</span>` : ""}
+            </div>
+            ${entry.hanViet ? `<span class="word-hanviet-pill">漢 ${escapeHtml(entry.hanViet)}</span>` : ""}
             <p>${escapeHtml(entry.vietnamese || "Chưa có nghĩa tiếng Việt.")}</p>
-            ${entry.example ? `<small lang="ja">${escapeHtml(entry.example)}</small>` : ""}
+            ${entry.example ? `<small lang="ja"><span class="example-tag">例</span> ${escapeHtml(entry.example)}</small>` : ""}
           </article>`).join("") : `<p class="book-list-empty">Sổ từ này chưa có từ vựng.</p>`}</div>`;
-      $("#community-library").hidden = true;
-      $("#community-book-detail").hidden = false;
-      $("#community-book-detail").scrollIntoView({ behavior: "smooth", block: "start" });
+
+      showCommunityBooksSubView("detail");
+      $("#community-book-detail")?.scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (error) {
       toast(error.message, "error");
     }
   });
 }
 
-async function saveCommunityBook(event) {
-  const button = event.target.closest("[data-save-community-book]");
+function goBackFromCommunityBookDetail() {
+  if (communityBooksUi.returnView === "author" && communityBooksUi.activeAuthorId) {
+    showCommunityBooksSubView("author");
+    return;
+  }
+  showCommunityBooksSubView("library");
+}
+
+async function saveCommunityBook(button) {
   if (!button) return;
+  const bookId = button.dataset.saveCommunityBook;
+  if (!bookId) return;
+
   await withButtonLoading(button, "Đang lưu bản sao…", async () => {
     try {
-      const result = await api(`/api/community/books/${encodeURIComponent(button.dataset.saveCommunityBook)}/save`, {
+      const result = await api(`/api/community/books/${encodeURIComponent(bookId)}/save`, {
         method: "POST",
         body: JSON.stringify({})
       });
+      const updatedUsage = result.sourceUsageCount;
+      if (updatedUsage !== undefined) {
+        document.querySelectorAll(`[data-usage-badge="${bookId}"]`).forEach((badge) => {
+          badge.textContent = `${updatedUsage} lượt dùng`;
+        });
+        const cached = state.communityBooks.find((item) => String(item.id) === String(bookId));
+        if (cached) {
+          cached.usageCount = updatedUsage;
+          cached.savedByMe = true;
+        }
+      }
       state.deckFilter = result.book.name;
-      await loadVocabulary();
+      await loadVocabulary(true);
       renderVocabulary();
       navigate("vocabulary");
       toast(`Đã lưu "${result.book.name}" vào sổ của bạn (${result.copiedCount} từ${result.duplicatesSkipped ? `, bỏ qua ${result.duplicatesSkipped} từ đã có` : ""}).`, "success");
@@ -67,3 +278,34 @@ async function saveCommunityBook(event) {
     }
   });
 }
+
+function handleCommunityBooksClick(event) {
+  const authorBtn = event.target.closest("[data-author-books]");
+  if (authorBtn) {
+    openAuthorBooks(authorBtn.dataset.authorBooks, authorBtn);
+    return;
+  }
+  const openOwnBtn = event.target.closest("[data-open-own-book]");
+  if (openOwnBtn) {
+    state.deckFilter = openOwnBtn.dataset.openOwnBook || "";
+    navigate("vocabulary");
+    if (typeof setVocabTab === "function") setVocabTab("list");
+    return;
+  }
+  const saveBtn = event.target.closest("[data-save-community-book]");
+  if (saveBtn) {
+    saveCommunityBook(saveBtn);
+    return;
+  }
+  const openBtn = event.target.closest("[data-community-book]");
+  if (openBtn) {
+    openCommunityBook(openBtn.dataset.communityBook, openBtn);
+  }
+}
+
+window.loadCommunityBooks = loadCommunityBooks;
+window.openAuthorBooks = openAuthorBooks;
+window.openCommunityBook = openCommunityBook;
+window.goBackFromCommunityBookDetail = goBackFromCommunityBookDetail;
+window.setCommunityBookSort = setCommunityBookSort;
+window.handleCommunityBooksClick = handleCommunityBooksClick;

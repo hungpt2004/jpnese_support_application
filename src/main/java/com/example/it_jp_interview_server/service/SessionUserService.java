@@ -15,6 +15,7 @@ import java.util.UUID;
 public class SessionUserService {
     private static final String USER_ID = "userId";
     private static final String USER_DISPLAY_NAME = "userDisplayName";
+    private static final String USER_AVATAR_URL = "userAvatarUrl";
     private static final String CSRF_TOKEN = "csrfToken";
     private final AppUserRepository userRepository;
 
@@ -39,7 +40,28 @@ public class SessionUserService {
         AppUser user = userRepository.findById(userId).orElse(null);
         if (user == null) return null;
         session.setAttribute(USER_DISPLAY_NAME, user.getDisplayName());
+        session.setAttribute(USER_AVATAR_URL, safeAvatar(user.getAvatarUrl()));
         return user.getDisplayName();
+    }
+
+    public String cachedAvatarUrl(HttpSession session) {
+        if (session == null || !(session.getAttribute(USER_ID) instanceof Long userId)) return "";
+        Object cached = session.getAttribute(USER_AVATAR_URL);
+        if (cached instanceof String avatar) {
+            return avatar;
+        }
+        AppUser user = userRepository.findById(userId).orElse(null);
+        if (user == null) return "";
+        String avatar = safeAvatar(user.getAvatarUrl());
+        session.setAttribute(USER_DISPLAY_NAME, user.getDisplayName());
+        session.setAttribute(USER_AVATAR_URL, avatar);
+        return avatar;
+    }
+
+    public void updateSessionProfile(HttpSession session, AppUser user) {
+        if (session == null || user == null) return;
+        session.setAttribute(USER_DISPLAY_NAME, user.getDisplayName());
+        session.setAttribute(USER_AVATAR_URL, safeAvatar(user.getAvatarUrl()));
     }
 
     public AppUser requireUser(HttpServletRequest request) {
@@ -53,8 +75,21 @@ public class SessionUserService {
         if (oldSession != null) oldSession.invalidate();
         HttpSession session = request.getSession(true);
         session.setAttribute(USER_ID, user.getId());
+        String avatar = safeAvatar(user.getAvatarUrl());
         session.setAttribute(USER_DISPLAY_NAME, user.getDisplayName());
-        return Map.of("authenticated", true, "name", user.getDisplayName(), "csrfToken", csrf(session));
+        session.setAttribute(USER_AVATAR_URL, avatar);
+        return Map.of(
+                "authenticated", true,
+                "name", user.getDisplayName(),
+                "email", user.getEmail(),
+                "avatarUrl", avatar,
+                "authProvider", user.getAuthProvider() == null ? "LOCAL" : user.getAuthProvider(),
+                "csrfToken", csrf(session)
+        );
+    }
+
+    private static String safeAvatar(String avatarUrl) {
+        return avatarUrl == null ? "" : avatarUrl;
     }
 
     public String csrf(HttpSession session) {

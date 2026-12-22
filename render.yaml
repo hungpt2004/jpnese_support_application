@@ -34,6 +34,8 @@ services:
         sync: false
       - key: CLOUDINARY_API_SECRET
         sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
       - key: CARTO_MAP_API_KEY
         sync: false
       - key: RTC_STUN_URLS

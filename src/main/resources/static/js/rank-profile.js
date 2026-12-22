@@ -12,7 +12,7 @@
     return Number(num || 0).toLocaleString("vi-VN");
   }
 
-  function renderRankProfileCard(rankInfo, displayName, streak) {
+  function renderRankProfileCard(rankInfo, displayName, streak, avatarUrl = state.avatarUrl) {
     const host = $("#rank-profile-panel");
     if (!host) return;
     if (!rankInfo || !state.authenticated) {
@@ -26,6 +26,7 @@
     host.hidden = false;
 
     const initial = lastDisplayName.trim().charAt(0).toUpperCase() || "K";
+    const safeAvatarUrl = typeof avatarUrl === "string" && avatarUrl.startsWith("https://") ? avatarUrl : "";
     const bd = rankInfo.breakdown || {};
     const xp = Number(rankInfo.currentXp) || 0;
     const isMax = Number(rankInfo.nextXp) < 0;
@@ -72,8 +73,11 @@
         <!-- Left Column: Profile & Stats (matches screenshot sidebar) -->
         <aside class="lc-profile-col">
           <div class="lc-profile-head">
-            <div class="lc-avatar" style="border-color:${escapeHtml(rankInfo.color)};box-shadow:0 0 18px ${escapeHtml(rankInfo.color)}44">
-              <span>${escapeHtml(initial)}</span>
+            <div class="lc-avatar ${safeAvatarUrl ? "has-photo" : ""}" data-open-profile-modal role="button" tabindex="0" title="Nhấn để cập nhật ảnh đại diện" style="border-color:${escapeHtml(rankInfo.color)};box-shadow:0 0 18px ${escapeHtml(rankInfo.color)}44">
+              ${safeAvatarUrl
+                ? `<img class="lc-avatar-img" src="${escapeHtml(safeAvatarUrl)}" alt="${escapeHtml(lastDisplayName)}" referrerpolicy="no-referrer">`
+                : `<span>${escapeHtml(initial)}</span>`}
+              <span class="lc-avatar-edit-badge" aria-hidden="true">✎</span>
               <i class="lc-avatar-rank-icon" title="${escapeHtml(rankInfo.title)}">${escapeHtml(rankInfo.icon)}</i>
             </div>
             <div class="lc-profile-meta">

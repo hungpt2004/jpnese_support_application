@@ -481,8 +481,10 @@ async function saveOrExportNippo(exportNow, useAi) {
       if (exportNow) {
         $("#nippo-output-meta").textContent = `${result.provider || "Mẫu chuẩn"} · ${result.date}`;
         $("#nippo-output-card").scrollIntoView({ behavior: "smooth", block: "nearest" });
+        window.refreshDashboardStats?.({ triggerCelebration: true });
         toast("Đã xuất và lưu Nippo vào lịch!", "success");
       } else {
+        window.refreshDashboardStats?.({ triggerCelebration: true });
         toast("Đã lưu bản nháp Nippo.", "success");
       }
     } catch (error) {

@@ -255,6 +255,7 @@
       }
       if (typeof renderVocabularyBooks === "function") renderVocabularyBooks();
       if (typeof updateSrsMasteryBar === "function") updateSrsMasteryBar();
+      window.refreshDashboardStats?.({ triggerCelebration: true });
       if (!opts.silent) {
         const label = normalized === "AGAIN" ? "Lại" : normalized === "HARD" ? "Khó" : normalized === "EASY" ? "Dễ" : "Tốt";
         toast(`Anki · ${label}: hẹn ôn lại sau ${res.nextIntervalLabel}`, "info", 2100);
@@ -322,6 +323,7 @@
      ================================================================= */
   const studio = {
     mode: "learn", // learn | dictation | kanji-hira | test
+    learnModeType: "mixed", // mixed (MCQ + Write) | mcq-only
     scope: "all",  // all | starred | due
     rate: 1.0,
     // Learn mode
@@ -487,6 +489,41 @@
     pickNextLearnItem(entries);
   }
 
+  function finishStudioActivity({ gameMode, title, correctCount, totalCount, onRestart }) {
+    if (typeof recordGameSessionBonus === "function" && totalCount >= 1) {
+      recordGameSessionBonus({
+        gameMode,
+        correctCount: Math.min(correctCount, totalCount),
+        totalCount
+      }).then((res) => {
+        window.refreshDashboardStats?.({ triggerCelebration: true });
+        if (typeof window.showQuizCompletionCelebration === "function") {
+          window.showQuizCompletionCelebration({
+            eyebrow: "HOÀN THÀNH PHIÊN LUYỆN TẬP",
+            title,
+            correctCount,
+            totalCount,
+            xpEarned: correctCount * 12 + (Number(res?.awardedPoints) || 0),
+            pointsEarned: Number(res?.awardedPoints) || 0,
+            primaryLabel: "↻ Luyện tiếp vòng mới",
+            onPrimary: onRestart,
+            secondaryLabel: "Xem tổng kết"
+          });
+        }
+      });
+    } else if (typeof window.showQuizCompletionCelebration === "function") {
+      window.showQuizCompletionCelebration({
+        eyebrow: "HOÀN THÀNH PHIÊN LUYỆN TẬP",
+        title,
+        correctCount,
+        totalCount,
+        primaryLabel: "↻ Luyện tiếp vòng mới",
+        onPrimary: onRestart,
+        secondaryLabel: "Xem tổng kết"
+      });
+    }
+  }
+
   function pickNextLearnItem(pool) {
     const next = studio.learnQueue.find((it) => !it.mastered);
     studio.learnActive = next || null;
@@ -509,9 +546,17 @@
     const writeCount = studio.learnQueue.filter((it) => !it.mastered && it.stage === "write").length;
     const pct = total ? Math.round(((masteredCount + writeCount * 0.5) / total) * 100) : 0;
 
+    const modeSwitchHtml = `
+      <div class="studio-learn-mode-switch" role="group" aria-label="Chế độ Học thích ứng">
+        <span class="learn-switch-label">Chế độ câu hỏi:</span>
+        <button type="button" class="learn-mode-pill ${studio.learnModeType === "mixed" ? "is-active" : ""}" data-learn-type="mixed">✍ Trắc nghiệm + Tự gõ nghĩa</button>
+        <button type="button" class="learn-mode-pill ${studio.learnModeType === "mcq-only" ? "is-active" : ""}" data-learn-type="mcq-only">☑ Chỉ trắc nghiệm</button>
+      </div>`;
+
     if (!studio.learnActive) {
       return `
         <div class="studio-complete-card">
+          ${modeSwitchHtml}
           <p class="eyebrow">HOÀN THÀNH PHIÊN HỌC THÍCH ỨNG 🎉</p>
           <h3>Bạn đã nắm chắc toàn bộ ${total} từ!</h3>
           <div class="fc-summary-stats">
@@ -526,8 +571,10 @@
     const item = studio.learnActive;
     const e = item.entry;
     const hv = getHanVietDisplay(e);
-    const isMcq = item.stage === "mcq";
-    const stageBadge = isMcq ? "Bước 1/2 · Nhận diện (Trắc nghiệm)" : "Bước 2/2 · Chủ động nhớ (Tự gõ nghĩa)";
+    const isMcq = studio.learnModeType === "mcq-only" || item.stage === "mcq";
+    const stageBadge = studio.learnModeType === "mcq-only"
+      ? "Chế độ Chỉ trắc nghiệm · Chọn đáp án đúng"
+      : (isMcq ? "Bước 1/2 · Nhận diện (Trắc nghiệm)" : "Bước 2/2 · Chủ động nhớ (Tự gõ nghĩa)");
 
     let interactionHtml = "";
     if (isMcq) {
@@ -560,7 +607,7 @@
     const feedbackHtml = studio.learnAnswered ? `
       <div class="studio-feedback ${studio.learnLastCorrect ? "is-ok" : "is-err"}">
         <div class="studio-feedback-head">
-          <strong>${studio.learnLastCorrect ? (isMcq ? "✓ Chính xác! Lên bước gõ tự nhớ" : "✓ Xuất sắc! Đã ghi nhớ sâu từ này") : "✕ Chưa đúng — từ này sẽ quay lại sau 2 lượt"}</strong>
+          <strong>${studio.learnLastCorrect ? (studio.learnModeType === "mcq-only" ? "✓ Chính xác! Đã thuộc từ này" : (isMcq ? "✓ Chính xác! Lên bước gõ tự nhớ" : "✓ Xuất sắc! Đã ghi nhớ sâu từ này")) : "✕ Chưa đúng — từ này sẽ quay lại sau 2 lượt"}</strong>
           <button type="button" class="button button-primary button-small" data-learn-next>Tiếp theo →</button>
         </div>
         <div class="studio-answer-reveal">
@@ -574,6 +621,7 @@
 
     return `
       <div class="studio-card">
+        ${modeSwitchHtml}
         <div class="studio-card-meta">
           <span class="studio-stage-pill">${stageBadge}</span>
           <span>${masteredCount} / ${total} từ thuộc sâu (${pct}%)</span>
@@ -998,6 +1046,21 @@
       return;
     }
 
+    // LEARN MODE TYPE SWITCH
+    const learnTypeBtn = event.target.closest("[data-learn-type]");
+    if (learnTypeBtn) {
+      const nextType = learnTypeBtn.dataset.learnType === "mcq-only" ? "mcq-only" : "mixed";
+      if (studio.learnModeType !== nextType) {
+        studio.learnModeType = nextType;
+        initLearnQueue(getStudioEntries());
+        renderStudio();
+        toast(nextType === "mcq-only"
+          ? "Đã chuyển sang chế độ Chỉ trắc nghiệm."
+          : "Đã chuyển sang chế độ Trắc nghiệm + Tự gõ nghĩa.", "info", 2000);
+      }
+      return;
+    }
+
     // LEARN MODE
     const learnMcq = event.target.closest("[data-learn-mcq]");
     if (learnMcq && studio.learnActive && !studio.learnAnswered) {
@@ -1006,7 +1069,13 @@
       studio.learnLastCorrect = ok;
       if (ok) {
         studio.learnCorrect++;
-        studio.learnActive.stage = "write";
+        if (studio.learnModeType === "mcq-only") {
+          studio.learnActive.mastered = true;
+          submitAnkiReview(studio.learnActive.entry.id, "GOOD", { silent: true });
+          window.recordVocabReward?.({ entryId: studio.learnActive.entry.id, gameMode: "adaptive-learn", combo: studio.learnCorrect });
+        } else {
+          studio.learnActive.stage = "write";
+        }
       } else {
         studio.learnWrong++;
         requeueLearnItemAfterTwo(studio.learnActive);
@@ -1019,7 +1088,22 @@
     if (event.target.closest("[data-learn-next]")) {
       pickNextLearnItem(getStudioBaseEntries());
       renderStudio();
-      setTimeout(() => $("#studio-learn-input")?.focus(), 40);
+      if (!studio.learnActive) {
+        const total = studio.learnQueue.length;
+        const okCount = studio.learnQueue.filter((it) => it.mastered).length;
+        finishStudioActivity({
+          gameMode: "adaptive-learn",
+          title: "Hoàn thành Học thích ứng!",
+          correctCount: okCount,
+          totalCount: total,
+          onRestart: () => {
+            initLearnQueue(getStudioEntries());
+            renderStudio();
+          }
+        });
+      } else {
+        setTimeout(() => $("#studio-learn-input")?.focus(), 40);
+      }
       return;
     }
 
@@ -1041,8 +1125,21 @@
       studio.dictAnswered = false;
       studio.dictUserInput = "";
       renderStudio();
-      if (studio.dictList[studio.dictIndex]) speakWithRate(studio.dictList[studio.dictIndex].japanese, studio.rate);
-      setTimeout(() => $("#studio-dict-input")?.focus(), 40);
+      if (studio.dictIndex >= studio.dictList.length) {
+        finishStudioActivity({
+          gameMode: "dictation",
+          title: "Hoàn thành Nghe chép chính tả!",
+          correctCount: studio.dictCorrect,
+          totalCount: studio.dictList.length,
+          onRestart: () => {
+            initDictation(getStudioEntries());
+            renderStudio();
+          }
+        });
+      } else {
+        if (studio.dictList[studio.dictIndex]) speakWithRate(studio.dictList[studio.dictIndex].japanese, studio.rate);
+        setTimeout(() => $("#studio-dict-input")?.focus(), 40);
+      }
       return;
     }
 
@@ -1065,7 +1162,20 @@
       studio.khAnswered = false;
       studio.khUserInput = "";
       renderStudio();
-      setTimeout(() => $("#studio-kh-input")?.focus(), 40);
+      if (studio.khIndex >= studio.khList.length) {
+        finishStudioActivity({
+          gameMode: "kanji-hira",
+          title: "Hoàn thành luyện gõ Kanji → Hiragana!",
+          correctCount: studio.khCorrect,
+          totalCount: studio.khList.length,
+          onRestart: () => {
+            initKanjiHira(getStudioEntries());
+            renderStudio();
+          }
+        });
+      } else {
+        setTimeout(() => $("#studio-kh-input")?.focus(), 40);
+      }
       return;
     }
 
@@ -1104,15 +1214,48 @@
 
     if (event.target.closest("[data-test-submit]")) {
       let score = 0;
+      const correctEntries = [];
       studio.testQuestions.forEach((q) => {
         const ok = isTestQuestionCorrect(q, studio.testAnswers[q.id]);
-        if (ok) score++;
+        if (ok) {
+          score++;
+          correctEntries.push(q.entry);
+        }
         submitAnkiReview(q.entry.id, ok ? "GOOD" : "AGAIN", { silent: true });
       });
       studio.testScore = score;
       studio.testSubmitted = true;
       renderStudio();
-      toast(`Đã chấm xong: ${score}/${studio.testQuestions.length} câu đúng!`, score / studio.testQuestions.length >= 0.7 ? "success" : "info");
+      const total = studio.testQuestions.length;
+      const rewardCalls = correctEntries.slice(0, 10).map((entry, idx) =>
+        window.recordVocabReward?.({ entryId: entry.id, gameMode: "quizlet-test", combo: idx + 1 })
+      );
+      Promise.all(rewardCalls).then(async (rewards) => {
+        const ptsFromAnswers = rewards.reduce((sum, r) => sum + (Number(r?.awardedPoints) || 0), 0);
+        const bonusRes = typeof recordGameSessionBonus === "function"
+          ? await recordGameSessionBonus({ gameMode: "quizlet-test", correctCount: score, totalCount: total })
+          : null;
+        const totalPts = ptsFromAnswers + (Number(bonusRes?.awardedPoints) || 0);
+        window.refreshDashboardStats?.({ triggerCelebration: true });
+        if (typeof window.showQuizCompletionCelebration === "function") {
+          window.showQuizCompletionCelebration({
+            eyebrow: "QUIZLET TEST · HOÀN THÀNH",
+            title: "Đã hoàn thành bài kiểm tra!",
+            correctCount: score,
+            totalCount: total,
+            xpEarned: totalPts,
+            pointsEarned: totalPts,
+            primaryLabel: "＋ Tạo đề mới",
+            onPrimary: () => {
+              studio.testQuestions = [];
+              studio.testSubmitted = false;
+              renderStudio();
+            },
+            secondaryLabel: "Xem chi tiết đáp án"
+          });
+        }
+      });
+      toast(`Đã chấm xong: ${score}/${total} câu đúng!`, score / total >= 0.7 ? "success" : "info");
       return;
     }
 
@@ -1154,6 +1297,7 @@
         studio.learnCorrect++;
         studio.learnActive.mastered = true;
         submitAnkiReview(e.id, "GOOD", { silent: true });
+        window.recordVocabReward?.({ entryId: e.id, gameMode: "adaptive-learn", combo: studio.learnCorrect });
       } else {
         studio.learnWrong++;
         requeueLearnItemAfterTwo(studio.learnActive);
@@ -1176,7 +1320,10 @@
       );
       studio.dictAnswered = true;
       studio.dictLastCorrect = ok;
-      if (ok) studio.dictCorrect++;
+      if (ok) {
+        studio.dictCorrect++;
+        window.recordVocabReward?.({ entryId: e.id, gameMode: "dictation", combo: studio.dictCorrect });
+      }
       submitAnkiReview(e.id, ok ? "GOOD" : "AGAIN", { silent: true });
       renderStudio();
       return;
@@ -1195,6 +1342,7 @@
       if (ok) {
         studio.khCorrect++;
         studio.khStreak++;
+        window.recordVocabReward?.({ entryId: e.id, gameMode: "kanji-hira", combo: studio.khStreak });
       } else {
         studio.khStreak = 0;
       }

@@ -313,15 +313,17 @@ function renderVocabularyBooks() {
     const liveStats = bookEntries.length || book.entryCount === 0
       ? computeMasteryStats(bookEntries)
       : { percent: Number(book.masteryPercent) || 0, mastered: Number(book.masteredCount) || 0, partial: Number(book.partialCount) || 0 };
+    const usageCount = Number(book.usageCount) || 0;
+    const usageSuffix = (book.isPublic || usageCount > 0) ? ` · ${usageCount} lượt dùng` : "";
     return `
       <article class="my-book-card ${isActive ? "is-selected" : ""}" data-select-book="${escapeHtml(book.name)}">
         <div class="my-book-icon">言</div>
         <div class="my-book-info">
           <strong>${escapeHtml(book.name)}</strong>
-          <span>${book.entryCount} từ · Thuộc ${liveStats.percent}%</span>
+          <span>${book.entryCount} từ · Thuộc ${liveStats.percent}%${usageSuffix}</span>
           <div class="my-book-progress-track"><i style="width:${liveStats.percent}%"></i></div>
         </div>
-        <button type="button" class="book-visibility ${book.isPublic ? "is-public" : ""}" data-book-visibility="${book.id}" aria-pressed="${book.isPublic}" title="Đổi chế độ chia sẻ">
+        <button type="button" class="book-visibility ${book.isPublic ? "is-public" : ""}" data-book-visibility="${book.id}" aria-pressed="${book.isPublic}" title="${book.isPublic ? "Đang mở công khai trong Cộng đồng" : "Bật công khai để chia sẻ với cộng đồng"}">
           <span>${book.isPublic ? "◎" : "◉"}</span>${book.isPublic ? "Công khai" : "Riêng tư"}
         </button>
         <button type="button" class="book-delete" data-book-delete="${book.id}" aria-label="Xóa sổ ${escapeHtml(book.name)}">×</button>
@@ -366,6 +368,7 @@ async function updateVocabularyMastery(entryId, masteryStatus) {
     renderVocabulary();
     renderVocabularyBooks();
     if (typeof updateSrsMasteryBar === "function") updateSrsMasteryBar();
+    window.refreshDashboardStats?.({ triggerCelebration: true });
   } catch (error) {
     toast(error.message, "error");
   }
@@ -507,6 +510,7 @@ async function saveVocabulary(event) {
       const selectEl = document.querySelector('[data-book-target="manual"] .book-target-select');
       if (selectEl) selectEl.value = setName;
       formElement.querySelector("[name='japanese']").focus();
+      window.refreshDashboardStats?.({ triggerCelebration: true });
       toast(`Đã thêm “${japanese}” vào sổ “${setName}”.`, "success");
     } catch (error) {
       toast(error.message, "error");
@@ -589,7 +593,7 @@ function rebuildImportEntriesFromRaw(pending) {
   const entries = [];
   let dupes = 0;
 
-  for (let i = start; i < pending.rawRows.length && entries.length < 500; i++) {
+  for (let i = start; i < pending.rawRows.length && entries.length < 20000; i++) {
     const row = pending.rawRows[i] || [];
     const japanese = jpIdx >= 0 ? cell(row, jpIdx).replace(/^[0-9０-９]+[.)．、\s]+/, "").trim() : "";
     if (!japanese) continue;
@@ -609,6 +613,7 @@ function rebuildImportEntriesFromRaw(pending) {
   }
   pending.entries = entries;
   pending.duplicatesSkipped = dupes;
+  pending.page = 1;
 }
 
 function renderImportColumnMapper() {
@@ -715,17 +720,23 @@ async function processVocabularyImportFile(file, fileInput = $("#file-input")) {
     state.pendingImport = {
       ...result,
       source: "file",
+      page: 1,
+      pageSize: 50,
+      search: "",
+      onlyMissing: false,
       columnMapping: { ...(result.columnMapping || {}) },
       initialMapping: { ...(result.columnMapping || {}) },
       initialHasHeader: Boolean(result.hasHeader)
     };
+    if ($("#import-preview-search")) $("#import-preview-search").value = "";
+    if ($("#import-preview-missing-only")) $("#import-preview-missing-only").checked = false;
     $("#import-preview-set-name").value = setName;
     renderImportPreview();
     $("#import-preview").hidden = false;
     $("#import-preview").scrollIntoView({ behavior: "smooth", block: "start" });
     const detectedBy = formatImportDetectionLabel(result.detectionSource);
     toast(result.entries.length
-      ? `Đã nhận diện (${detectedBy}) và đọc ${result.entries.length} từ. Kiểm tra trước khi lưu.`
+      ? `Đã nhận diện (${detectedBy}) và đọc ${result.entries.length.toLocaleString("vi-VN")} từ. Kiểm tra trước khi lưu.`
       : "Không tìm thấy từ trong file; hãy kiểm tra lại bảng ghép cột hoặc thêm dòng thủ công.", "info", 3600);
   } catch (error) {
     toast(error.message, "error");
@@ -737,7 +748,8 @@ async function processVocabularyImportFile(file, fileInput = $("#file-input")) {
 
 function renderImportPreview() {
   if (!state.pendingImport) return;
-  const { entries, duplicatesSkipped = 0, source, rawRows, columnMapping, delimiterLabel, detectionSource } = state.pendingImport;
+  const pending = state.pendingImport;
+  const { entries = [], duplicatesSkipped = 0, source, rawRows, columnMapping, delimiterLabel, detectionSource } = pending;
   const showHanViet = entries.some((e) => e.hanViet?.trim()) || Number(columnMapping?.hanViet ?? -1) >= 0;
   const missingCount = entries.filter((e) => !e.reading?.trim() || !e.vietnamese?.trim() || !e.example?.trim()).length;
   const sourceLabel = source === "ai"
@@ -746,22 +758,62 @@ function renderImportPreview() {
       ? "thủ công"
       : "từ file";
 
-  $("#import-preview-summary").textContent = `Kiểm tra kỹ trước khi bấm lưu: bạn có thể ghép lại cột, sửa trực tiếp từng ô, xóa dòng thừa hoặc dùng AI bổ sung ô còn thiếu.`;
+  $("#import-preview-summary").textContent = `Kiểm tra trước khi lưu: bảng hỗ trợ phân trang 50 từ/trang để chỉnh sửa nhanh dù file có hàng chục nghìn dòng.`;
   $("#import-preview-title").textContent = `Bảng xem trước (${sourceLabel})`;
 
   const badgesEl = $("#import-preview-badges");
   if (badgesEl) {
     badgesEl.innerHTML = `
-      <span class="preview-stat-chip">Tổng: <strong>${entries.length}</strong> từ</span>
+      <span class="preview-stat-chip">Tổng: <strong>${entries.length.toLocaleString("vi-VN")}</strong> từ</span>
       ${source === "file" && delimiterLabel ? `<span class="preview-stat-chip">Định dạng: <strong>${escapeHtml(delimiterLabel)}</strong></span>` : ""}
       ${source === "file" && rawRows?.length ? `<span class="preview-stat-chip is-ok">✨ Nhận diện: <strong>${escapeHtml(formatImportDetectionLabel(detectionSource))}</strong></span>` : ""}
-      ${duplicatesSkipped ? `<span class="preview-stat-chip is-muted">Trùng đã bỏ qua: <strong>${duplicatesSkipped}</strong></span>` : ""}
-      ${missingCount ? `<span class="preview-stat-chip is-warn">⚠ <strong>${missingCount}</strong> dòng còn thiếu ô</span>` : `<span class="preview-stat-chip is-ok">✓ Đầy đủ thông tin</span>`}`;
+      ${duplicatesSkipped ? `<span class="preview-stat-chip is-muted">Trùng đã bỏ qua: <strong>${duplicatesSkipped.toLocaleString("vi-VN")}</strong></span>` : ""}
+      ${missingCount ? `<span class="preview-stat-chip is-warn">⚠ <strong>${missingCount.toLocaleString("vi-VN")}</strong> dòng còn thiếu ô</span>` : `<span class="preview-stat-chip is-ok">✓ Đầy đủ thông tin</span>`}`;
   }
 
   renderImportColumnMapper();
 
-  $("#import-preview-list").innerHTML = entries.length ? `
+  const q = (pending.search || "").trim().toLowerCase();
+  const onlyMissing = Boolean(pending.onlyMissing);
+  const indexed = [];
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    if (onlyMissing && e.japanese?.trim() && e.reading?.trim() && e.vietnamese?.trim() && e.example?.trim()) {
+      continue;
+    }
+    if (q) {
+      const hay = `${e.japanese || ""} ${e.reading || ""} ${e.hanViet || ""} ${e.vietnamese || ""} ${e.example || ""}`.toLowerCase();
+      if (!hay.includes(q)) continue;
+    }
+    indexed.push({ origIdx: i, entry: e });
+  }
+
+  const pageSize = Math.max(10, Number(pending.pageSize) || 50);
+  const totalPages = Math.max(1, Math.ceil(indexed.length / pageSize));
+  pending.page = Math.max(1, Math.min(Number(pending.page) || 1, totalPages));
+  const startIdx = (pending.page - 1) * pageSize;
+  const pageItems = indexed.slice(startIdx, startIdx + pageSize);
+
+  const toolbarEl = $("#import-preview-toolbar");
+  if (toolbarEl) toolbarEl.hidden = entries.length === 0;
+  const paginationEl = $("#import-preview-pagination");
+  if (paginationEl) {
+    if (indexed.length > pageSize || totalPages > 1) {
+      const shownFrom = indexed.length ? startIdx + 1 : 0;
+      const shownTo = Math.min(indexed.length, startIdx + pageSize);
+      paginationEl.hidden = false;
+      paginationEl.innerHTML = `
+        <span class="preview-page-info">Hiển thị <b>${shownFrom}–${shownTo}</b> / ${indexed.length.toLocaleString("vi-VN")}</span>
+        <button type="button" class="mini-action-btn" data-import-page="${pending.page - 1}" ${pending.page <= 1 ? "disabled" : ""}>← Trước</button>
+        <span class="preview-page-num">Trang ${pending.page} / ${totalPages}</span>
+        <button type="button" class="mini-action-btn" data-import-page="${pending.page + 1}" ${pending.page >= totalPages ? "disabled" : ""}>Sau →</button>`;
+    } else {
+      paginationEl.hidden = true;
+      paginationEl.innerHTML = "";
+    }
+  }
+
+  $("#import-preview-list").innerHTML = pageItems.length ? `
     <table class="review-sheet">
       <thead>
         <tr>
@@ -774,26 +826,31 @@ function renderImportPreview() {
           <th scope="col" class="review-row-action">Xóa</th>
         </tr>
       </thead>
-      <tbody>${entries.map((entry, index) => `
-        <tr data-import-row="${index}">
-          <th scope="row" class="review-row-number">${index + 1}</th>
-          <td><input data-import-field="japanese" class="${!entry.japanese?.trim() ? "cell-missing" : ""}" aria-label="Tiếng Nhật, dòng ${index + 1}" value="${escapeHtml(entry.japanese || "")}" maxlength="200" required spellcheck="false"></td>
-          <td><input data-import-field="reading" class="${!entry.reading?.trim() ? "cell-missing" : ""}" aria-label="Cách đọc, dòng ${index + 1}" value="${escapeHtml(entry.reading || "")}" maxlength="200" spellcheck="false"></td>
-          ${showHanViet ? `<td><input data-import-field="hanViet" aria-label="Âm Hán Việt, dòng ${index + 1}" value="${escapeHtml(entry.hanViet || "")}" maxlength="200"></td>` : ""}
-          <td><input data-import-field="vietnamese" class="${!entry.vietnamese?.trim() ? "cell-missing" : ""}" aria-label="Nghĩa tiếng Việt, dòng ${index + 1}" value="${escapeHtml(entry.vietnamese || "")}" maxlength="500"></td>
-          <td><input data-import-field="example" class="${!entry.example?.trim() ? "cell-missing" : ""}" aria-label="Câu ví dụ, dòng ${index + 1}" value="${escapeHtml(entry.example || "")}" maxlength="600" spellcheck="false"></td>
-          <td class="review-row-action"><button type="button" class="preview-row-delete" data-remove-import-row="${index}" aria-label="Xóa dòng ${index + 1}">×</button></td>
+      <tbody>${pageItems.map(({ origIdx, entry }) => `
+        <tr data-import-row="${origIdx}">
+          <th scope="row" class="review-row-number">${origIdx + 1}</th>
+          <td><input data-import-field="japanese" class="${!entry.japanese?.trim() ? "cell-missing" : ""}" aria-label="Tiếng Nhật, dòng ${origIdx + 1}" value="${escapeHtml(entry.japanese || "")}" maxlength="200" required spellcheck="false"></td>
+          <td><input data-import-field="reading" class="${!entry.reading?.trim() ? "cell-missing" : ""}" aria-label="Cách đọc, dòng ${origIdx + 1}" value="${escapeHtml(entry.reading || "")}" maxlength="200" spellcheck="false"></td>
+          ${showHanViet ? `<td><input data-import-field="hanViet" aria-label="Âm Hán Việt, dòng ${origIdx + 1}" value="${escapeHtml(entry.hanViet || "")}" maxlength="200"></td>` : ""}
+          <td><input data-import-field="vietnamese" class="${!entry.vietnamese?.trim() ? "cell-missing" : ""}" aria-label="Nghĩa tiếng Việt, dòng ${origIdx + 1}" value="${escapeHtml(entry.vietnamese || "")}" maxlength="500"></td>
+          <td><input data-import-field="example" class="${!entry.example?.trim() ? "cell-missing" : ""}" aria-label="Câu ví dụ, dòng ${origIdx + 1}" value="${escapeHtml(entry.example || "")}" maxlength="600" spellcheck="false"></td>
+          <td class="review-row-action"><button type="button" class="preview-row-delete" data-remove-import-row="${origIdx}" aria-label="Xóa dòng ${origIdx + 1}">×</button></td>
         </tr>`).join("")}</tbody>
-    </table>` : `<p class="book-list-empty">Chưa có mục nào khớp với cấu hình cột hiện tại. Hãy chọn lại cột “Từ tiếng Nhật *” ở bảng ghép cột phía trên hoặc thêm một dòng thủ công.</p>`;
+    </table>` : `<p class="book-list-empty">${entries.length ? "Không có dòng nào khớp bộ lọc hiện tại." : "Chưa có mục nào khớp với cấu hình cột hiện tại. Hãy chọn lại cột “Từ tiếng Nhật *” ở bảng ghép cột phía trên hoặc thêm một dòng thủ công."}</p>`;
 
   $("#import-ai-enrich").disabled = entries.length === 0;
   $("#import-confirm").disabled = entries.length === 0;
 }
 
 function readImportPreviewEntries() {
-  return [...$("#import-preview-list").querySelectorAll("[data-import-row]")].map((row) =>
-    Object.fromEntries([...row.querySelectorAll("[data-import-field]")].map((input) => [input.dataset.importField, input.value.trim()]))
-  );
+  if (!state.pendingImport?.entries) return [];
+  return state.pendingImport.entries.map((entry) => ({
+    japanese: (entry.japanese || "").trim(),
+    reading: (entry.reading || "").trim(),
+    hanViet: (entry.hanViet || "").trim(),
+    vietnamese: (entry.vietnamese || "").trim(),
+    example: (entry.example || "").trim()
+  }));
 }
 
 function closeImportPreview() {
@@ -808,37 +865,42 @@ function closeImportPreview() {
 }
 
 async function enrichImportPreview() {
-  const rows = [...$("#import-preview-list").querySelectorAll("[data-import-row]")];
-  const missing = rows.map((row, index) => ({
-    index,
-    values: Object.fromEntries([...row.querySelectorAll("[data-import-field]")].map((input) => [input.dataset.importField, input.value.trim()]))
-  })).filter(({ values }) => values.japanese && (!values.reading || !values.vietnamese || !values.example));
-  if (!missing.length) {
+  const allEntries = state.pendingImport?.entries || [];
+  const missingIndices = [];
+  allEntries.forEach((values, index) => {
+    if (values.japanese?.trim() && (!values.reading?.trim() || !values.vietnamese?.trim() || !values.example?.trim())) {
+      missingIndices.push(index);
+    }
+  });
+  if (!missingIndices.length) {
     toast("Các mục đều đã có đủ cách đọc, nghĩa và ví dụ.", "info");
     return;
+  }
+  const targetIndices = missingIndices.slice(0, 120);
+  if (missingIndices.length > 120) {
+    toast(`AI sẽ bổ sung trước 120 / ${missingIndices.length} dòng đầu còn thiếu để tránh quá tải.`, "info", 3200);
   }
   const button = $("#import-ai-enrich");
   await withButtonLoading(button, "AI đang bổ sung…", async () => {
     try {
-      for (let start = 0; start < missing.length; start += 20) {
-        const batch = missing.slice(start, start + 20);
+      for (let start = 0; start < targetIndices.length; start += 20) {
+        const batchIdx = targetIndices.slice(start, start + 20);
+        setButtonLoading(button, true, `AI đang bổ sung ${Math.min(start + 20, targetIndices.length)}/${targetIndices.length}…`);
         const result = await api("/api/ai/vocabulary/enrich", {
           method: "POST",
-          body: JSON.stringify({ entries: batch.map(({ values }) => values) })
+          body: JSON.stringify({ entries: batchIdx.map((idx) => allEntries[idx]) })
         });
-        batch.forEach(({ index, values }, batchIndex) => {
-          const row = rows[index];
-          const fields = result.entries[batchIndex];
+        batchIdx.forEach((entryIdx, bi) => {
+          const item = allEntries[entryIdx];
+          const fields = result.entries?.[bi] || {};
           for (const field of ["reading", "vietnamese", "example"]) {
-            const input = row.querySelector(`[data-import-field="${field}"]`);
-            if (!values[field] && fields[field]) {
-              input.value = fields[field];
-              input.classList.remove("cell-missing");
+            if (!item[field]?.trim() && fields[field]) {
+              item[field] = fields[field];
             }
           }
         });
       }
-      if (state.pendingImport) state.pendingImport.entries = readImportPreviewEntries();
+      renderImportPreview();
       toast("AI đã bổ sung các ô còn thiếu. Hãy kiểm tra lại trước khi lưu.", "success");
     } catch (error) {
       toast(error.message, "error");
@@ -847,12 +909,9 @@ async function enrichImportPreview() {
 }
 
 async function confirmVocabularyImport() {
-  const rows = [...$("#import-preview-list").querySelectorAll("[data-import-row]")];
-  const entries = rows.map((row) => Object.fromEntries(
-    [...row.querySelectorAll("[data-import-field]")].map((input) => [input.dataset.importField, input.value.trim()])
-  ));
+  const entries = readImportPreviewEntries();
   if (!entries.length || entries.some((entry) => !entry.japanese)) {
-    toast("Hãy nhập từ tiếng Nhật cho mỗi dòng trước khi lưu.", "error");
+    toast("Hãy kiểm tra lại: có dòng đang bị trống cột Từ tiếng Nhật *.", "error");
     return;
   }
   const setName = $("#import-preview-set-name").value.trim();
@@ -861,12 +920,24 @@ async function confirmVocabularyImport() {
     return;
   }
   const button = $("#import-confirm");
+  const BATCH_SIZE = 500;
   await withButtonLoading(button, "Đang lưu vào sổ…", async () => {
     try {
-      const result = await api("/api/vocabulary/import/confirm", {
-        method: "POST",
-        body: JSON.stringify({ setName, entries })
-      });
+      let totalImported = 0;
+      let totalSkipped = 0;
+      for (let start = 0; start < entries.length; start += BATCH_SIZE) {
+        const chunk = entries.slice(start, start + BATCH_SIZE);
+        const doneCount = Math.min(entries.length, start + chunk.length);
+        if (entries.length > BATCH_SIZE) {
+          setButtonLoading(button, true, `Đang lưu ${doneCount.toLocaleString("vi-VN")} / ${entries.length.toLocaleString("vi-VN")} từ…`);
+        }
+        const result = await api("/api/vocabulary/import/confirm", {
+          method: "POST",
+          body: JSON.stringify({ setName, entries: chunk })
+        });
+        totalImported += Number(result.imported) || 0;
+        totalSkipped += Number(result.duplicatesSkipped) || 0;
+      }
       state.deckFilter = setName;
       state.vocabPage = 1;
       closeImportPreview();
@@ -875,8 +946,8 @@ async function confirmVocabularyImport() {
       updateAiDetectedTermsPreview();
       await loadVocabulary(true);
       closeVocabularyAdd();
-      const skipped = result.duplicatesSkipped || 0;
-      toast(`Đã lưu ${result.imported} từ vào sổ “${setName}”${skipped ? ` (bỏ qua ${skipped} từ trùng)` : ""}.`, "success");
+      window.refreshDashboardStats?.({ triggerCelebration: true });
+      toast(`Đã lưu ${totalImported.toLocaleString("vi-VN")} từ vào sổ “${setName}”${totalSkipped ? ` (bỏ qua ${totalSkipped.toLocaleString("vi-VN")} từ trùng)` : ""}.`, "success", 4200);
     } catch (error) {
       toast(error.message, "error");
     }
@@ -1077,10 +1148,16 @@ function bindVocabularyWorkspaceExtras() {
     const delRow = event.target.closest("[data-remove-import-row]");
     if (delRow && state.pendingImport) {
       const idx = Number(delRow.dataset.removeImportRow);
-      const current = readImportPreviewEntries();
-      current.splice(idx, 1);
-      state.pendingImport.entries = current;
+      state.pendingImport.entries.splice(idx, 1);
       renderImportPreview();
+      return;
+    }
+
+    const pageBtn = event.target.closest("[data-import-page]");
+    if (pageBtn && state.pendingImport) {
+      state.pendingImport.page = Math.max(1, Number(pageBtn.dataset.importPage) || 1);
+      renderImportPreview();
+      $("#import-preview-list")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
       return;
     }
 
@@ -1168,10 +1245,23 @@ function bindVocabularyWorkspaceExtras() {
       undoLastFlashcardSwipe();
     } else if (event.target.closest("#card-shuffle-btn")) {
       shuffleFlashcardDeck();
+    } else if (event.target.closest("#flashcard-fullscreen-btn")) {
+      toggleFlashcardFullscreen();
     } else if (event.target.closest("#fc-review-weak-btn")) {
       startFlashcardWeakRound();
     } else if (event.target.closest("#fc-restart-all-btn")) {
       restartFlashcardFullRound();
+    }
+  });
+
+  document.addEventListener("fullscreenchange", syncFlashcardFullscreenBtn);
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      const panel = $("#flashcard-panel");
+      if (panel?.classList.contains("is-flashcard-fullscreen")) {
+        panel.classList.remove("is-flashcard-fullscreen");
+        syncFlashcardFullscreenBtn();
+      }
     }
   });
 
@@ -1208,6 +1298,25 @@ function bindVocabularyWorkspaceExtras() {
     const input = event.target.closest("[data-import-field]");
     if (!input) return;
     input.classList.toggle("cell-missing", !input.value.trim());
+    const row = input.closest("[data-import-row]");
+    const idx = row ? Number(row.dataset.importRow) : -1;
+    if (idx >= 0 && state.pendingImport?.entries?.[idx]) {
+      state.pendingImport.entries[idx][input.dataset.importField] = input.value;
+    }
+  });
+
+  $("#import-preview-search")?.addEventListener("input", (event) => {
+    if (!state.pendingImport) return;
+    state.pendingImport.search = event.target.value || "";
+    state.pendingImport.page = 1;
+    renderImportPreview();
+  });
+
+  $("#import-preview-missing-only")?.addEventListener("change", (event) => {
+    if (!state.pendingImport) return;
+    state.pendingImport.onlyMissing = Boolean(event.target.checked);
+    state.pendingImport.page = 1;
+    renderImportPreview();
   });
 
   $("#download-import-template")?.addEventListener("click", downloadVocabularyTemplate);
@@ -1605,6 +1714,7 @@ async function persistMasteryOptimistic(entryId, newStatus, rollbackStatus) {
     }
     renderVocabularyBooks();
     if (typeof updateSrsMasteryBar === "function") updateSrsMasteryBar();
+    window.refreshDashboardStats?.({ triggerCelebration: true });
   } catch (error) {
     const entry = state.vocabulary.find((item) => String(item.id) === String(entryId));
     if (entry && rollbackStatus) entry.masteryStatus = rollbackStatus;
@@ -1667,6 +1777,42 @@ function restartFlashcardFullRound() {
 function syncFlashcardUndoButton() {
   const btn = $("#card-undo-btn");
   if (btn) btn.disabled = fcSwipe.history.length === 0;
+}
+
+function syncFlashcardFullscreenBtn() {
+  const panel = $("#flashcard-panel");
+  const btn = $("#flashcard-fullscreen-btn");
+  if (!panel || !btn) return;
+  const active = document.fullscreenElement === panel || panel.classList.contains("is-flashcard-fullscreen");
+  btn.textContent = active ? "🗗 Thu nhỏ" : "⛶ Toàn màn hình";
+  btn.setAttribute("aria-pressed", String(active));
+}
+
+function toggleFlashcardFullscreen() {
+  const panel = $("#flashcard-panel");
+  if (!panel) return;
+  const isNative = document.fullscreenElement === panel;
+  const isCss = panel.classList.contains("is-flashcard-fullscreen");
+  if (isNative) {
+    document.exitFullscreen?.().catch(() => {});
+    panel.classList.remove("is-flashcard-fullscreen");
+    syncFlashcardFullscreenBtn();
+    return;
+  }
+  if (isCss) {
+    panel.classList.remove("is-flashcard-fullscreen");
+    syncFlashcardFullscreenBtn();
+    return;
+  }
+  if (typeof panel.requestFullscreen === "function") {
+    panel.requestFullscreen().then(() => syncFlashcardFullscreenBtn()).catch(() => {
+      panel.classList.add("is-flashcard-fullscreen");
+      syncFlashcardFullscreenBtn();
+    });
+  } else {
+    panel.classList.add("is-flashcard-fullscreen");
+    syncFlashcardFullscreenBtn();
+  }
 }
 
 function moveCard(direction) {

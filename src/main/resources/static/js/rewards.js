@@ -82,6 +82,7 @@ async function recordVocabReward({ entryId, gameMode, combo = 0, remainingSecond
     syncPointsDisplays(res);
     if (res.awardedPoints > 0) {
       showFloatingRewardGain(res.awardedPoints);
+      window.refreshDashboardStats?.({ triggerCelebration: true });
     }
     return res;
   } catch {
@@ -99,6 +100,7 @@ async function recordGameSessionBonus({ gameMode, correctCount, totalCount }) {
     });
     syncPointsDisplays(res);
     await loadRewardsSummary();
+    window.refreshDashboardStats?.({ triggerCelebration: true });
     return res;
   } catch {
     return null;
@@ -301,6 +303,7 @@ function bindRewardsEvents() {
           rewardState.summary = res.summary;
           syncPointsDisplays(res.summary);
           renderRewardsPanel();
+          window.refreshDashboardStats?.({ triggerCelebration: true });
           toast(`🎁 Đổi thành công: ${res.redemption.rewardName} (${res.redemption.voucherCode})!`, "reward", 4500);
         } catch (error) {
           toast(error.message, "error");
@@ -320,6 +323,7 @@ function bindRewardsEvents() {
           rewardState.summary = summary;
           syncPointsDisplays(summary);
           renderRewardsPanel();
+          window.refreshDashboardStats?.({ triggerCelebration: false });
           toast(equipBtn.dataset.equipBadge ? "Đã gắn huy hiệu lên hồ sơ của bạn." : "Đã gỡ huy hiệu.", "success");
         } catch (error) {
           toast(error.message, "error");

@@ -9,9 +9,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700;800&family=Noto+Sans+JP:wght@400;500;600;700;800&family=Noto+Serif+JP:wght@600;700&display=swap">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
-  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=20261222-4">
-  <link rel="stylesheet" href="/styles.css?v=20261222-4">
-  <link rel="stylesheet" href="/css/enhancements.css?v=20261222-4">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=20261222-7">
+  <link rel="stylesheet" href="/styles.css?v=20261222-7">
+  <link rel="stylesheet" href="/css/enhancements.css?v=20261222-7">
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
   <div class="global-api-progress" id="global-api-progress" aria-hidden="true"><i></i></div>
@@ -101,6 +102,28 @@
             <strong id="topbar-points-value">0</strong>
             <small>điểm</small>
           </button>
+          <div class="topbar-notif-wrap" id="topbar-notif-wrap" hidden>
+            <button type="button" class="topbar-notif-btn" id="topbar-notif-btn" aria-label="Thông báo" aria-expanded="false" aria-controls="notif-popover" title="Thông báo của bạn">
+              <svg class="notif-bell-svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/>
+                <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+              </svg>
+              <span class="notif-badge" id="topbar-notif-badge" hidden>0</span>
+            </button>
+            <div class="notif-popover" id="notif-popover" role="dialog" aria-label="Thông báo" hidden>
+              <div class="notif-popover-head">
+                <div class="notif-head-title">
+                  <strong>Thông báo</strong>
+                  <span class="notif-unread-pill" id="notif-unread-label" hidden>0 mới</span>
+                </div>
+                <div class="notif-head-actions">
+                  <button type="button" class="notif-mark-all-btn" id="notif-mark-all-btn" hidden>Đánh dấu đã đọc</button>
+                  <button type="button" class="notif-close-btn" id="notif-close-btn" aria-label="Đóng thông báo">×</button>
+                </div>
+              </div>
+              <div class="notif-list" id="notif-list"></div>
+            </div>
+          </div>
           <button class="button button-outline button-small" id="auth-button">Đăng nhập</button>
         </div>
       </header>
@@ -113,25 +136,28 @@
   <div id="shared-ui-root"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" defer></script>
-  <script src="/js/realtime-client.js?v=20261222-4" defer></script>
-  <script src="/js/app-core.js?v=20261222-4" defer></script>
-  <script src="/js/vocabulary.js?v=20261222-4" defer></script>
-  <script src="/js/quizlet-anki-studio.js?v=20261222-4" defer></script>
-  <script src="/js/rewards.js?v=20261222-4" defer></script>
-  <script src="/js/rank-profile.js?v=20261222-4" defer></script>
-  <script src="/js/vocab-games.js?v=20261222-4" defer></script>
-  <script src="/js/community-books.js?v=20261222-4" defer></script>
-  <script src="/js/community.js?v=20261222-4" defer></script>
-  <script src="/js/dictionary.js?v=20261222-4" defer></script>
-  <script src="/js/ai-tutor.js?v=20261222-4" defer></script>
-  <script src="/js/ai-conversations.js?v=20261222-4" defer></script>
-  <script src="/js/study-rooms.js?v=20261222-4" defer></script>
-  <script src="/js/kaiwa.js?v=20261222-4" defer></script>
-  <script src="/js/mail-composer.js?v=20261222-4" defer></script>
-  <script src="/js/nippo.js?v=20261222-4" defer></script>
-  <script src="/js/translation.js?v=20261222-4" defer></script>
-  <script src="/js/interview.js?v=20261222-4" defer></script>
-  <script src="/js/bootstrap.js?v=20261222-4" defer></script>
+  <script src="/js/realtime-client.js?v=20261222-7" defer></script>
+  <script src="/js/app-core.js?v=20261222-7" defer></script>
+  <script src="/js/celebrations.js?v=20261222-7" defer></script>
+  <script src="/js/notifications.js?v=20261222-7" defer></script>
+  <script src="/js/vocabulary.js?v=20261222-7" defer></script>
+  <script src="/js/quizlet-anki-studio.js?v=20261222-7" defer></script>
+  <script src="/js/rewards.js?v=20261222-7" defer></script>
+  <script src="/js/rank-profile.js?v=20261222-7" defer></script>
+  <script src="/js/vocab-games.js?v=20261222-7" defer></script>
+  <script src="/js/community-books.js?v=20261222-7" defer></script>
+  <script src="/js/community.js?v=20261222-7" defer></script>
+  <script src="/js/dictionary.js?v=20261222-7" defer></script>
+  <script src="/js/ai-tutor.js?v=20261222-7" defer></script>
+  <script src="/js/ai-conversations.js?v=20261222-7" defer></script>
+  <script src="/js/study-rooms.js?v=20261222-7" defer></script>
+  <script src="/js/kaiwa.js?v=20261222-7" defer></script>
+  <script src="/js/mail-composer.js?v=20261222-7" defer></script>
+  <script src="/js/nippo.js?v=20261222-7" defer></script>
+  <script src="/js/translation.js?v=20261222-7" defer></script>
+  <script src="/js/interview.js?v=20261222-7" defer></script>
+  <script src="/js/profile-auth.js?v=20261222-7" defer></script>
+  <script src="/js/bootstrap.js?v=20261222-7" defer></script>
 
 </body>
 </html>

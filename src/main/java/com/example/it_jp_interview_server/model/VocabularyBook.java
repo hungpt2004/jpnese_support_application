@@ -32,6 +32,12 @@ public class VocabularyBook {
     @Column(nullable = false)
     private boolean isPublic;
 
+    @Column(nullable = true)
+    private Long usageCount = 0L;
+
+    @Column(nullable = true)
+    private Long sourceBookId;
+
     @Column(nullable = false)
     private Instant createdAt = Instant.now();
 
@@ -61,6 +67,22 @@ public class VocabularyBook {
 
     public boolean isPublic() {
         return isPublic;
+    }
+
+    public long getUsageCount() {
+        return usageCount == null ? 0L : Math.max(0L, usageCount);
+    }
+
+    public void setUsageCount(Long usageCount) {
+        this.usageCount = usageCount == null ? 0L : Math.max(0L, usageCount);
+    }
+
+    public Long getSourceBookId() {
+        return sourceBookId;
+    }
+
+    public void setSourceBookId(Long sourceBookId) {
+        this.sourceBookId = sourceBookId;
     }
 
     public Instant getCreatedAt() {

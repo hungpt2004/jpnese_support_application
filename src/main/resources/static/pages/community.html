@@ -4,7 +4,7 @@
   </div>
   <div class="community-tabs" role="tablist" aria-label="Khu vực cộng đồng">
     <button type="button" class="community-tab is-active" data-community-tab="forum" role="tab" aria-selected="true">Diễn đàn</button>
-    <button type="button" class="community-tab" data-community-tab="books" role="tab" aria-selected="false">Sổ từ</button>
+    <button type="button" class="community-tab" data-community-tab="books" role="tab" aria-selected="false">Sổ từ công khai <span class="community-tab-count" id="community-books-count" hidden>0</span></button>
     <button type="button" class="community-tab" data-community-tab="saved" role="tab" aria-selected="false">Đã lưu</button>
   </div>
   <section id="community-forum" class="community-section">
@@ -23,9 +23,33 @@
     <div class="empty-state" id="community-post-empty" hidden><span>共</span><h3>Chưa có bài viết nào</h3><p>Hãy đăng bài đầu tiên để bắt đầu chia sẻ với mọi người.</p></div>
   </section>
   <section id="community-books-section" class="community-section" hidden>
-    <form class="community-search" id="community-search-form"><input id="community-search" name="q" maxlength="100" placeholder="Tìm sổ từ theo tên, chủ đề hoặc người tạo..." aria-label="Tìm kiếm sổ từ công khai"><button class="button button-primary">⌕ Tìm sổ từ</button></form>
-    <div class="community-book-grid" id="community-book-grid"></div>
-    <div class="empty-state" id="community-empty" hidden><span>共</span><h3>Chưa tìm thấy sổ từ phù hợp</h3><p>Thử từ khóa khác hoặc quay lại sau nhé.</p></div>
+    <div id="community-library">
+      <div class="community-library-toolbar">
+        <form class="community-search" id="community-search-form">
+          <input id="community-search" name="q" maxlength="100" placeholder="Tìm sổ từ theo tên, mô tả hoặc tác giả..." aria-label="Tìm kiếm sổ từ công khai">
+          <button class="button button-primary" type="submit">⌕ Tìm sổ từ</button>
+        </form>
+        <div class="community-library-controls">
+          <span class="community-library-summary" id="community-books-total">Đang tải…</span>
+          <div class="community-sort-pills" role="group" aria-label="Sắp xếp sổ từ công khai">
+            <button type="button" class="community-sort-pill is-active" data-community-sort="newest">Mới nhất</button>
+            <button type="button" class="community-sort-pill" data-community-sort="popular">Dùng nhiều nhất</button>
+          </div>
+        </div>
+      </div>
+      <div class="community-book-grid" id="community-book-grid"></div>
+      <div class="empty-state" id="community-empty" hidden><span>共</span><h3>Chưa tìm thấy sổ từ công khai nào</h3><p>Bạn có thể bật chế độ Công khai trong mục Từ vựng để chia sẻ sổ từ của mình, hoặc thử từ khóa khác.</p></div>
+    </div>
+
+    <div class="community-author-profile" id="community-author-profile" hidden>
+      <div class="community-subnav-row">
+        <button type="button" class="button button-outline" id="community-author-back">← Tất cả sổ từ công khai</button>
+      </div>
+      <div class="community-author-banner" id="community-author-banner"></div>
+      <div class="community-book-grid" id="community-author-books-grid"></div>
+      <div class="empty-state" id="community-author-empty" hidden><span>言</span><h3>Tác giả chưa mở công khai thêm sổ từ nào</h3><p>Hãy quay lại thư viện chung để khám phá các bộ từ vựng khác.</p></div>
+    </div>
+
     <div class="community-book-detail" id="community-book-detail" hidden>
       <button type="button" class="button button-outline" id="community-back">← Danh sách sổ từ</button>
       <div id="community-book-content"></div>

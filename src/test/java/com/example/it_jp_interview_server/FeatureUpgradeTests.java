@@ -12,6 +12,7 @@ import com.example.it_jp_interview_server.repository.StudyRoomMemberRepository;
 import com.example.it_jp_interview_server.repository.StudyRoomRepository;
 import com.example.it_jp_interview_server.repository.TranslationExerciseRepository;
 import com.example.it_jp_interview_server.repository.UserKaiwaWalletRepository;
+import com.example.it_jp_interview_server.repository.UserNotificationRepository;
 import com.example.it_jp_interview_server.repository.UserRewardWalletRepository;
 import com.example.it_jp_interview_server.repository.VocabularyEntryRepository;
 import com.example.it_jp_interview_server.service.AiAnalysisService;
@@ -100,8 +101,12 @@ class FeatureUpgradeTests {
     @Autowired
     private UserKaiwaWalletRepository userKaiwaWalletRepository;
 
+    @Autowired
+    private UserNotificationRepository userNotificationRepository;
+
     @BeforeEach
     void cleanup() {
+        userNotificationRepository.deleteAll();
         kaiwaBookingRepository.deleteAll();
         kaiwaRoomMemberRepository.deleteAll();
         kaiwaRoomRepository.deleteAll();
@@ -1152,6 +1157,70 @@ class FeatureUpgradeTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.imported").value(2))
                 .andExpect(jsonPath("$.entries[0].hanViet").value("BẢN"));
+    }
+
+    @Test
+    void importSupportsLargeCsvAndXlsxDatasetsBeyondFiveHundredRows() throws Exception {
+        MvcResult reg = register("bigdata@example.com", "Big Data");
+        JsonNode regJson = objectMapper.readTree(reg.getResponse().getContentAsString());
+        MockHttpSession session = (MockHttpSession) reg.getRequest().getSession(false);
+        String csrf = regJson.path("csrfToken").asString();
+        Long userId = appUserRepository.findByEmail("bigdata@example.com").orElseThrow().getId();
+
+        StringBuilder csv = new StringBuilder("Japanese,Reading,Vietnamese\n");
+        for (int i = 1; i <= 1500; i++) {
+            csv.append("単語").append(i).append(",たんご").append(i).append(",Nghĩa số ").append(i).append('\n');
+        }
+        MockMultipartFile bigCsv = new MockMultipartFile(
+                "file", "large.csv", "text/csv", csv.toString().getBytes(StandardCharsets.UTF_8));
+        MvcResult previewRes = mockMvc.perform(multipart("/api/vocabulary/import/preview")
+                        .file(bigCsv)
+                        .session(session)
+                        .header("X-CSRF-TOKEN", csrf))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.entries.length()").value(1500))
+                .andReturn();
+
+        JsonNode parsedEntries = objectMapper.readTree(previewRes.getResponse().getContentAsString()).path("entries");
+        List<Map<String, String>> commitList = new java.util.ArrayList<>(1500);
+        for (JsonNode n : parsedEntries) {
+            commitList.add(Map.of(
+                    "japanese", n.path("japanese").asString(),
+                    "reading", n.path("reading").asString(),
+                    "hanViet", "",
+                    "vietnamese", n.path("vietnamese").asString(),
+                    "example", ""
+            ));
+        }
+
+        mockMvc.perform(post("/api/vocabulary/import/confirm")
+                        .session(session)
+                        .header("X-CSRF-TOKEN", csrf)
+                        .contentType(APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "setName", "Dataset 1500",
+                                "entries", commitList
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.imported").value(1500));
+        assertEquals(1500, vocabularyEntryRepository.countByUserId(userId));
+
+        List<List<String>> xlsxRows = new java.util.ArrayList<>();
+        xlsxRows.add(List.of("Từ vựng", "Hiragana", "Nghĩa"));
+        for (int i = 1; i <= 800; i++) {
+            xlsxRows.add(List.of("試験語" + i, "しけんご" + i, "Từ Excel " + i));
+        }
+        MockMultipartFile bigXlsx = new MockMultipartFile(
+                "file", "large.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                buildMinimalXlsx(xlsxRows));
+        mockMvc.perform(multipart("/api/vocabulary/import/preview")
+                        .file(bigXlsx)
+                        .session(session)
+                        .header("X-CSRF-TOKEN", csrf))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.entries.length()").value(800))
+                .andExpect(jsonPath("$.delimiterLabel").value("Excel (.xlsx)"));
     }
 
     private byte[] buildMinimalXlsx(List<List<String>> rows) throws Exception {

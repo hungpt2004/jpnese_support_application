@@ -267,8 +267,8 @@ public class VocabularyController extends ApiControllerSupport {
             @RequestBody VocabularyImportCommitRequest body,
             HttpServletRequest request) {
         Long userId = requireUser(request).getId();
-        if (body == null || body.entries() == null || body.entries().isEmpty() || body.entries().size() > 500) {
-            return error(HttpStatus.BAD_REQUEST, "Bản xem trước cần có từ 1 đến 500 mục từ vựng.");
+        if (body == null || body.entries() == null || body.entries().isEmpty() || body.entries().size() > 2000) {
+            return error(HttpStatus.BAD_REQUEST, "Mỗi lô lưu cần có từ 1 đến 2.000 mục từ vựng.");
         }
         String setName = limit(body.setName(), 100);
         if (setName.isBlank()) {
@@ -283,11 +283,8 @@ public class VocabularyController extends ApiControllerSupport {
             }
         }
 
-        Set<String> seenWords = new HashSet<>(vocabularyRepository.findAllByUserIdOrderByCreatedAtDesc(userId)
-                .stream()
-                .map(entry -> VocabularyImportService.normalizeJapanese(entry.getJapanese()).toLowerCase(Locale.ROOT))
-                .toList());
-        List<VocabularyEntry> savedEntries = new ArrayList<>();
+        Set<String> seenWords = new HashSet<>(vocabularyRepository.findNormalizedJapaneseByUserId(userId));
+        List<VocabularyEntry> toSave = new ArrayList<>();
         int duplicatesSkipped = 0;
         for (VocabularyImportEntry item : body.entries()) {
             String japanese = VocabularyImportService.normalizeJapanese(item.japanese());
@@ -303,7 +300,12 @@ public class VocabularyController extends ApiControllerSupport {
             if (!hv.isBlank()) {
                 entity.setHanViet(hv);
             }
-            savedEntries.add(vocabularyRepository.save(entity));
+            toSave.add(entity);
+        }
+        List<VocabularyEntry> savedEntries = new ArrayList<>(toSave.size());
+        for (int start = 0; start < toSave.size(); start += 500) {
+            List<VocabularyEntry> chunk = toSave.subList(start, Math.min(toSave.size(), start + 500));
+            savedEntries.addAll(vocabularyRepository.saveAll(chunk));
         }
         if (!savedEntries.isEmpty()) bookService.ensureBook(userId, setName);
         return ResponseEntity.ok(Map.of(

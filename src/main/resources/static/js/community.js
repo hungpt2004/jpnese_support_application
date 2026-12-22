@@ -40,7 +40,7 @@ function selectCommunityTab(tab) {
   $("#community-books-section").hidden = tab !== "books";
   $("#community-post-form").hidden = tab !== "forum";
   $("#community-feed-title").textContent = tab === "saved" ? "Bài viết đã lưu" : "Bảng tin cộng đồng";
-  if (tab === "books") loadCommunityBooks($("#community-search").value);
+  if (tab === "books") loadCommunityBooks($("#community-search")?.value || "");
   else loadCommunityFeed();
 }
 

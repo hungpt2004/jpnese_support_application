@@ -15,6 +15,7 @@ import java.util.TreeMap;
 @Service
 public class CloudinaryUploadService {
     private static final String UPLOAD_FOLDER = "kotoba/community";
+    public static final String AVATAR_FOLDER = "kotoba/avatars";
     private final String cloudName;
     private final String apiKey;
     private final String apiSecret;
@@ -29,6 +30,10 @@ public class CloudinaryUploadService {
     }
 
     public Map<String, Object> uploadSignature(String resourceType) {
+        return uploadSignature(resourceType, UPLOAD_FOLDER);
+    }
+
+    public Map<String, Object> uploadSignature(String resourceType, String targetFolder) {
         if (cloudName.isBlank() || apiKey.isBlank() || apiSecret.isBlank()) {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,
                     "Tải tệp chưa được cấu hình. Quản trị viên cần thiết lập thông tin Cloudinary.");
@@ -39,16 +44,17 @@ public class CloudinaryUploadService {
         if (!"image".equals(resourceType) && !"video".equals(resourceType) && !"raw".equals(resourceType)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Loại tệp tải lên không hợp lệ.");
         }
+        String folder = AVATAR_FOLDER.equals(targetFolder) ? AVATAR_FOLDER : UPLOAD_FOLDER;
         long timestamp = System.currentTimeMillis() / 1000;
         Map<String, String> parameters = new TreeMap<>();
-        parameters.put("folder", UPLOAD_FOLDER);
+        parameters.put("folder", folder);
         parameters.put("timestamp", Long.toString(timestamp));
         String signature = signature(parameters, apiSecret);
         return Map.of(
                 "cloudName", cloudName,
                 "apiKey", apiKey,
                 "timestamp", timestamp,
-                "folder", UPLOAD_FOLDER,
+                "folder", folder,
                 "resourceType", resourceType,
                 "signature", signature
         );

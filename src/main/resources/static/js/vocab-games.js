@@ -526,7 +526,10 @@ function breakCombo(soundType = "wrong") {
 function switchGameMode(mode) {
   gameState.mode = mode;
   document.querySelectorAll("[data-game-mode]").forEach((btn) => {
-    btn.classList.toggle("is-active", btn.dataset.gameMode === mode);
+    const active = btn.dataset.gameMode === mode;
+    btn.classList.toggle("is-active", active);
+    const cta = btn.querySelector(".game-play-cta");
+    if (cta) cta.textContent = active ? "▶ ĐANG CHƠI" : "PLAY ▶";
   });
   resetQuiz();
   renderQuiz();
@@ -573,12 +576,17 @@ function renderGameSummary({ title, correctCount, totalCount, mistakes, note, re
 
   const summary = $("#quiz-summary");
   summary.hidden = false;
+  const streakDays = typeof window.kotobaCurrentStreakDays === "function" ? window.kotobaCurrentStreakDays() : 0;
+  const inlineFlameHtml = (streakDays >= 2 && typeof window.kotobaFlameSvgMarkup === "function")
+    ? `<div class="summary-streak-flame">${window.kotobaFlameSvgMarkup(streakDays, "md")}<div><strong>Chuỗi ${streakDays} ngày rực lửa!</strong><small>Giữ phong độ tuyệt vời cùng Kotoba</small></div></div>`
+    : "";
   summary.innerHTML = `
     <div class="quiz-result-heading">
       <p class="eyebrow">TỔNG KẾT MINI-GAME</p>
       <div class="game-stars">${stars}</div>
       <h3>${escapeHtml(title)}</h3>
     </div>
+    ${inlineFlameHtml}
     <div class="quiz-result-grid">
       <div class="quiz-result-stat is-correct"><span>Tổng điểm XP</span><strong>${gameState.xp}</strong><small>Combo cao nhất ×${Math.min(5, Math.floor(gameState.bestCombo / 2) + 1)}</small></div>
       <div class="quiz-result-stat is-correct"><span>Điểm đổi quà ván này</span><strong id="summary-reward-points">+${gameState.sessionPoints}</strong><small id="summary-reward-note">Đang tính thưởng hoàn thành…</small></div>
@@ -603,20 +611,41 @@ function renderGameSummary({ title, correctCount, totalCount, mistakes, note, re
   });
   updateGameHud("Hoàn tất!", "0s", 1);
 
+  const triggerCel = (bonusPts = 0) => {
+    window.refreshDashboardStats?.({ triggerCelebration: true });
+    if (typeof window.showQuizCompletionCelebration === "function") {
+      window.showQuizCompletionCelebration({
+        eyebrow: "HOÀN THÀNH TRÒ CHƠI",
+        title,
+        correctCount: Math.min(correctCount, totalCount),
+        totalCount,
+        xpEarned: gameState.xp,
+        pointsEarned: gameState.sessionPoints + bonusPts,
+        primaryLabel: "↻ Chơi lại",
+        onPrimary: replayHandler,
+        secondaryLabel: "Xem tổng kết"
+      });
+    }
+  };
+
   if (typeof recordGameSessionBonus === "function") {
     recordGameSessionBonus({ gameMode: gameState.mode, correctCount: Math.min(correctCount, totalCount), totalCount }).then((res) => {
-      if (!res) return;
-      const bonus = Number(res.awardedPoints) || 0;
-      const totalSession = gameState.sessionPoints + bonus;
-      const el = $("#summary-reward-points");
-      const noteEl = $("#summary-reward-note");
-      if (el) el.textContent = `+${totalSession}`;
-      if (noteEl) {
-        noteEl.textContent = bonus > 0
-          ? `Gồm +${bonus} điểm thưởng độ chính xác · Ví: ${res.pointsBalance} điểm`
-          : `Ví hiện tại: ${res.pointsBalance} điểm`;
+      const bonus = Number(res?.awardedPoints) || 0;
+      if (res) {
+        const totalSession = gameState.sessionPoints + bonus;
+        const el = $("#summary-reward-points");
+        const noteEl = $("#summary-reward-note");
+        if (el) el.textContent = `+${totalSession}`;
+        if (noteEl) {
+          noteEl.textContent = bonus > 0
+            ? `Gồm +${bonus} điểm thưởng độ chính xác · Ví: ${res.pointsBalance} điểm`
+            : `Ví hiện tại: ${res.pointsBalance} điểm`;
+        }
       }
+      triggerCel(bonus);
     });
+  } else {
+    triggerCel(0);
   }
 }
 

@@ -255,6 +255,7 @@ async function gradeActiveTranslation() {
       if (reviewBtn) reviewBtn.disabled = false;
       $("#translation-result-panel").hidden = false;
       $("#translation-result-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+      window.refreshDashboardStats?.({ triggerCelebration: true });
       toast(`Đã chấm xong: ${updated.score}/100 điểm!`, "success");
     } catch (error) {
       toast(error.message, "error");
