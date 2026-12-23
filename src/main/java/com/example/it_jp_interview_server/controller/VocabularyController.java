@@ -3,6 +3,8 @@ package com.example.it_jp_interview_server.controller;
 import com.example.it_jp_interview_server.model.AppUser;
 import com.example.it_jp_interview_server.model.VocabularyEntry;
 import com.example.it_jp_interview_server.repository.VocabularyEntryRepository;
+import com.example.it_jp_interview_server.service.OpenAiService;
+import com.example.it_jp_interview_server.service.RewardService;
 import com.example.it_jp_interview_server.service.SessionUserService;
 import com.example.it_jp_interview_server.service.VocabularyBookService;
 import com.example.it_jp_interview_server.service.VocabularyBulkJdbcService;
@@ -10,6 +12,7 @@ import com.example.it_jp_interview_server.service.VocabularyImportService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -41,25 +44,56 @@ public class VocabularyController extends ApiControllerSupport {
     private final VocabularyImportService importService;
     private final VocabularyBookService bookService;
     private final VocabularyBulkJdbcService bulkJdbcService;
+    private final RewardService rewardService;
+    private final OpenAiService openAiService;
 
     public VocabularyController(
             SessionUserService sessionUserService,
             VocabularyEntryRepository vocabularyRepository,
             VocabularyImportService importService,
             VocabularyBookService bookService,
-            VocabularyBulkJdbcService bulkJdbcService) {
+            VocabularyBulkJdbcService bulkJdbcService,
+            RewardService rewardService,
+            OpenAiService openAiService) {
         super(sessionUserService);
         this.vocabularyRepository = vocabularyRepository;
         this.importService = importService;
         this.bookService = bookService;
         this.bulkJdbcService = bulkJdbcService;
+        this.rewardService = rewardService;
+        this.openAiService = openAiService;
     }
 
     @GetMapping("/api/vocabulary")
     @Transactional(readOnly = true)
-    public List<VocabularyBulkJdbcService.VocabularyRowDto> vocabulary(HttpServletRequest request) {
+    public ResponseEntity<?> vocabulary(
+            @RequestParam(name = "since", required = false) Long sinceEpochMs,
+            HttpServletRequest request) {
         AppUser user = requireUser(request);
-        return bulkJdbcService.findAllFastByUserId(user.getId());
+        if (sinceEpochMs != null && sinceEpochMs > 0) {
+            List<VocabularyBulkJdbcService.VocabularyRowDto> delta = bulkJdbcService.findCreatedSinceFastByUserId(
+                    user.getId(), java.time.Instant.ofEpochMilli(sinceEpochMs));
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("incremental", true);
+            payload.put("syncedAt", System.currentTimeMillis());
+            payload.put("items", delta);
+            return ResponseEntity.ok()
+                    .cacheControl(CacheControl.noCache().cachePrivate())
+                    .body(payload);
+        }
+
+        String etag = bulkJdbcService.computeUserVocabularyEtag(user.getId());
+        String ifNoneMatch = request.getHeader(HttpHeaders.IF_NONE_MATCH);
+        if (etag != null && etag.equals(ifNoneMatch)) {
+            return ResponseEntity.status(HttpStatus.NOT_MODIFIED)
+                    .eTag(etag)
+                    .cacheControl(CacheControl.noCache().cachePrivate())
+                    .build();
+        }
+        return ResponseEntity.ok()
+                .eTag(etag)
+                .cacheControl(CacheControl.noCache().cachePrivate())
+                .body(bulkJdbcService.findAllFastByUserId(user.getId()));
     }
 
     @PostMapping("/api/vocabulary")
@@ -72,10 +106,10 @@ public class VocabularyController extends ApiControllerSupport {
         if (japanese.isBlank() || japanese.length() > 200) {
             return error(HttpStatus.BAD_REQUEST, "Từ tiếng Nhật không được để trống và tối đa 200 ký tự.");
         }
-        if (vocabularyRepository.existsByUserIdAndJapaneseIgnoreCase(userId, japanese)) {
-            return error(HttpStatus.CONFLICT, "Từ này đã có trong sổ từ của bạn.");
-        }
         String setName = limit(value(body, "setName").isBlank() ? "Từ vựng của tôi" : value(body, "setName"), 100);
+        if (vocabularyRepository.existsByUserIdAndSetNameIgnoreCaseAndJapaneseIgnoreCase(userId, setName, japanese)) {
+            return error(HttpStatus.CONFLICT, "Từ này đã có trong sổ “" + setName + "”.");
+        }
         bookService.ensureBook(userId, setName);
         VocabularyEntry entry = new VocabularyEntry(
                 userId, japanese, setName,
@@ -109,8 +143,15 @@ public class VocabularyController extends ApiControllerSupport {
         if (japanese.isBlank() || japanese.length() > 200) {
             return error(HttpStatus.BAD_REQUEST, "Từ tiếng Nhật không được để trống và tối đa 200 ký tự.");
         }
-        if (vocabularyRepository.existsByUserIdAndJapaneseIgnoreCaseAndIdNot(userId, japanese, id)) {
-            return error(HttpStatus.CONFLICT, "Từ này đã có trong sổ từ của bạn.");
+        String targetSetName = entry.getSetName();
+        if (body.containsKey("setName")) {
+            String requestedSet = limit(bodyString(body, "setName"), 100);
+            if (!requestedSet.isBlank()) {
+                targetSetName = requestedSet;
+            }
+        }
+        if (vocabularyRepository.existsByUserIdAndSetNameIgnoreCaseAndJapaneseIgnoreCaseAndIdNot(userId, targetSetName, japanese, id)) {
+            return error(HttpStatus.CONFLICT, "Từ này đã có trong sổ “" + targetSetName + "”.");
         }
         entry.setJapanese(japanese);
 
@@ -127,12 +168,9 @@ public class VocabularyController extends ApiControllerSupport {
         if (body.containsKey("example")) {
             entry.setExample(limit(bodyString(body, "example"), 600));
         }
-        if (body.containsKey("setName")) {
-            String requestedSet = limit(bodyString(body, "setName"), 100);
-            if (!requestedSet.isBlank()) {
-                bookService.ensureBook(userId, requestedSet);
-                entry.setSetName(requestedSet);
-            }
+        if (!targetSetName.equals(entry.getSetName())) {
+            bookService.ensureBook(userId, targetSetName);
+            entry.setSetName(targetSetName);
         }
 
         entry = vocabularyRepository.save(entry);
@@ -142,6 +180,134 @@ public class VocabularyController extends ApiControllerSupport {
     private static String bodyString(Map<String, Object> body, String key) {
         Object val = body.get(key);
         return val == null ? "" : String.valueOf(val);
+    }
+
+    @PostMapping("/api/vocabulary/ai/generate-example")
+    public ResponseEntity<?> generateAiExample(
+            @RequestBody Map<String, Object> body,
+            HttpServletRequest request) {
+        Long userId = requireUser(request).getId();
+        if (body == null) {
+            return error(HttpStatus.BAD_REQUEST, "Dữ liệu yêu cầu không hợp lệ.");
+        }
+        String japanese = VocabularyImportService.normalizeJapanese(bodyString(body, "japanese"));
+        if (japanese.isBlank() || japanese.length() > 200) {
+            return error(HttpStatus.BAD_REQUEST, "Hãy nhập từ tiếng Nhật trước khi nhờ AI tạo câu ví dụ.");
+        }
+        String reading = limit(bodyString(body, "reading"), 200);
+        String vietnamese = limit(bodyString(body, "vietnamese"), 500);
+        Long entryId = null;
+        if (body.get("entryId") instanceof Number n) {
+            entryId = n.longValue();
+        } else if (body.get("entryId") instanceof String s && !s.isBlank()) {
+            try {
+                entryId = Long.parseLong(s.trim());
+            } catch (NumberFormatException ignored) {
+                // optional entryId
+            }
+        }
+
+        // Check coin balance BEFORE invoking AI (100 xu per AI example generation)
+        rewardService.requireSufficientCoins(userId, RewardService.AI_EXAMPLE_COST_COINS);
+
+        try {
+            Map<String, String> generated = openAiService.generateVocabularyExample(japanese, reading, vietnamese);
+            // Deduct 100 xu ONLY after AI succeeds
+            int remainingPoints = rewardService.spendCoins(
+                    userId,
+                    RewardService.AI_EXAMPLE_COST_COINS,
+                    entryId,
+                    "ai-example-gen",
+                    "AI tạo câu ví dụ: " + japanese
+            );
+            Map<String, Object> response = new LinkedHashMap<>(generated);
+            response.put("coinsSpent", RewardService.AI_EXAMPLE_COST_COINS);
+            response.put("pointsBalance", remainingPoints);
+            return ResponseEntity.ok(response);
+        } catch (IllegalStateException ex) {
+            return error(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage());
+        } catch (IllegalArgumentException ex) {
+            return error(HttpStatus.BAD_REQUEST, ex.getMessage());
+        } catch (Exception ex) {
+            log.warn("Failed to generate vocabulary example via AI", ex);
+            return error(HttpStatus.BAD_GATEWAY, "Không thể tạo câu ví dụ bằng AI lúc này. Xu của bạn chưa bị trừ.");
+        }
+    }
+
+    @PostMapping("/api/vocabulary/sentence-breakdown")
+    public ResponseEntity<?> breakdownSentence(
+            @RequestBody Map<String, Object> body,
+            HttpServletRequest request) {
+        requireUser(request);
+        if (body == null) {
+            return error(HttpStatus.BAD_REQUEST, "Dữ liệu phân tích câu không hợp lệ.");
+        }
+        String rawSentence = limit(bodyString(body, "sentenceJa"), 600);
+        String targetWord = limit(bodyString(body, "targetWord"), 200);
+        String targetMeaningVi = limit(bodyString(body, "targetMeaningVi"), 400);
+        String targetReading = limit(bodyString(body, "reading"), 200);
+
+        String pureSentenceJa = stripTrailingVietnameseHint(rawSentence);
+        if (pureSentenceJa.isBlank()) {
+            pureSentenceJa = targetWord;
+        }
+        if (pureSentenceJa.isBlank()) {
+            return error(HttpStatus.BAD_REQUEST, "Cần có câu hoặc từ tiếng Nhật để phân tích.");
+        }
+
+        if (openAiService.isConfigured()) {
+            try {
+                return ResponseEntity.ok(openAiService.breakdownJapaneseSentence(pureSentenceJa, targetWord, targetMeaningVi));
+            } catch (Exception ex) {
+                log.warn("Cohere sentence breakdown failed, falling back to lightweight tokens: {}", ex.getMessage());
+            }
+        }
+
+        // Graceful fallback when Cohere AI is not configured or temporarily unavailable
+        String extractedVi = extractTrailingVietnameseHint(rawSentence);
+        String fallbackTranslation = !extractedVi.isBlank() ? extractedVi : targetMeaningVi;
+        List<Map<String, String>> fallbackTokens = new ArrayList<>();
+        if (!targetWord.isBlank()) {
+            Map<String, String> tok = new LinkedHashMap<>();
+            tok.put("word", targetWord);
+            tok.put("reading", targetReading);
+            tok.put("hanViet", "");
+            tok.put("meaningVi", targetMeaningVi.isBlank() ? "Từ mục tiêu trong câu" : targetMeaningVi);
+            tok.put("partOfSpeech", "Từ khóa");
+            fallbackTokens.add(tok);
+        }
+        Map<String, Object> fallback = new LinkedHashMap<>();
+        fallback.put("sentenceJa", pureSentenceJa);
+        fallback.put("translationVi", fallbackTranslation);
+        fallback.put("tokens", fallbackTokens);
+        fallback.put("source", "Từ điển thẻ từ");
+        return ResponseEntity.ok(fallback);
+    }
+
+    private static String stripTrailingVietnameseHint(String raw) {
+        if (raw == null || raw.isBlank()) return "";
+        String trimmed = raw.trim();
+        int idx = trimmed.lastIndexOf('(');
+        if (idx > 4 && trimmed.endsWith(")")) {
+            String inside = trimmed.substring(idx + 1, trimmed.length() - 1).trim();
+            if (!inside.isBlank() && !inside.matches(".*[\\u3040-\\u30ff\\u4e00-\\u9faf].*")) {
+                return trimmed.substring(0, idx).trim();
+            }
+        }
+        return trimmed;
+    }
+
+    private static String extractTrailingVietnameseHint(String raw) {
+        if (raw == null || raw.isBlank()) return "";
+        String trimmed = raw.trim();
+        int idx = trimmed.lastIndexOf('(');
+        if (idx > 4 && trimmed.endsWith(")")) {
+            String inside = trimmed.substring(idx + 1, trimmed.length() - 1).trim();
+            if (!inside.isBlank() && !inside.matches(".*[\\u3040-\\u30ff\\u4e00-\\u9faf].*")) {
+                return inside;
+            }
+        }
+        return "";
     }
 
     @DeleteMapping("/api/vocabulary/{id}")
@@ -344,7 +510,7 @@ public class VocabularyController extends ApiControllerSupport {
             }
         }
 
-        Set<String> seenWords = new HashSet<>(vocabularyRepository.findNormalizedJapaneseByUserId(userId));
+        Set<String> seenWords = new HashSet<>(vocabularyRepository.findNormalizedJapaneseByUserIdAndSetName(userId, setName));
         List<VocabularyEntry> toSave = new ArrayList<>();
         int duplicatesSkipped = 0;
         for (VocabularyImportEntry item : body.entries()) {

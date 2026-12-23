@@ -41,6 +41,24 @@ public class TranslationExercise {
     private String japaneseText;
 
     @Lob
+    @Column(columnDefinition = "TEXT")
+    private String japaneseRubyText;
+
+    @Column(length = 120)
+    private String topic;
+
+    @Column(length = 120)
+    private String sourceName;
+
+    @Column(length = 500)
+    private String sourceUrl;
+
+    @Column(length = 80)
+    private String sourcePublishedAt;
+
+    private Integer coinsSpent = 0;
+
+    @Lob
     @Column(nullable = false, columnDefinition = "TEXT")
     private String hintsJson = "[]";
 
@@ -69,6 +87,14 @@ public class TranslationExercise {
     @Lob
     @Column(nullable = false, columnDefinition = "TEXT")
     private String grammarPointsJson = "[]";
+
+    @Lob
+    @Column(columnDefinition = "TEXT")
+    private String vocabularyJson;
+
+    @Lob
+    @Column(columnDefinition = "TEXT")
+    private String gradingMetaJson;
 
     @Column(nullable = false)
     private boolean autoDaily = false;
@@ -134,6 +160,54 @@ public class TranslationExercise {
         return japaneseText;
     }
 
+    public String getJapaneseRubyText() {
+        return japaneseRubyText;
+    }
+
+    public void setJapaneseRubyText(String japaneseRubyText) {
+        this.japaneseRubyText = japaneseRubyText;
+    }
+
+    public String getTopic() {
+        return topic;
+    }
+
+    public void setTopic(String topic) {
+        this.topic = topic;
+    }
+
+    public String getSourceName() {
+        return sourceName;
+    }
+
+    public void setSourceName(String sourceName) {
+        this.sourceName = sourceName;
+    }
+
+    public String getSourceUrl() {
+        return sourceUrl;
+    }
+
+    public void setSourceUrl(String sourceUrl) {
+        this.sourceUrl = sourceUrl;
+    }
+
+    public String getSourcePublishedAt() {
+        return sourcePublishedAt;
+    }
+
+    public void setSourcePublishedAt(String sourcePublishedAt) {
+        this.sourcePublishedAt = sourcePublishedAt;
+    }
+
+    public int getCoinsSpent() {
+        return coinsSpent == null ? 0 : coinsSpent;
+    }
+
+    public void setCoinsSpent(int coinsSpent) {
+        this.coinsSpent = Math.max(0, coinsSpent);
+    }
+
     public String getHintsJson() {
         return hintsJson;
     }
@@ -188,6 +262,22 @@ public class TranslationExercise {
 
     public void setGrammarPointsJson(String grammarPointsJson) {
         this.grammarPointsJson = grammarPointsJson;
+    }
+
+    public String getVocabularyJson() {
+        return vocabularyJson;
+    }
+
+    public void setVocabularyJson(String vocabularyJson) {
+        this.vocabularyJson = vocabularyJson;
+    }
+
+    public String getGradingMetaJson() {
+        return gradingMetaJson;
+    }
+
+    public void setGradingMetaJson(String gradingMetaJson) {
+        this.gradingMetaJson = gradingMetaJson;
     }
 
     public boolean isAutoDaily() {

@@ -6,6 +6,8 @@ import com.example.it_jp_interview_server.model.StudyRoomMember;
 import com.example.it_jp_interview_server.realtime.RealtimeSessionRegistry;
 import com.example.it_jp_interview_server.repository.StudyRoomMemberRepository;
 import com.example.it_jp_interview_server.repository.StudyRoomRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -19,11 +21,14 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @Service
 public class StudyRoomService {
+    private static final Logger log = LoggerFactory.getLogger(StudyRoomService.class);
     private static final Duration PRESENCE_TIMEOUT = Duration.ofSeconds(90);
     private static final Duration EMPTY_ROOM_GRACE = Duration.ofSeconds(120);
+    private final AtomicBoolean cleanupRunning = new AtomicBoolean(false);
     private static final List<String> JP_STATIONS = List.of(
             "tokyo", "yokohama", "shizuoka", "nagoya", "kyoto", "osaka", "hiroshima", "fukuoka"
     );
@@ -100,10 +105,32 @@ public class StudyRoomService {
     @Scheduled(fixedDelay = 60000)
     @Transactional
     public void cleanupEmptyRooms() {
-        Instant now = Instant.now();
-        for (StudyRoom room : roomRepository.findAll()) {
-            List<StudyRoomMember> members = expireStaleMembers(room.getId(), now);
-            deleteIfEmptyWithMembers(room, members, now, false);
+        if (!cleanupRunning.compareAndSet(false, true)) {
+            return;
+        }
+        long startedAt = System.nanoTime();
+        int checked = 0;
+        int deleted = 0;
+        try {
+            List<StudyRoom> rooms = roomRepository.findAll();
+            if (rooms.isEmpty()) {
+                return;
+            }
+            Instant now = Instant.now();
+            for (StudyRoom room : rooms) {
+                checked++;
+                List<StudyRoomMember> members = expireStaleMembers(room.getId(), now);
+                if (deleteIfEmptyWithMembers(room, members, now, false)) {
+                    deleted++;
+                }
+            }
+            if (deleted > 0) {
+                long elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L;
+                log.info("SCHEDULED [study-room-cleanup] checked={} deleted={} unchanged={} duration={}ms",
+                        checked, deleted, checked - deleted, elapsedMs);
+            }
+        } finally {
+            cleanupRunning.set(false);
         }
     }
 

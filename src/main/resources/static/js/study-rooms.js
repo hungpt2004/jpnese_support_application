@@ -1262,9 +1262,16 @@ async function joinStudyRoom(roomId, triggerBtn = null) {
       $("#study-room-lobby").hidden = true;
       $("#study-room-detail").hidden = false;
       window.kotobaRealtime?.send({ type: "study-subscribe", roomId });
-      // Start presence heartbeat + clocks BEFORE rendering so a render error can never stop them.
+      // Adaptive presence heartbeat: 30s when WebSocket is live, 12s fallback when offline, paused when tab hidden
       clearInterval(state.studyRoomPoll);
-      state.studyRoomPoll = setInterval(refreshStudyRoom, 8000);
+      state.studyRoomLastHeartbeatAt = Date.now();
+      state.studyRoomPoll = setInterval(() => {
+        if (!state.currentStudyRoomId || document.hidden) return;
+        const intervalMs = window.kotobaRealtime?.connected ? 30000 : 12000;
+        if ((Date.now() - (state.studyRoomLastHeartbeatAt || 0)) >= intervalMs) {
+          refreshStudyRoom();
+        }
+      }, 4000);
       clearInterval(state.studyRoomClockInterval);
       state.studyRoomClockInterval = setInterval(updateStudyRoomLiveClock, 1000);
       renderStudyRoom(room);
@@ -1281,6 +1288,7 @@ async function joinStudyRoom(roomId, triggerBtn = null) {
 
 async function refreshStudyRoom() {
   if (!state.currentStudyRoomId) return;
+  state.studyRoomLastHeartbeatAt = Date.now();
   try {
     const room = await api(`/api/study/rooms/${state.currentStudyRoomId}`, { background: true });
     renderStudyRoom(room);

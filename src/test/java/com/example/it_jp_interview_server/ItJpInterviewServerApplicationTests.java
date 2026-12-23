@@ -679,14 +679,46 @@ class ItJpInterviewServerApplicationTests {
                 "text/csv",
                 "Japanese,Hiragana,Vietnamese\n要件定義,ようけんていぎ,đã có\nテスト,てすと,kiểm thử\n テスト ,てすと,kiểm thử\n".getBytes(StandardCharsets.UTF_8)
         );
+        // Same book ("Từ vựng của tôi"): skips existing "要件定義" AND repeated "テスト" inside the file
         mockMvc.perform(multipart("/api/vocabulary/import")
                         .file(file)
+                        .param("setName", "Từ vựng của tôi")
                         .session(session)
                         .header("X-CSRF-TOKEN", csrfToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.imported").value(1))
                 .andExpect(jsonPath("$.duplicatesSkipped").value(2))
                 .andExpect(jsonPath("$.entries[0].japanese").value("テスト"));
+
+        // Different book ("Sổ Ôn Tập Mới"): allows adding "要件定義" & "テスト" cleanly (only skips intra-file repeat!)
+        mockMvc.perform(multipart("/api/vocabulary/import")
+                        .file(file)
+                        .param("setName", "Sổ Ôn Tập Mới")
+                        .session(session)
+                        .header("X-CSRF-TOKEN", csrfToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.imported").value(2))
+                .andExpect(jsonPath("$.duplicatesSkipped").value(1));
+
+        // Manual add of same Japanese word in a DIFFERENT book also succeeds, while same book still conflicts
+        mockMvc.perform(post("/api/vocabulary")
+                        .session(session)
+                        .header("X-CSRF-TOKEN", csrfToken)
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"japanese":"要件定義","setName":"Sổ Khác Nữa","vietnamese":"Định nghĩa yêu cầu"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.setName").value("Sổ Khác Nữa"));
+
+        mockMvc.perform(post("/api/vocabulary")
+                        .session(session)
+                        .header("X-CSRF-TOKEN", csrfToken)
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"japanese":"要件定義","setName":"Sổ Khác Nữa"}
+                                """))
+                .andExpect(status().isConflict());
     }
 
     @Test

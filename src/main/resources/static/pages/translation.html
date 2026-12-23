@@ -1,16 +1,22 @@
 <section class="view" id="view-translation">
   <div class="page-heading vocab-page-heading">
     <div>
-      <p class="eyebrow"><span class="eyebrow-line"></span> 読解と翻訳 · N5–N1</p>
+      <p class="eyebrow"><span class="eyebrow-line"></span> 読解と翻訳 · AI &amp; NHK NEWS</p>
       <h1>Luyện dịch Nhật–Việt <span class="heading-accent">訳</span></h1>
     </div>
-    <button type="button" class="button button-primary" id="trans-generate-btn">＋ Tạo bài dịch mới</button>
+    <div class="trans-head-cta">
+      <div class="trans-quota-pill" id="trans-quota-pill" aria-live="polite">
+        <span>Hôm nay: <strong>0/2</strong> bài miễn phí</span>
+      </div>
+      <button type="button" class="button button-primary" id="trans-generate-btn">＋ Tạo bài dịch mới</button>
+    </div>
   </div>
 
+  <!-- On-Demand AI / Official News Generator Controls -->
   <div class="trans-controls-card">
     <div class="trans-control-group">
       <span class="trans-control-label">Trình độ JLPT</span>
-      <div class="trans-pill-row" id="trans-level-pills" role="group" aria-label="Chọn trình độ JLPT">
+      <div class="trans-pill-row" id="trans-level-pills" role="group" aria-label="Chọn trình độ JLPT để tạo bài">
         <button type="button" class="trans-pill" data-trans-level="N5">N5</button>
         <button type="button" class="trans-pill" data-trans-level="N4">N4</button>
         <button type="button" class="trans-pill" data-trans-level="N3">N3</button>
@@ -20,28 +26,85 @@
     </div>
 
     <div class="trans-control-group">
-      <span class="trans-control-label">Thể loại bài dịch</span>
-      <div class="trans-pill-row" id="trans-type-pills" role="group" aria-label="Chọn thể loại bài dịch">
-        <button type="button" class="trans-pill" data-trans-type="short" title="Tự động tạo ngay 1 câu tiếng Nhật để luyện dịch nhanh">💬 Câu ngắn (Tạo ngay 1 câu)</button>
+      <span class="trans-control-label">Thể loại tạo bài</span>
+      <div class="trans-pill-row" id="trans-type-pills" role="group" aria-label="Chọn thể loại bài dịch cần tạo">
         <button type="button" class="trans-pill is-active" data-trans-type="tanbun">📄 Đoản văn</button>
-        <button type="button" class="trans-pill" data-trans-type="chubun">📰 Trung văn</button>
+        <button type="button" class="trans-pill" data-trans-type="chubun">📝 Trung văn</button>
         <button type="button" class="trans-pill" data-trans-type="chobun">📚 Trường văn</button>
+        <button type="button" class="trans-pill is-news-pill" data-trans-type="news">🗞️ Bài báo Nhật (NHK)</button>
+        <button type="button" class="trans-pill" data-trans-type="short">💬 Câu ngắn</button>
       </div>
     </div>
+
+    <p class="trans-gen-hint" id="trans-gen-hint">
+      AI tự chọn chủ đề thực tế đa dạng (xã hội, nghị luận, công việc, AI &amp; công nghệ…) đúng cấp độ JLPT, kèm Furigana bật/tắt. Miễn phí <strong>2 bài/ngày</strong>; từ bài thứ 3 trở đi tốn <strong>100 xu</strong>.
+    </p>
   </div>
 
-  <!-- Monthly Daily Cards Gallery -->
+  <!-- Daily History & Full Filters View -->
   <div id="translation-month-view">
     <div class="trans-month-bar">
-      <div class="trans-month-nav">
-        <button type="button" class="button button-outline button-small" id="trans-prev-month">← Tháng trước</button>
-        <strong id="trans-month-label">Tháng này</strong>
-        <button type="button" class="button button-outline button-small" id="trans-next-month">Tháng sau →</button>
+      <div class="trans-date-nav-group">
+        <div class="trans-month-nav" id="trans-month-nav">
+          <button type="button" class="button button-outline button-small" id="trans-prev-month">← Tháng trước</button>
+          <strong id="trans-month-label">Tháng này</strong>
+          <button type="button" class="button button-outline button-small" id="trans-next-month">Tháng sau →</button>
+        </div>
+        <div class="trans-date-picker-group">
+          <label class="trans-date-picker-wrap" for="trans-date-filter">
+            <span>📅 Chọn ngày</span>
+            <input type="date" id="trans-date-filter" aria-label="Chọn ngày xem bài dịch">
+          </label>
+          <button type="button" class="trans-scope-btn" id="trans-scope-today">Hôm nay</button>
+          <button type="button" class="trans-scope-btn is-active" id="trans-scope-month">Cả tháng</button>
+          <button type="button" class="trans-scope-btn" id="trans-scope-all">Tất cả ngày</button>
+        </div>
       </div>
+
       <div class="trans-month-stats" id="trans-month-stats">
-        <span>📅 0 thẻ</span>
+        <span>📅 0 bài</span>
         <span>✓ Đã chấm: 0</span>
         <span>⭐ TB: 0</span>
+      </div>
+    </div>
+
+    <!-- Clickable Date Chips for days with saved exercises -->
+    <div class="trans-date-chips" id="trans-date-chips" hidden></div>
+
+    <!-- Full Filter Bar (Type, Level, Status) -->
+    <div class="trans-filter-bar" id="trans-filter-bar">
+      <div class="trans-filter-group">
+        <span class="trans-filter-label">Loại bài:</span>
+        <div class="trans-filter-pills" role="group" aria-label="Lọc theo thể loại">
+          <button type="button" class="trans-filter-chip is-active" data-filter-type="ALL">Tất cả</button>
+          <button type="button" class="trans-filter-chip" data-filter-type="tanbun">Đoản văn</button>
+          <button type="button" class="trans-filter-chip" data-filter-type="chubun">Trung văn</button>
+          <button type="button" class="trans-filter-chip" data-filter-type="chobun">Trường văn</button>
+          <button type="button" class="trans-filter-chip" data-filter-type="news">Bài báo Nhật</button>
+          <button type="button" class="trans-filter-chip" data-filter-type="short">Câu ngắn</button>
+        </div>
+      </div>
+
+      <div class="trans-filter-group">
+        <span class="trans-filter-label">Cấp độ:</span>
+        <div class="trans-filter-pills" role="group" aria-label="Lọc theo trình độ JLPT">
+          <button type="button" class="trans-filter-chip is-active" data-filter-level="ALL">Tất cả</button>
+          <button type="button" class="trans-filter-chip" data-filter-level="N5">N5</button>
+          <button type="button" class="trans-filter-chip" data-filter-level="N4">N4</button>
+          <button type="button" class="trans-filter-chip" data-filter-level="N3">N3</button>
+          <button type="button" class="trans-filter-chip" data-filter-level="N2">N2</button>
+          <button type="button" class="trans-filter-chip" data-filter-level="N1">N1</button>
+        </div>
+      </div>
+
+      <div class="trans-filter-group">
+        <span class="trans-filter-label">Trạng thái:</span>
+        <div class="trans-filter-pills" role="group" aria-label="Lọc theo trạng thái chấm">
+          <button type="button" class="trans-filter-chip is-active" data-filter-status="ALL">Tất cả</button>
+          <button type="button" class="trans-filter-chip" data-filter-status="ungraded">Chưa dịch</button>
+          <button type="button" class="trans-filter-chip" data-filter-status="graded">Đã chấm</button>
+        </div>
+        <button type="button" class="mini-action-btn" id="trans-reset-filters" hidden>↺ Đặt lại bộ lọc</button>
       </div>
     </div>
 
@@ -51,21 +114,30 @@
   <!-- Active Translation Practice Workspace -->
   <div class="translation-workspace" id="translation-workspace" hidden>
     <div class="trans-ws-topbar">
-      <button type="button" class="button button-outline button-small" id="trans-back-list">← Danh sách thẻ trong tháng</button>
+      <button type="button" class="button button-outline button-small" id="trans-back-list">← Danh sách bài dịch</button>
       <div class="trans-ws-meta" id="trans-ws-meta"></div>
-      <button type="button" class="button button-outline button-small" id="trans-regen-btn">↻ Đổi câu / bài khác</button>
+      <button type="button" class="button button-outline button-small" id="trans-regen-btn">↻ Tạo bài mới</button>
     </div>
 
-    <!-- TOP: Japanese Passage + Hints -->
+    <!-- TOP: Japanese Passage + Furigana Toggle + Official Source + Hints -->
     <article class="trans-source-card">
       <div class="trans-source-head">
         <div>
           <span class="eyebrow" id="trans-ws-kicker">BÀI TIẾNG NHẬT GỐC</span>
           <h2 id="trans-ws-title"></h2>
         </div>
-        <button type="button" class="mini-action-btn" id="trans-speak-btn">🔊 Nghe tiếng Nhật</button>
+        <div class="trans-source-actions">
+          <button type="button" class="mini-action-btn trans-jlpt-color-btn is-on" id="trans-toggle-jlpt-colors" aria-pressed="true">🎨 Màu JLPT: Bật</button>
+          <button type="button" class="mini-action-btn trans-furigana-btn is-on" id="trans-toggle-furigana" aria-pressed="true">あ Furigana: Bật</button>
+          <button type="button" class="mini-action-btn" id="trans-speak-btn">🔊 Nghe tiếng Nhật</button>
+        </div>
       </div>
+
+      <div class="trans-source-banner" id="trans-source-banner" hidden></div>
+      <div class="trans-jlpt-legend" id="trans-jlpt-legend" hidden></div>
       <div class="trans-japanese-text" id="trans-japanese-text" lang="ja"></div>
+      <div class="trans-word-inspector" id="trans-word-inspector" hidden></div>
+
       <div class="trans-hints-box" id="trans-hints-box">
         <div class="trans-hints-head">
           <strong>💡 Gợi ý từ vựng &amp; cụm then chốt</strong>

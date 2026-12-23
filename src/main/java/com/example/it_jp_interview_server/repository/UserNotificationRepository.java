@@ -12,7 +12,14 @@ import java.util.Optional;
 public interface UserNotificationRepository extends JpaRepository<UserNotification, Long> {
     List<UserNotification> findTop40ByRecipientUserIdOrderByCreatedAtDesc(Long recipientUserId);
 
+    List<UserNotification> findTop40ByRecipientUserIdAndIdGreaterThanOrderByCreatedAtDesc(Long recipientUserId, Long sinceId);
+
     long countByRecipientUserIdAndIsReadFalse(Long recipientUserId);
+
+    long countByRecipientUserId(Long recipientUserId);
+
+    @Query("select coalesce(max(n.id), 0) from UserNotification n where n.recipientUserId = :recipientUserId")
+    long findMaxIdByRecipientUserId(@Param("recipientUserId") Long recipientUserId);
 
     Optional<UserNotification> findByIdAndRecipientUserId(Long id, Long recipientUserId);
 

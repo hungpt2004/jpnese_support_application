@@ -7,7 +7,10 @@ async function lookupDictionary(event) {
   output.innerHTML = inlineLoadingMarkup("Đang tra từ…");
   await withButtonLoading(submitBtn, "", async () => {
     try {
-      const result = await api(`/api/dictionary?word=${encodeURIComponent(word)}`);
+      const result = await api(`/api/dictionary?word=${encodeURIComponent(word)}`, {
+        etagCacheKey: `dict:full:${word.toLowerCase()}`,
+        ttlMs: 5 * 60 * 1000
+      });
       if (!result.found) {
         output.textContent = result.message;
         return;
@@ -138,7 +141,11 @@ async function lookupSelectedJapaneseWord() {
   try {
     let result = state.dictionarySelectionCache.get(selected.text);
     if (!result) {
-      result = await api(`/api/dictionary?word=${encodeURIComponent(selected.text)}&quick=true`, { background: true });
+      result = await api(`/api/dictionary?word=${encodeURIComponent(selected.text)}&quick=true`, {
+        background: true,
+        etagCacheKey: `dict:quick:${selected.text.toLowerCase()}`,
+        ttlMs: 5 * 60 * 1000
+      });
       state.dictionarySelectionCache.set(selected.text, result);
       if (state.dictionarySelectionCache.size > 60) {
         state.dictionarySelectionCache.delete(state.dictionarySelectionCache.keys().next().value);

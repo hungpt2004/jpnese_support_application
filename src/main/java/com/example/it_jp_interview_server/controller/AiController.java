@@ -1,5 +1,6 @@
 package com.example.it_jp_interview_server.controller;
 
+import com.example.it_jp_interview_server.exception.ApiException;
 import com.example.it_jp_interview_server.service.AiAnalysisService;
 import com.example.it_jp_interview_server.service.AiConversationService;
 import com.example.it_jp_interview_server.service.OpenAiService;
@@ -39,6 +40,11 @@ public class AiController extends ApiControllerSupport {
         this.conversationService = conversationService;
         this.openAiService = openAiService;
         this.objectMapper = objectMapper;
+    }
+
+    @GetMapping("/api/ai/chat/quota")
+    public Map<String, Object> chatQuota(HttpServletRequest request) {
+        return conversationService.getDailyQuota(requireUser(request).getId());
     }
 
     @GetMapping("/api/ai/conversations")
@@ -120,6 +126,9 @@ public class AiController extends ApiControllerSupport {
             return error(HttpStatus.BAD_REQUEST, "Tin nhắn và nội dung tệp vượt quá giới hạn 4.000 ký tự.");
         }
 
+        // Check 10/day free prompt limit or >=100 xu BEFORE invoking Cohere AI
+        boolean requiresCoins = conversationService.requireQuotaBeforePrompt(user.getId());
+
         try {
             aiAnalysisService.registerChatRequest(requestId, user.getId());
         } catch (IllegalArgumentException ex) {
@@ -134,7 +143,17 @@ public class AiController extends ApiControllerSupport {
             Map<String, Object> savedUserMessage = conversationService.addUserMessage(user.getId(), conversationId, userMessage,
                     attachmentName, mimeType, imageBytes);
             Map<String, Object> savedAnswer = conversationService.addAssistantMessage(user.getId(), conversationId, answer);
-            return ResponseEntity.ok(Map.of("answer", answer, "userMessage", savedUserMessage, "message", savedAnswer));
+            Map<String, Object> quota = conversationService.recordPromptCompleted(user.getId(), requiresCoins);
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("answer", answer);
+            payload.put("userMessage", savedUserMessage);
+            payload.put("message", savedAnswer);
+            payload.put("quota", quota);
+            payload.put("coinsSpent", quota.get("coinsSpent"));
+            payload.put("pointsBalance", quota.get("pointsBalance"));
+            return ResponseEntity.ok(payload);
+        } catch (ApiException ex) {
+            return error(ex.getStatus(), ex.getMessage());
         } catch (InterruptedException ex) {
             Thread.interrupted();
             return ResponseEntity.ok(Map.of("stopped", true));
@@ -197,8 +216,10 @@ public class AiController extends ApiControllerSupport {
             @RequestParam(defaultValue = "[]") String history,
             @RequestParam(required = false) MultipartFile image,
             HttpServletRequest request) {
-        requireUser(request);
+        AppUser user = requireUser(request);
         if (message.length() > 4000) return error(HttpStatus.BAD_REQUEST, "Tin nhắn tối đa 4.000 ký tự.");
+
+        boolean requiresCoins = conversationService.requireQuotaBeforePrompt(user.getId());
 
         byte[] imageBytes = null;
         String imageMimeType = null;
@@ -233,7 +254,15 @@ public class AiController extends ApiControllerSupport {
                 ));
             }
             String answer = aiAnalysisService.chat(turns, message, imageMimeType, imageBytes);
-            return ResponseEntity.ok(Map.of("answer", answer));
+            Map<String, Object> quota = conversationService.recordPromptCompleted(user.getId(), requiresCoins);
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("answer", answer);
+            payload.put("quota", quota);
+            payload.put("coinsSpent", quota.get("coinsSpent"));
+            payload.put("pointsBalance", quota.get("pointsBalance"));
+            return ResponseEntity.ok(payload);
+        } catch (ApiException ex) {
+            return error(ex.getStatus(), ex.getMessage());
         } catch (IllegalArgumentException ex) {
             return error(HttpStatus.BAD_REQUEST, ex.getMessage());
         } catch (IllegalStateException ex) {

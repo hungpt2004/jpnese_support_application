@@ -335,6 +335,17 @@
     learnCorrect: 0,
     learnWrong: 0,
     learnKey: "",
+    learnHistory: [],
+    learnReviewIndex: -1,
+    learnAutoTimerId: null,
+    learnAutoWaitFallbackId: null,
+    learnAutoRemaining: 0,
+    learnAutoPaused: false,
+    learnAutoHoverPaused: false,
+    learnAutoWaitingBreakdown: false,
+    learnAutoEnabled: (() => {
+      try { return localStorage.getItem("kotoba_learn_auto_advance") !== "off"; } catch { return true; }
+    })(),
     // Dictation mode
     dictList: [],
     dictIndex: 0,
@@ -342,6 +353,11 @@
     dictLastCorrect: false,
     dictCorrect: 0,
     dictKey: "",
+    dictUserInput: "",
+    // Sentence breakdown cache & inflight
+    breakdownCache: new Map(),
+    breakdownInFlight: new Set(),
+    breakdownPrefetchTimerId: null,
     // Kanji -> Hiragana mode
     khList: [],
     khIndex: 0,
@@ -462,7 +478,7 @@
           </button>
           <button type="button" class="studio-mode-card ${studio.mode === "dictation" ? "is-active" : ""}" data-studio-mode="dictation" role="tab" aria-selected="${studio.mode === "dictation"}">
             <span class="studio-mode-icon">🎧</span>
-            <div><strong>Nghe chép chính tả</strong><small>Nghe Nhật · Chấm từng ký tự</small></div>
+            <div><strong>Nghe chép &amp; Điền từ</strong><small>Nghe câu ví dụ · Che từ để gõ</small></div>
           </button>
           <button type="button" class="studio-mode-card ${studio.mode === "kanji-hira" ? "is-active" : ""}" data-studio-mode="kanji-hira" role="tab" aria-selected="${studio.mode === "kanji-hira"}">
             <span class="studio-mode-icon">漢→あ</span>
@@ -478,14 +494,365 @@
       </div>`;
   }
 
+  /* ---------------- SENTENCE PARSING, CLOZE MASKING & BREAKDOWN ---------------- */
+  function parseExampleSentence(rawExample) {
+    const raw = String(rawExample || "").trim();
+    if (!raw) return { ja: "", vi: "" };
+
+    // Format 1: "日本語の例文。(Nghĩa tiếng Việt.)"
+    const parenIdx = raw.lastIndexOf("(");
+    if (parenIdx > 2 && raw.endsWith(")")) {
+      const inside = raw.slice(parenIdx + 1, -1).trim();
+      const before = raw.slice(0, parenIdx).trim();
+      if (inside && !/[\u3040-\u30ff\u4e00-\u9faf]/.test(inside) && /[\u3040-\u30ff\u4e00-\u9faf]/.test(before)) {
+        return { ja: before, vi: inside };
+      }
+    }
+
+    // Format 2: newline or " — " separator
+    const sepMatch = raw.match(/^(.+?)(?:\r?\n|\s+[—–-]\s+)(.+)$/);
+    if (sepMatch && /[\u3040-\u30ff\u4e00-\u9faf]/.test(sepMatch[1]) && !/[\u3040-\u30ff\u4e00-\u9faf]/.test(sepMatch[2])) {
+      return { ja: sepMatch[1].trim(), vi: sepMatch[2].trim() };
+    }
+
+    if (/[\u3040-\u30ff\u4e00-\u9faf]/.test(raw)) {
+      return { ja: raw, vi: "" };
+    }
+    return { ja: "", vi: raw };
+  }
+
+  function stripParentheticalNotes(text) {
+    return String(text || "")
+      .replace(/[（(][^）)]*[）)]/g, "")
+      .replace(/[～〜~・\s]+/g, " ")
+      .trim();
+  }
+
+  function buildExampleCloze(entry) {
+    const parsed = parseExampleSentence(entry?.example);
+    if (!parsed.ja) return null;
+
+    const fullJa = parsed.ja;
+    const rawJp = String(entry.japanese || "").trim();
+    const coreJp = stripParentheticalNotes(rawJp);
+    const reading = stripParentheticalNotes(entry.reading || "");
+
+    const candidates = [];
+    if (rawJp) candidates.push(rawJp);
+    if (coreJp && coreJp !== rawJp) candidates.push(coreJp);
+    // Split multi-part core like "ウイルスに感染する" -> try full and stem without trailing する/る/う/い
+    const stems = [coreJp, rawJp].filter(Boolean).flatMap((w) => {
+      const out = [];
+      if (w.endsWith("する") && w.length > 3) out.push(w.slice(0, -2));
+      if (w.length > 2 && /[るうくぐすつぬぶむい]$/.test(w)) out.push(w.slice(0, -1));
+      const kanjiChunk = w.match(/[\u4e00-\u9faf]{2,}/);
+      if (kanjiChunk) out.push(kanjiChunk[0]);
+      return out;
+    });
+    candidates.push(...stems);
+    if (reading) candidates.push(reading);
+
+    let matchedText = "";
+    let matchIndex = -1;
+    for (const cand of candidates) {
+      if (!cand || cand.length < 1) continue;
+      const idx = fullJa.indexOf(cand);
+      if (idx >= 0) {
+        matchedText = cand;
+        matchIndex = idx;
+        break;
+      }
+    }
+
+    let maskedHtml;
+    let revealedHtml;
+    if (matchIndex >= 0 && matchedText) {
+      const before = fullJa.slice(0, matchIndex);
+      const after = fullJa.slice(matchIndex + matchedText.length);
+      maskedHtml = `${escapeHtml(before)}<span class="dict-cloze-blank" aria-label="Từ bị che">＿＿＿＿</span>${escapeHtml(after)}`;
+      revealedHtml = `${escapeHtml(before)}<mark class="dict-cloze-revealed">${escapeHtml(matchedText)}</mark>${escapeHtml(after)}`;
+    } else {
+      maskedHtml = `${escapeHtml(fullJa)} <span class="dict-cloze-blank">［＿＿＿］</span>`;
+      revealedHtml = escapeHtml(fullJa);
+    }
+
+    return {
+      fullJa,
+      meaningVi: parsed.vi,
+      matchedText: matchedText || coreJp || rawJp,
+      maskedHtml,
+      revealedHtml
+    };
+  }
+
+  function breakdownKeyForEntry(entry) {
+    const parsed = parseExampleSentence(entry?.example);
+    const sentenceJa = parsed.ja || String(entry?.japanese || "").trim();
+    return `${sentenceJa}|${String(entry?.japanese || "").trim()}`.toLowerCase();
+  }
+
+  function queueNextBreakdownPrefetch() {
+    if (studio.breakdownPrefetchTimerId) {
+      clearTimeout(studio.breakdownPrefetchTimerId);
+      studio.breakdownPrefetchTimerId = null;
+    }
+    if (!state.authenticated || state.vocabTab !== "study") return;
+    studio.breakdownPrefetchTimerId = setTimeout(() => {
+      studio.breakdownPrefetchTimerId = null;
+      if (!state.authenticated || state.vocabTab !== "study") return;
+      if (studio.mode === "learn") {
+        const upcoming = studio.learnQueue.filter((it) => !it.mastered && it !== studio.learnActive);
+        if (upcoming[0]?.entry) {
+          ensureSentenceBreakdown(upcoming[0].entry, { silent: true });
+        }
+      } else if (studio.mode === "dictation") {
+        const nextDict = studio.dictList[studio.dictIndex + 1];
+        if (nextDict) {
+          ensureSentenceBreakdown(nextDict, { silent: true });
+        }
+      }
+    }, 280);
+  }
+
+  function prefetchCurrentStudioBreakdown() {
+    if (!state.authenticated || state.vocabTab !== "study") return;
+    if (studio.mode === "learn" && studio.learnActive?.entry) {
+      ensureSentenceBreakdown(studio.learnActive.entry, { silent: true, prefetchNext: true });
+    } else if (studio.mode === "dictation" && studio.dictList[studio.dictIndex]) {
+      ensureSentenceBreakdown(studio.dictList[studio.dictIndex], { silent: true, prefetchNext: true });
+    }
+  }
+
+  async function ensureSentenceBreakdown(entry, options = {}) {
+    if (!entry || !state.authenticated) return;
+    const key = breakdownKeyForEntry(entry);
+    if (!key) return;
+    if (studio.breakdownCache.has(key)) {
+      if (options.prefetchNext) queueNextBreakdownPrefetch();
+      return;
+    }
+    if (studio.breakdownInFlight.has(key)) return;
+    const parsed = parseExampleSentence(entry.example);
+    const sentenceJa = parsed.ja || String(entry.japanese || "").trim();
+    if (!sentenceJa) return;
+
+    studio.breakdownInFlight.add(key);
+    try {
+      const data = await api("/api/vocabulary/sentence-breakdown", {
+        method: "POST",
+        background: true,
+        body: JSON.stringify({
+          sentenceJa,
+          targetWord: entry.japanese || "",
+          targetMeaningVi: entry.vietnamese || "",
+          reading: entry.reading || ""
+        })
+      });
+      studio.breakdownCache.set(key, data);
+    } catch {
+      studio.breakdownCache.set(key, {
+        sentenceJa,
+        translationVi: parsed.vi || entry.vietnamese || "",
+        tokens: [{
+          word: entry.japanese || "",
+          reading: entry.reading || "",
+          hanViet: getHanVietDisplay(entry),
+          meaningVi: entry.vietnamese || "",
+          partOfSpeech: "Từ vựng"
+        }],
+        source: "Thẻ từ"
+      });
+    } finally {
+      studio.breakdownInFlight.delete(key);
+      // If Learn auto-advance was waiting for this breakdown to finish, begin the full 3s countdown now
+      if (
+        studio.learnAutoWaitingBreakdown
+        && studio.learnAnswered
+        && studio.learnLastCorrect
+        && studio.learnActive?.entry
+        && breakdownKeyForEntry(studio.learnActive.entry) === key
+      ) {
+        studio.learnAutoWaitingBreakdown = false;
+        if (studio.learnAutoWaitFallbackId) {
+          clearTimeout(studio.learnAutoWaitFallbackId);
+          studio.learnAutoWaitFallbackId = null;
+        }
+        if (studio.learnAutoEnabled && !studio.learnAutoPaused) {
+          startLearnAutoCountdown(3);
+        }
+      }
+      // Only re-render when the breakdown panel is actually visible so background prefetch never disturbs typing/focus
+      const breakdownVisible = state.vocabTab === "study" && (
+        (studio.mode === "learn" && (studio.learnAnswered || studio.learnReviewIndex >= 0))
+        || (studio.mode === "dictation" && studio.dictAnswered)
+      );
+      if (breakdownVisible) {
+        renderStudio();
+      }
+      if (options.prefetchNext) {
+        queueNextBreakdownPrefetch();
+      }
+    }
+  }
+
+  function renderBreakdownBox(entry) {
+    if (!entry) return "";
+    const key = breakdownKeyForEntry(entry);
+    const data = studio.breakdownCache.get(key);
+    const loading = studio.breakdownInFlight.has(key);
+
+    if (!data) {
+      if (loading) {
+        return `<div class="studio-breakdown-box is-loading"><small>✦ Đang dịch câu &amp; tách từ vựng nhanh…</small></div>`;
+      }
+      return "";
+    }
+
+    const tokens = Array.isArray(data.tokens) ? data.tokens : [];
+    const tokensHtml = tokens.length ? `
+      <div class="studio-token-list">
+        ${tokens.map((tok) => {
+          const wordText = String(tok.word || "");
+          const hv = hasKanji(wordText) ? (tok.hanViet || lookupHanViet(wordText) || "").trim() : "";
+          return `
+            <div class="studio-token-chip">
+              <div class="studio-token-top">
+                <strong lang="ja">${escapeHtml(wordText)}</strong>
+                ${tok.reading ? `<span lang="ja">${escapeHtml(tok.reading)}</span>` : ""}
+                ${hv ? `<b class="studio-token-hv">漢 ${escapeHtml(hv)}</b>` : ""}
+                ${tok.partOfSpeech ? `<em>${escapeHtml(tok.partOfSpeech)}</em>` : ""}
+              </div>
+              <p>${escapeHtml(tok.meaningVi || "")}</p>
+            </div>`;
+        }).join("")}
+      </div>` : "";
+
+    return `
+      <div class="studio-breakdown-box" title="Di chuột vào khung này để tạm dừng đếm ngược tự chuyển câu">
+        <div class="studio-breakdown-head">
+          <strong>📖 Dịch câu &amp; Từ vựng sử dụng trong câu</strong>
+          ${data.source ? `<span class="studio-breakdown-src">${escapeHtml(data.source)}</span>` : ""}
+        </div>
+        ${data.translationVi ? `<p class="studio-breakdown-trans"><b>Dịch nghĩa:</b> ${escapeHtml(data.translationVi)}</p>` : ""}
+        ${tokensHtml}
+      </div>`;
+  }
+
   /* ---------------- MODE 1: QUIZLET PLUS ADAPTIVE LEARN ---------------- */
+  function clearLearnAutoTimer() {
+    if (studio.learnAutoTimerId) {
+      clearInterval(studio.learnAutoTimerId);
+      studio.learnAutoTimerId = null;
+    }
+    if (studio.learnAutoWaitFallbackId) {
+      clearTimeout(studio.learnAutoWaitFallbackId);
+      studio.learnAutoWaitFallbackId = null;
+    }
+    studio.learnAutoRemaining = 0;
+    studio.learnAutoWaitingBreakdown = false;
+    studio.learnAutoHoverPaused = false;
+  }
+
+  function updateLearnAutoCountdownLabel() {
+    const label = $("#learn-auto-countdown");
+    if (!label) return;
+    if (!studio.learnAutoEnabled) {
+      label.textContent = "Tự chuyển 3s đang tắt · Nhấn Enter để tiếp";
+    } else if (studio.learnAutoPaused) {
+      label.textContent = "Đã tạm dừng chuyển câu";
+    } else if (studio.learnAutoHoverPaused) {
+      label.textContent = "👁 Đang xem giải thích (tạm dừng)";
+    } else if (studio.learnAutoWaitingBreakdown) {
+      label.textContent = "⏳ Chờ giải thích xong · sẽ tự chuyển 3s";
+    } else {
+      label.textContent = `Tự chuyển sau ${Math.max(1, studio.learnAutoRemaining || 3)}s…`;
+    }
+  }
+
+  function advanceLearnQuestion() {
+    clearLearnAutoTimer();
+    studio.learnReviewIndex = -1;
+    pickNextLearnItem(getStudioBaseEntries());
+    renderStudio();
+    if (!studio.learnActive) {
+      const total = studio.learnQueue.length;
+      const okCount = studio.learnQueue.filter((it) => it.mastered).length;
+      finishStudioActivity({
+        gameMode: "adaptive-learn",
+        title: "Hoàn thành Học thích ứng!",
+        correctCount: okCount,
+        totalCount: total,
+        onRestart: () => {
+          initLearnQueue(getStudioEntries());
+          renderStudio();
+        }
+      });
+    } else {
+      prefetchCurrentStudioBreakdown();
+      setTimeout(() => $("#studio-learn-input")?.focus(), 40);
+    }
+  }
+
+  function startLearnAutoCountdown(seconds = 3) {
+    if (studio.learnAutoTimerId) {
+      clearInterval(studio.learnAutoTimerId);
+      studio.learnAutoTimerId = null;
+    }
+    studio.learnAutoRemaining = seconds;
+    studio.learnAutoWaitingBreakdown = false;
+    updateLearnAutoCountdownLabel();
+    studio.learnAutoTimerId = setInterval(() => {
+      if (state.vocabTab !== "study" || studio.mode !== "learn" || !studio.learnAnswered || studio.learnReviewIndex >= 0 || !studio.learnAutoEnabled) {
+        clearLearnAutoTimer();
+        return;
+      }
+      if (studio.learnAutoPaused || studio.learnAutoHoverPaused) return;
+      studio.learnAutoRemaining--;
+      if (studio.learnAutoRemaining <= 0) {
+        advanceLearnQuestion();
+      } else {
+        updateLearnAutoCountdownLabel();
+      }
+    }, 1000);
+  }
+
+  function startLearnAutoAdvance(seconds = 3) {
+    clearLearnAutoTimer();
+    studio.learnAutoPaused = false;
+    if (!studio.learnAutoEnabled) return;
+
+    const activeEntry = studio.learnActive?.entry;
+    const key = activeEntry ? breakdownKeyForEntry(activeEntry) : "";
+    const breakdownReady = !key || studio.breakdownCache.has(key);
+    if (breakdownReady) {
+      startLearnAutoCountdown(seconds);
+      return;
+    }
+
+    // Breakdown still loading: pause countdown until it arrives so the user is never whisked away mid-spinner
+    studio.learnAutoWaitingBreakdown = true;
+    studio.learnAutoRemaining = seconds;
+    studio.learnAutoWaitFallbackId = setTimeout(() => {
+      studio.learnAutoWaitFallbackId = null;
+      if (studio.learnAutoWaitingBreakdown && studio.learnAnswered && studio.learnLastCorrect && studio.learnAutoEnabled) {
+        studio.learnAutoWaitingBreakdown = false;
+        startLearnAutoCountdown(seconds);
+        updateLearnAutoCountdownLabel();
+      }
+    }, 6500);
+  }
+
   function initLearnQueue(entries) {
+    clearLearnAutoTimer();
     studio.learnKey = studioKey();
     studio.learnQueue = shuffled(entries).map((e) => ({ entry: e, stage: "mcq", mastered: false }));
     studio.learnCorrect = 0;
     studio.learnWrong = 0;
     studio.learnAnswered = false;
     studio.learnLastCorrect = false;
+    studio.learnHistory = [];
+    studio.learnReviewIndex = -1;
+    studio.learnAutoPaused = false;
     pickNextLearnItem(entries);
   }
 
@@ -551,9 +918,10 @@
         <span class="learn-switch-label">Chế độ câu hỏi:</span>
         <button type="button" class="learn-mode-pill ${studio.learnModeType === "mixed" ? "is-active" : ""}" data-learn-type="mixed">✍ Trắc nghiệm + Tự gõ nghĩa</button>
         <button type="button" class="learn-mode-pill ${studio.learnModeType === "mcq-only" ? "is-active" : ""}" data-learn-type="mcq-only">☑ Chỉ trắc nghiệm</button>
+        <button type="button" class="learn-mode-pill learn-auto-toggle ${studio.learnAutoEnabled ? "is-active" : ""}" data-learn-auto-toggle title="Bật/tắt tự chuyển sau 3 giây khi trả lời đúng">${studio.learnAutoEnabled ? "⏱ Tự chuyển 3s: Bật" : "⏱ Tự chuyển 3s: Tắt"}</button>
       </div>`;
 
-    if (!studio.learnActive) {
+    if (!studio.learnActive && studio.learnReviewIndex < 0) {
       return `
         <div class="studio-complete-card">
           ${modeSwitchHtml}
@@ -561,10 +929,46 @@
           <h3>Bạn đã nắm chắc toàn bộ ${total} từ!</h3>
           <div class="fc-summary-stats">
             <div class="fc-sum-stat is-mastered"><strong>${masteredCount}</strong><span>Thuộc sâu</span></div>
-            <div class="fc-sum-stat is-partial"><strong>${studio.learnCorrect}</strong><span>Lượt đúng</span></div>
             <div class="fc-sum-stat is-unlearned"><strong>${studio.learnWrong}</strong><span>Lượt sai</span></div>
           </div>
-          <button type="button" class="button button-primary" data-learn-restart>↺ Học lại vòng mới</button>
+          <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+            ${studio.learnHistory.length ? `<button type="button" class="button button-outline" data-learn-review-prev>← Xem lại các câu đã làm (${studio.learnHistory.length})</button>` : ""}
+            <button type="button" class="button button-primary" data-learn-restart>↺ Học lại vòng mới</button>
+          </div>
+        </div>`;
+    }
+
+    // Reviewing a previous answered question
+    if (studio.learnReviewIndex >= 0 && studio.learnHistory[studio.learnReviewIndex]) {
+      const rec = studio.learnHistory[studio.learnReviewIndex];
+      const re = rec.entry;
+      const rhv = getHanVietDisplay(re);
+      const revParsed = parseExampleSentence(re.example);
+      return `
+        <div class="studio-card is-reviewing">
+          ${modeSwitchHtml}
+          <div class="studio-card-meta">
+            <span class="studio-stage-pill is-review">📜 Xem lại câu ${studio.learnReviewIndex + 1} / ${studio.learnHistory.length}</span>
+            <div class="learn-review-nav">
+              <button type="button" class="button button-outline button-small" data-learn-review-step="-1" ${studio.learnReviewIndex === 0 ? "disabled" : ""}>← Trước</button>
+              <button type="button" class="button button-outline button-small" data-learn-review-step="1" ${studio.learnReviewIndex >= studio.learnHistory.length - 1 ? "disabled" : ""}>Sau →</button>
+              <button type="button" class="button button-primary button-small" data-learn-review-exit>▶ Về câu đang học</button>
+            </div>
+          </div>
+          <div class="studio-feedback ${rec.isCorrect ? "is-ok" : "is-err"}" style="margin-top:0">
+            <div class="studio-feedback-head">
+              <strong>${rec.isCorrect ? "✓ Bạn đã trả lời đúng câu này" : "✕ Bạn đã chọn sai câu này"}</strong>
+              <button type="button" class="fc-speak-btn" data-studio-speak="${escapeHtml(revParsed.ja || re.japanese)}" title="Nghe phát âm">🔊</button>
+            </div>
+            <div class="studio-answer-reveal">
+              <strong lang="ja">${escapeHtml(re.japanese)}</strong>
+              ${re.reading ? `<span lang="ja">(${escapeHtml(re.reading)})</span>` : ""}
+              ${rhv ? `<span class="fc-hanviet-badge">漢 ${escapeHtml(rhv)}</span>` : ""}
+              <p>${escapeHtml(re.vietnamese || "Chưa có nghĩa")}</p>
+              ${re.example ? `<small lang="ja">${escapeHtml(re.example)}</small>` : ""}
+            </div>
+            ${renderBreakdownBox(re)}
+          </div>
         </div>`;
     }
 
@@ -573,8 +977,8 @@
     const hv = getHanVietDisplay(e);
     const isMcq = studio.learnModeType === "mcq-only" || item.stage === "mcq";
     const stageBadge = studio.learnModeType === "mcq-only"
-      ? "Chế độ Chỉ trắc nghiệm · Chọn đáp án đúng"
-      : (isMcq ? "Bước 1/2 · Nhận diện (Trắc nghiệm)" : "Bước 2/2 · Chủ động nhớ (Tự gõ nghĩa)");
+      ? "Chỉ trắc nghiệm · Chọn đáp án đúng"
+      : (isMcq ? "Bước 1/2 · Trắc nghiệm" : "Bước 2/2 · Tự gõ nghĩa");
 
     let interactionHtml = "";
     if (isMcq) {
@@ -604,11 +1008,33 @@
         </form>`;
     }
 
+    const autoLabelText = !studio.learnAutoEnabled
+      ? "Tự chuyển 3s đang tắt · Nhấn Enter để tiếp"
+      : studio.learnAutoPaused
+        ? "Đã tạm dừng chuyển câu"
+        : studio.learnAutoHoverPaused
+          ? "👁 Đang xem giải thích (tạm dừng)"
+          : studio.learnAutoWaitingBreakdown
+            ? "⏳ Chờ giải thích xong · sẽ tự chuyển 3s"
+            : `Tự chuyển sau ${Math.max(1, studio.learnAutoRemaining || 3)}s…`;
+
+    const autoControlsHtml = (studio.learnAnswered && studio.learnLastCorrect)
+      ? `<div class="learn-auto-bar">
+           <span class="learn-auto-pill ${!studio.learnAutoEnabled ? "is-off" : studio.learnAutoWaitingBreakdown ? "is-waiting" : ""}" id="learn-auto-countdown">${autoLabelText}</span>
+           ${studio.learnAutoEnabled ? `<button type="button" class="button button-outline button-small" data-learn-pause-auto>${studio.learnAutoPaused ? "▶ Tiếp tục đếm" : "⏸ Giữ lại xem"}</button>` : ""}
+           <button type="button" class="button button-primary button-small" data-learn-next>Tiếp ngay →</button>
+         </div>`
+      : `<button type="button" class="button button-primary button-small" data-learn-next>Tiếp theo →</button>`;
+
+    if (!studio.learnAnswered && e) {
+      queueMicrotask(() => prefetchCurrentStudioBreakdown());
+    }
+
     const feedbackHtml = studio.learnAnswered ? `
       <div class="studio-feedback ${studio.learnLastCorrect ? "is-ok" : "is-err"}">
         <div class="studio-feedback-head">
           <strong>${studio.learnLastCorrect ? (studio.learnModeType === "mcq-only" ? "✓ Chính xác! Đã thuộc từ này" : (isMcq ? "✓ Chính xác! Lên bước gõ tự nhớ" : "✓ Xuất sắc! Đã ghi nhớ sâu từ này")) : "✕ Chưa đúng — từ này sẽ quay lại sau 2 lượt"}</strong>
-          <button type="button" class="button button-primary button-small" data-learn-next>Tiếp theo →</button>
+          ${autoControlsHtml}
         </div>
         <div class="studio-answer-reveal">
           <strong lang="ja">${escapeHtml(e.japanese)}</strong>
@@ -617,6 +1043,7 @@
           <p>${escapeHtml(e.vietnamese || "Chưa có nghĩa")}</p>
           ${e.example ? `<small lang="ja">${escapeHtml(e.example)}</small>` : ""}
         </div>
+        ${renderBreakdownBox(e)}
       </div>` : "";
 
     return `
@@ -624,11 +1051,15 @@
         ${modeSwitchHtml}
         <div class="studio-card-meta">
           <span class="studio-stage-pill">${stageBadge}</span>
-          <span>${masteredCount} / ${total} từ thuộc sâu (${pct}%)</span>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            ${studio.learnHistory.length ? `<button type="button" class="button button-outline button-small" data-learn-review-prev>← Xem lại câu trước (${studio.learnHistory.length})</button>` : ""}
+            <span>${masteredCount} / ${total} thuộc (${pct}%)</span>
+          </div>
         </div>
         <div class="fc-progress-track"><div class="fc-progress-fill" style="width:${pct}%"></div></div>
         <div class="studio-prompt-box">
           <div class="studio-prompt-actions">
+            <button type="button" class="fc-edit-card-btn" data-edit-word="${e.id}" title="Sửa card từ vựng này">✎</button>
             <button type="button" class="fc-star-btn ${e.starred ? "is-active" : ""}" data-studio-star="${e.id}" title="Đánh dấu từ khó">${e.starred ? "★" : "☆"}</button>
             <button type="button" class="fc-speak-btn" data-studio-speak="${escapeHtml(e.japanese)}" title="Nghe phát âm">🔊</button>
           </div>
@@ -640,15 +1071,24 @@
       </div>`;
   }
 
-  /* ---------------- MODE 2: LISTENING DICTATION ---------------- */
+  /* ---------------- MODE 2: LISTENING DICTATION & EXAMPLE CLOZE ---------------- */
   function initDictation(entries) {
     studio.dictKey = studioKey();
-    studio.dictList = shuffled(entries);
+    // Prioritize entries with example sentences first so Cloze Dictation shines immediately!
+    const withEx = shuffled(entries.filter((e) => Boolean(parseExampleSentence(e.example).ja)));
+    const withoutEx = shuffled(entries.filter((e) => !parseExampleSentence(e.example).ja));
+    studio.dictList = [...withEx, ...withoutEx];
     studio.dictIndex = 0;
     studio.dictAnswered = false;
     studio.dictLastCorrect = false;
     studio.dictCorrect = 0;
     studio.dictUserInput = "";
+  }
+
+  function currentDictAudioText(entry) {
+    if (!entry) return "";
+    const cloze = buildExampleCloze(entry);
+    return cloze ? cloze.fullJa : (entry.japanese || "");
   }
 
   function renderDictationMode(entries) {
@@ -660,34 +1100,43 @@
       return `
         <div class="studio-complete-card">
           <p class="eyebrow">HOÀN THÀNH NGHE CHÉP CHÍNH TẢ 🎧</p>
-          <h3>Bạn nghe đúng ${studio.dictCorrect} / ${studio.dictList.length} từ (${pct}%)</h3>
+          <h3>Bạn làm đúng ${studio.dictCorrect} / ${studio.dictList.length} câu (${pct}%)</h3>
           <button type="button" class="button button-primary" data-dict-restart>↺ Luyện nghe lại vòng mới</button>
         </div>`;
     }
 
     const e = studio.dictList[studio.dictIndex];
     const hv = getHanVietDisplay(e);
+    const cloze = buildExampleCloze(e);
     const pct = Math.round(((studio.dictIndex + 1) / studio.dictList.length) * 100);
+    if (!studio.dictAnswered && e) {
+      queueMicrotask(() => prefetchCurrentStudioBreakdown());
+    }
 
     let feedbackHtml = "";
     if (studio.dictAnswered) {
-      const expectedCompare = e.reading || e.japanese;
+      const expectedCompare = (cloze && cloze.matchedText) || e.reading || e.japanese;
       const diffHtml = studio.dictLastCorrect ? "" : `<div class="char-diff-box"><span>So sánh ký tự:</span> ${buildCharDiffHtml(expectedCompare, studio.dictUserInput)}</div>`;
       const iv = predictAnkiIntervals(e);
       feedbackHtml = `
         <div class="studio-feedback ${studio.dictLastCorrect ? "is-ok" : "is-err"}">
           <div class="studio-feedback-head">
-            <strong>${studio.dictLastCorrect ? "✓ Nghe chuẩn xác!" : "✕ Chưa khớp hoàn toàn — xem diff bên dưới"}</strong>
-            <button type="button" class="button button-primary button-small" data-dict-next>Từ tiếp theo →</button>
+            <strong>${studio.dictLastCorrect ? (cloze ? "✓ Chính xác! Đã mở đáp án câu ví dụ" : "✓ Nghe chuẩn xác!") : "✕ Chưa khớp — xem đáp án & phân tích bên dưới"}</strong>
+            <button type="button" class="button button-primary button-small" data-dict-next>Câu tiếp theo →</button>
           </div>
           ${diffHtml}
+          ${cloze ? `
+            <div class="dict-cloze-reveal-card">
+              <p class="dict-cloze-sentence is-revealed" lang="ja">${cloze.revealedHtml}</p>
+              ${cloze.meaningVi ? `<p class="dict-cloze-vi">🇻🇳 <b>Nghĩa câu ví dụ:</b> ${escapeHtml(cloze.meaningVi)}</p>` : ""}
+            </div>` : ""}
           <div class="studio-answer-reveal">
             <strong lang="ja">${escapeHtml(e.japanese)}</strong>
             ${e.reading ? `<span lang="ja">(${escapeHtml(e.reading)})</span>` : ""}
             ${hv ? `<span class="fc-hanviet-badge">漢 ${escapeHtml(hv)}</span>` : ""}
             <p>${escapeHtml(e.vietnamese || "")}</p>
-            ${e.example ? `<small lang="ja">${escapeHtml(e.example)}</small>` : ""}
           </div>
+          ${renderBreakdownBox(e)}
           <div class="studio-anki-inline">
             <small>Đánh giá Anki:</small>
             <button type="button" class="anki-mini-btn is-again" data-studio-anki="${e.id}" data-rate="AGAIN">Lại (${iv.AGAIN})</button>
@@ -698,26 +1147,38 @@
         </div>`;
     }
 
+    const clozeStageHtml = cloze
+      ? `<div class="dict-cloze-prompt">
+           <span class="dict-cloze-tag">🧩 NGHE CÂU VÍ DỤ &amp; GÕ TỪ BỊ CHE</span>
+           <p class="dict-cloze-sentence" lang="ja">${studio.dictAnswered ? cloze.revealedHtml : cloze.maskedHtml}</p>
+         </div>`
+      : `<div class="dict-no-example-tip">
+           <span>Chưa có câu ví dụ — đang nghe trực tiếp từ vựng.</span>
+           <button type="button" class="mini-action-btn" data-edit-word="${e.id}">✎ Thêm câu ví dụ</button>
+         </div>`;
+
     return `
       <div class="studio-card">
         <div class="studio-card-meta">
-          <span class="studio-stage-pill">🎧 Nghe chép chính tả</span>
+          <span class="studio-stage-pill">${cloze ? "🎧 Nghe điền từ vào câu ví dụ" : "🎧 Nghe chép chính tả từ vựng"}</span>
           <span>${studio.dictIndex + 1} / ${studio.dictList.length} · Đúng: ${studio.dictCorrect}</span>
         </div>
         <div class="fc-progress-track"><div class="fc-progress-fill" style="width:${pct}%"></div></div>
         <div class="studio-dictation-box">
           <div class="studio-prompt-actions">
+            <button type="button" class="fc-edit-card-btn" data-edit-word="${e.id}" title="Sửa / thêm câu ví dụ">✎</button>
             <button type="button" class="fc-star-btn ${e.starred ? "is-active" : ""}" data-studio-star="${e.id}" title="Đánh dấu từ khó">${e.starred ? "★" : "☆"}</button>
           </div>
-          <button type="button" class="studio-audio-orb" data-dict-play="${studio.rate}" aria-label="Nghe từ tiếng Nhật">🔊</button>
-          <p class="studio-audio-hint">Bấm loa (hoặc phím <kbd>R</kbd>) để nghe · Chậm <kbd>S</kbd> · Nhập chữ <b>Kanji</b> hoặc <b>Hiragana</b></p>
+          <button type="button" class="studio-audio-orb" data-dict-play="${studio.rate}" aria-label="Nghe câu tiếng Nhật">🔊</button>
+          ${clozeStageHtml}
+          <p class="studio-audio-hint">Bấm loa (<kbd>R</kbd>) để nghe · Chậm (<kbd>S</kbd>) · Nhập từ <b>Kanji</b> hoặc <b>Hiragana</b></p>
           <div class="studio-speed-row">
             ${[0.75, 1.0, 1.25].map((r) => `<button type="button" class="preset-chip ${studio.rate === r ? "is-active" : ""}" data-studio-rate="${r}">${r}×</button>`).join("")}
             <button type="button" class="button button-outline button-small" data-dict-play="0.75">🐢 Nghe chậm</button>
           </div>
         </div>
         <form class="studio-input-form" id="studio-dict-form">
-          <input type="text" id="studio-dict-input" autocomplete="off" lang="ja" placeholder="Gõ lại từ bạn vừa nghe (Kanji hoặc Hiragana)..." value="${escapeHtml(studio.dictUserInput || "")}" ${studio.dictAnswered ? "disabled" : ""}>
+          <input type="text" id="studio-dict-input" autocomplete="off" lang="ja" placeholder="${cloze ? "Gõ từ còn thiếu trong câu ví dụ (Kanji hoặc Hiragana)..." : "Gõ lại từ bạn vừa nghe (Kanji hoặc Hiragana)..."}" value="${escapeHtml(studio.dictUserInput || "")}" ${studio.dictAnswered ? "disabled" : ""}>
           <button type="submit" class="button button-primary" ${studio.dictAnswered ? "disabled" : ""}>Kiểm tra</button>
         </form>
         ${feedbackHtml}
@@ -999,16 +1460,18 @@
   function handleClick(event) {
     const modeBtn = event.target.closest("[data-studio-mode]");
     if (modeBtn) {
+      clearLearnAutoTimer();
       studio.mode = modeBtn.dataset.studioMode;
       renderStudio();
       if (studio.mode === "dictation" && studio.dictList[studio.dictIndex]) {
-        speakWithRate(studio.dictList[studio.dictIndex].japanese, studio.rate);
+        speakWithRate(currentDictAudioText(studio.dictList[studio.dictIndex]), studio.rate);
       }
       return;
     }
 
     const scopeBtn = event.target.closest("[data-studio-scope]");
     if (scopeBtn) {
+      clearLearnAutoTimer();
       studio.scope = scopeBtn.dataset.studioScope;
       studio.learnKey = "";
       studio.dictKey = "";
@@ -1036,7 +1499,7 @@
       studio.rate = Number(rateBtn.dataset.studioRate) || 1.0;
       renderStudio();
       const cur = studio.dictList[studio.dictIndex];
-      if (studio.mode === "dictation" && cur) speakWithRate(cur.japanese, studio.rate);
+      if (studio.mode === "dictation" && cur) speakWithRate(currentDictAudioText(cur), studio.rate);
       return;
     }
 
@@ -1061,49 +1524,89 @@
       return;
     }
 
-    // LEARN MODE
-    const learnMcq = event.target.closest("[data-learn-mcq]");
-    if (learnMcq && studio.learnActive && !studio.learnAnswered) {
-      const ok = String(learnMcq.dataset.learnMcq) === String(studio.learnActive.entry.id);
-      studio.learnAnswered = true;
-      studio.learnLastCorrect = ok;
-      if (ok) {
-        studio.learnCorrect++;
-        if (studio.learnModeType === "mcq-only") {
-          studio.learnActive.mastered = true;
-          submitAnkiReview(studio.learnActive.entry.id, "GOOD", { silent: true });
-          window.recordVocabReward?.({ entryId: studio.learnActive.entry.id, gameMode: "adaptive-learn", combo: studio.learnCorrect });
-        } else {
-          studio.learnActive.stage = "write";
-        }
-      } else {
-        studio.learnWrong++;
-        requeueLearnItemAfterTwo(studio.learnActive);
-        submitAnkiReview(studio.learnActive.entry.id, "AGAIN", { silent: true });
+    // LEARN REVIEW HISTORY NAVIGATION
+    if (event.target.closest("[data-learn-review-prev]")) {
+      clearLearnAutoTimer();
+      if (studio.learnHistory.length) {
+        studio.learnReviewIndex = studio.learnHistory.length - 1;
+        ensureSentenceBreakdown(studio.learnHistory[studio.learnReviewIndex].entry);
+        renderStudio();
+      }
+      return;
+    }
+
+    const revStep = event.target.closest("[data-learn-review-step]");
+    if (revStep && studio.learnReviewIndex >= 0) {
+      const delta = Number(revStep.dataset.learnReviewStep) || 0;
+      const nextIdx = Math.max(0, Math.min(studio.learnHistory.length - 1, studio.learnReviewIndex + delta));
+      studio.learnReviewIndex = nextIdx;
+      ensureSentenceBreakdown(studio.learnHistory[nextIdx].entry);
+      renderStudio();
+      return;
+    }
+
+    if (event.target.closest("[data-learn-review-exit]")) {
+      studio.learnReviewIndex = -1;
+      renderStudio();
+      return;
+    }
+
+    if (event.target.closest("[data-learn-auto-toggle]")) {
+      studio.learnAutoEnabled = !studio.learnAutoEnabled;
+      try {
+        localStorage.setItem("kotoba_learn_auto_advance", studio.learnAutoEnabled ? "on" : "off");
+      } catch {}
+      if (!studio.learnAutoEnabled) {
+        clearLearnAutoTimer();
+      } else if (studio.learnAnswered && studio.learnLastCorrect && studio.learnReviewIndex < 0) {
+        startLearnAutoAdvance(3);
+      }
+      renderStudio();
+      toast(studio.learnAutoEnabled
+        ? "Đã bật tự chuyển sau 3 giây (tự chờ tải giải thích xong)."
+        : "Đã tắt tự chuyển 3s — bạn chủ động bấm Tiếp theo hoặc nhấn Enter.", "info", 2400);
+      return;
+    }
+
+    if (event.target.closest("[data-learn-pause-auto]")) {
+      studio.learnAutoPaused = !studio.learnAutoPaused;
+      if (!studio.learnAutoPaused && !studio.learnAutoTimerId && !studio.learnAutoWaitingBreakdown && studio.learnAutoEnabled) {
+        startLearnAutoCountdown(Math.max(1, studio.learnAutoRemaining || 3));
       }
       renderStudio();
       return;
     }
 
-    if (event.target.closest("[data-learn-next]")) {
-      pickNextLearnItem(getStudioBaseEntries());
-      renderStudio();
-      if (!studio.learnActive) {
-        const total = studio.learnQueue.length;
-        const okCount = studio.learnQueue.filter((it) => it.mastered).length;
-        finishStudioActivity({
-          gameMode: "adaptive-learn",
-          title: "Hoàn thành Học thích ứng!",
-          correctCount: okCount,
-          totalCount: total,
-          onRestart: () => {
-            initLearnQueue(getStudioEntries());
-            renderStudio();
-          }
-        });
+    // LEARN MODE
+    const learnMcq = event.target.closest("[data-learn-mcq]");
+    if (learnMcq && studio.learnActive && !studio.learnAnswered) {
+      const e = studio.learnActive.entry;
+      const ok = String(learnMcq.dataset.learnMcq) === String(e.id);
+      studio.learnAnswered = true;
+      studio.learnLastCorrect = ok;
+      studio.learnHistory.push({ entry: e, stage: "mcq", isCorrect: ok });
+      if (ok) {
+        studio.learnCorrect++;
+        if (studio.learnModeType === "mcq-only") {
+          studio.learnActive.mastered = true;
+          submitAnkiReview(e.id, "GOOD", { silent: true });
+          window.recordVocabReward?.({ entryId: e.id, gameMode: "adaptive-learn", combo: studio.learnCorrect });
+        } else {
+          studio.learnActive.stage = "write";
+        }
+        startLearnAutoAdvance(3);
       } else {
-        setTimeout(() => $("#studio-learn-input")?.focus(), 40);
+        studio.learnWrong++;
+        requeueLearnItemAfterTwo(studio.learnActive);
+        submitAnkiReview(e.id, "AGAIN", { silent: true });
       }
+      ensureSentenceBreakdown(e);
+      renderStudio();
+      return;
+    }
+
+    if (event.target.closest("[data-learn-next]")) {
+      advanceLearnQuestion();
       return;
     }
 
@@ -1116,7 +1619,7 @@
     // DICTATION MODE
     const dictPlay = event.target.closest("[data-dict-play]");
     if (dictPlay && studio.dictList[studio.dictIndex]) {
-      speakWithRate(studio.dictList[studio.dictIndex].japanese, Number(dictPlay.dataset.dictPlay) || studio.rate);
+      speakWithRate(currentDictAudioText(studio.dictList[studio.dictIndex]), Number(dictPlay.dataset.dictPlay) || studio.rate);
       return;
     }
 
@@ -1137,7 +1640,7 @@
           }
         });
       } else {
-        if (studio.dictList[studio.dictIndex]) speakWithRate(studio.dictList[studio.dictIndex].japanese, studio.rate);
+        if (studio.dictList[studio.dictIndex]) speakWithRate(currentDictAudioText(studio.dictList[studio.dictIndex]), studio.rate);
         setTimeout(() => $("#studio-dict-input")?.focus(), 40);
       }
       return;
@@ -1146,7 +1649,7 @@
     if (event.target.closest("[data-dict-restart]")) {
       initDictation(getStudioEntries());
       renderStudio();
-      if (studio.dictList[0]) speakWithRate(studio.dictList[0].japanese, studio.rate);
+      if (studio.dictList[0]) speakWithRate(currentDictAudioText(studio.dictList[0]), studio.rate);
       return;
     }
 
@@ -1293,16 +1796,19 @@
       );
       studio.learnAnswered = true;
       studio.learnLastCorrect = ok;
+      studio.learnHistory.push({ entry: e, stage: "write", isCorrect: ok, userAnswer: val });
       if (ok) {
         studio.learnCorrect++;
         studio.learnActive.mastered = true;
         submitAnkiReview(e.id, "GOOD", { silent: true });
         window.recordVocabReward?.({ entryId: e.id, gameMode: "adaptive-learn", combo: studio.learnCorrect });
+        startLearnAutoAdvance(3);
       } else {
         studio.learnWrong++;
         requeueLearnItemAfterTwo(studio.learnActive);
         submitAnkiReview(e.id, "AGAIN", { silent: true });
       }
+      ensureSentenceBreakdown(e);
       renderStudio();
       return;
     }
@@ -1311,12 +1817,17 @@
       event.preventDefault();
       if (studio.dictAnswered || !studio.dictList[studio.dictIndex]) return;
       const e = studio.dictList[studio.dictIndex];
+      const cloze = buildExampleCloze(e);
       const raw = ($("#studio-dict-input")?.value || "").trim();
       studio.dictUserInput = raw;
       const normIn = normalizeToHiragana(raw);
+      const coreJp = stripParentheticalNotes(e.japanese);
       const ok = Boolean(normIn) && (
         normIn === normalizeToHiragana(e.japanese)
+        || (Boolean(coreJp) && normIn === normalizeToHiragana(coreJp))
         || (Boolean(e.reading) && normIn === normalizeToHiragana(e.reading))
+        || (Boolean(cloze?.matchedText) && normIn === normalizeToHiragana(cloze.matchedText))
+        || (Boolean(cloze?.fullJa) && normIn === normalizeToHiragana(cloze.fullJa))
       );
       studio.dictAnswered = true;
       studio.dictLastCorrect = ok;
@@ -1325,6 +1836,7 @@
         window.recordVocabReward?.({ entryId: e.id, gameMode: "dictation", combo: studio.dictCorrect });
       }
       submitAnkiReview(e.id, ok ? "GOOD" : "AGAIN", { silent: true });
+      ensureSentenceBreakdown(e);
       renderStudio();
       return;
     }
@@ -1354,16 +1866,18 @@
 
   function handleChange(event) {
     if (event.target.id === "studio-book-select") {
-      state.studyBook = event.target.value;
-      ["#flashcard-book-select", "#quiz-book-select"].forEach((sel) => {
-        const el = $(sel);
-        if (el) el.value = state.studyBook;
-      });
+      clearLearnAutoTimer();
       studio.learnKey = "";
       studio.dictKey = "";
       studio.khKey = "";
       studio.testQuestions = [];
-      renderStudio();
+      if (typeof window.kotobaSetActiveVocabBook === "function") {
+        window.kotobaSetActiveVocabBook(event.target.value);
+      } else {
+        state.studyBook = event.target.value;
+        state.deckFilter = event.target.value;
+        renderStudio();
+      }
       return;
     }
     if (event.target.id === "test-count-select") {
@@ -1394,10 +1908,18 @@
       if (!cur) return;
       if (event.key === "r" || event.key === "R") {
         event.preventDefault();
-        speakWithRate(cur.japanese, studio.rate);
+        speakWithRate(currentDictAudioText(cur), studio.rate);
       } else if (event.key === "s" || event.key === "S") {
         event.preventDefault();
-        speakWithRate(cur.japanese, 0.75);
+        speakWithRate(currentDictAudioText(cur), 0.75);
+      }
+    }
+
+    if (studio.mode === "learn" && studio.learnAnswered && studio.learnReviewIndex < 0 && !typing) {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        advanceLearnQuestion();
+        return;
       }
     }
 
@@ -1411,11 +1933,36 @@
     }
   }
 
+  function handleBreakdownHover(event) {
+    if (studio.mode !== "learn" || !studio.learnAnswered || !studio.learnAutoEnabled || studio.learnAutoPaused) return;
+    const inside = Boolean(event.target.closest(".studio-breakdown-box"));
+    if (inside && !studio.learnAutoHoverPaused) {
+      studio.learnAutoHoverPaused = true;
+      updateLearnAutoCountdownLabel();
+    } else if (!inside && studio.learnAutoHoverPaused) {
+      const related = event.relatedTarget;
+      if (!related || !related.closest || !related.closest(".studio-breakdown-box")) {
+        studio.learnAutoHoverPaused = false;
+        updateLearnAutoCountdownLabel();
+      }
+    }
+  }
+
   document.addEventListener("click", handleClick);
   document.addEventListener("submit", handleSubmit);
   document.addEventListener("change", handleChange);
   document.addEventListener("input", handleInput);
   document.addEventListener("keydown", handleKeydown);
+  document.addEventListener("mouseover", handleBreakdownHover);
+  document.addEventListener("mouseout", (event) => {
+    if (!studio.learnAutoHoverPaused) return;
+    const fromBox = event.target.closest?.(".studio-breakdown-box");
+    const toBox = event.relatedTarget?.closest?.(".studio-breakdown-box");
+    if (fromBox && !toBox) {
+      studio.learnAutoHoverPaused = false;
+      updateLearnAutoCountdownLabel();
+    }
+  });
 
   // Public helpers consumed by vocabulary.js & other modules
   window.kotobaLookupHanViet = lookupHanViet;

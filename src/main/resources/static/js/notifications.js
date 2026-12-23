@@ -84,7 +84,7 @@ async function loadNotifications(silent = true) {
   }
   notificationsUi.loading = true;
   try {
-    const res = await api("/api/notifications", { background: silent });
+    const res = await api("/api/notifications", { background: silent, etagCacheKey: "notifications-list" });
     notificationsUi.items = Array.isArray(res?.items) ? res.items : [];
     updateNotificationBadge(res?.unreadCount ?? 0);
     renderNotificationList();

@@ -8,6 +8,8 @@ import com.example.it_jp_interview_server.service.SessionUserService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -155,8 +157,23 @@ public class InterviewController extends ApiControllerSupport {
     }
 
     @GetMapping("/api/questions")
-    public List<Map<String, String>> questions(@RequestParam(required = false) String category) {
-        return questionCatalog.getQuestions(category);
+    public ResponseEntity<List<Map<String, String>>> questions(
+            @RequestParam(required = false) String category,
+            HttpServletRequest request) {
+        List<Map<String, String>> list = questionCatalog.getQuestions(category);
+        String etag = "W/\"questions-" + (category == null ? "all" : Integer.toHexString(category.hashCode()))
+                + "-" + list.size() + "-" + Integer.toHexString(list.hashCode()) + "\"";
+        String ifNoneMatch = request.getHeader(HttpHeaders.IF_NONE_MATCH);
+        if (etag.equals(ifNoneMatch)) {
+            return ResponseEntity.status(HttpStatus.NOT_MODIFIED)
+                    .eTag(etag)
+                    .cacheControl(CacheControl.maxAge(java.time.Duration.ofHours(1)).cachePublic())
+                    .build();
+        }
+        return ResponseEntity.ok()
+                .eTag(etag)
+                .cacheControl(CacheControl.maxAge(java.time.Duration.ofHours(1)).cachePublic())
+                .body(list);
     }
 
     private void markQuestionPracticed(Long userId, String question, String category, Integer score) {

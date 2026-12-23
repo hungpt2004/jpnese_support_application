@@ -62,17 +62,36 @@ public class NotificationService {
     }
 
     @Transactional(readOnly = true)
+    public String computeEtagForUser(Long userId) {
+        long total = notificationRepository.countByRecipientUserId(userId);
+        long unread = notificationRepository.countByRecipientUserIdAndIsReadFalse(userId);
+        long maxId = notificationRepository.findMaxIdByRecipientUserId(userId);
+        return "W/\"notif-" + total + "-" + unread + "-" + maxId + "\"";
+    }
+
+    @Transactional(readOnly = true)
     public Map<String, Object> listForUser(Long userId) {
-        List<Map<String, Object>> items = notificationRepository
-                .findTop40ByRecipientUserIdOrderByCreatedAtDesc(userId)
-                .stream()
+        return listForUserSince(userId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> listForUserSince(Long userId, Long sinceId) {
+        List<UserNotification> rows = (sinceId != null && sinceId > 0)
+                ? notificationRepository.findTop40ByRecipientUserIdAndIdGreaterThanOrderByCreatedAtDesc(userId, sinceId)
+                : notificationRepository.findTop40ByRecipientUserIdOrderByCreatedAtDesc(userId);
+        List<Map<String, Object>> items = rows.stream()
                 .map(this::toView)
                 .toList();
         long unreadCount = notificationRepository.countByRecipientUserIdAndIsReadFalse(userId);
-        return Map.of(
-                "unreadCount", unreadCount,
-                "items", items
-        );
+        long maxId = rows.stream().mapToLong(UserNotification::getId).max().orElse(sinceId != null ? sinceId : 0L);
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("unreadCount", unreadCount);
+        payload.put("items", items);
+        payload.put("lastId", maxId);
+        if (sinceId != null && sinceId > 0) {
+            payload.put("incremental", true);
+        }
+        return payload;
     }
 
     @Transactional(readOnly = true)

@@ -1,8 +1,17 @@
 package com.example.it_jp_interview_server;
 
+import com.example.it_jp_interview_server.model.AppUser;
+import com.example.it_jp_interview_server.model.UserRewardWallet;
+import com.example.it_jp_interview_server.repository.AppUserRepository;
+import com.example.it_jp_interview_server.repository.UserRewardWalletRepository;
+import com.example.it_jp_interview_server.service.AiAnalysisService;
+import com.sun.net.httpserver.HttpServer;
 import org.hamcrest.Matchers;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.mock.web.MockHttpSession;
@@ -11,6 +20,17 @@ import org.springframework.test.web.servlet.MvcResult;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -27,6 +47,34 @@ class VocabularyEditTests {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private AiAnalysisService aiAnalysisService;
+
+    @Autowired
+    private AppUserRepository appUserRepository;
+
+    @Autowired
+    private UserRewardWalletRepository walletRepository;
+
+    @Value("${app.ai.api-key:}")
+    private String configuredApiKey;
+
+    private String originalBaseUrl;
+    private String originalModel;
+
+    @BeforeEach
+    void captureAiConfig() {
+        originalBaseUrl = aiAnalysisService.getBaseUrl();
+        originalModel = aiAnalysisService.getModel();
+    }
+
+    @AfterEach
+    void restoreAiConfig() {
+        aiAnalysisService.setBaseUrlForTesting(originalBaseUrl);
+        aiAnalysisService.setModelForTesting(originalModel);
+        aiAnalysisService.setApiKeyForTesting(configuredApiKey);
+    }
 
     @Test
     void renameVocabularyBookAndEditVocabularyCardWorkWithOwnershipAndValidation() throws Exception {
@@ -201,5 +249,294 @@ class VocabularyEditTests {
                 .andExpect(content().string(Matchers.containsString("openEditWordModal")))
                 .andExpect(content().string(Matchers.containsString("saveEditedBook")))
                 .andExpect(content().string(Matchers.containsString("saveEditedWord")));
+    }
+
+    @Test
+    void aiExampleGenerationRequires100CoinsAndChargesOnlyOnSuccess() throws Exception {
+        String email = "ai-ex-coins-" + System.nanoTime() + "@example.com";
+        MvcResult reg = mockMvc.perform(post("/api/auth/register")
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"email\":\"" + email + "\",\"name\":\"Coin Tester\",\"password\":\"Password123!\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        MockHttpSession session = (MockHttpSession) reg.getRequest().getSession(false);
+        String csrf = (String) session.getAttribute("csrfToken");
+
+        // 1. Fresh user (0 xu) -> rejected with 400 before calling AI
+        mockMvc.perform(post("/api/vocabulary/ai/generate-example")
+                        .session(session)
+                        .header("X-CSRF-TOKEN", csrf)
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"japanese\":\"感染する\",\"reading\":\"かんせんする\",\"vietnamese\":\"bị lây nhiễm\"}"))
+                .andExpect(status().isBadRequest());
+
+        // 2. Seed wallet with 150 xu
+        AppUser user = appUserRepository.findByEmail(email).orElseThrow();
+        UserRewardWallet wallet = walletRepository.findByUserId(user.getId())
+                .orElseGet(() -> new UserRewardWallet(user.getId()));
+        wallet.addPoints(150, false);
+        walletRepository.save(wallet);
+
+        // 3. Mock Cohere server: first fail (500) -> must NOT deduct coins; then succeed (200) -> deducts 100 xu
+        AtomicBoolean shouldFail = new AtomicBoolean(true);
+        HttpServer mockCohere = HttpServer.create(new InetSocketAddress(0), 0);
+        mockCohere.createContext("/compatibility/v1/chat/completions", exchange -> {
+            if (shouldFail.get()) {
+                byte[] err = "{\"error\":\"upstream fail\"}".getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(500, err.length);
+                exchange.getResponseBody().write(err);
+                exchange.close();
+                return;
+            }
+            String innerJson = objectMapper.writeValueAsString(Map.of(
+                    "exampleJa", "パソコンがウイルスに感染する恐れがあります。",
+                    "exampleVi", "Máy tính có nguy cơ bị nhiễm virus.",
+                    "reading", "かんせんする",
+                    "hanViet", "CẢM NHIỄM",
+                    "vietnamese", "bị lây nhiễm"
+            ));
+            String coherePayload = objectMapper.writeValueAsString(Map.of(
+                    "choices", List.of(Map.of("message", Map.of("content", innerJson)))
+            ));
+            byte[] bytes = coherePayload.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+        mockCohere.start();
+
+        try {
+            int port = mockCohere.getAddress().getPort();
+            aiAnalysisService.setApiKeyForTesting("cohere-test-key");
+            aiAnalysisService.setBaseUrlForTesting("http://127.0.0.1:" + port + "/compatibility/v1");
+            aiAnalysisService.setModelForTesting("command-a-plus-05-2026");
+
+            // Upstream failure does not charge coins
+            mockMvc.perform(post("/api/vocabulary/ai/generate-example")
+                            .session(session)
+                            .header("X-CSRF-TOKEN", csrf)
+                            .contentType(APPLICATION_JSON)
+                            .content("{\"japanese\":\"感染する\",\"reading\":\"かんせんする\",\"vietnamese\":\"bị lây nhiễm\"}"))
+                    .andExpect(status().isServiceUnavailable());
+            assertEquals(150, walletRepository.findByUserId(user.getId()).orElseThrow().getPointsBalance());
+
+            // Success charges exactly 100 xu -> remaining 50 xu
+            shouldFail.set(false);
+            mockMvc.perform(post("/api/vocabulary/ai/generate-example")
+                            .session(session)
+                            .header("X-CSRF-TOKEN", csrf)
+                            .contentType(APPLICATION_JSON)
+                            .content("{\"japanese\":\"感染する\",\"reading\":\"かんせんする\",\"vietnamese\":\"bị lây nhiễm\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.exampleJa").value("パソコンがウイルスに感染する恐れがあります。"))
+                    .andExpect(jsonPath("$.exampleVi").value("Máy tính có nguy cơ bị nhiễm virus."))
+                    .andExpect(jsonPath("$.example").value(Matchers.containsString("パソコンがウイルスに感染する恐れがあります。")))
+                    .andExpect(jsonPath("$.coinsSpent").value(100))
+                    .andExpect(jsonPath("$.pointsBalance").value(50));
+
+            assertEquals(50, walletRepository.findByUserId(user.getId()).orElseThrow().getPointsBalance());
+
+            // Second call with only 50 xu left -> rejected with 400
+            mockMvc.perform(post("/api/vocabulary/ai/generate-example")
+                            .session(session)
+                            .header("X-CSRF-TOKEN", csrf)
+                            .contentType(APPLICATION_JSON)
+                            .content("{\"japanese\":\"改善\",\"reading\":\"かいぜん\",\"vietnamese\":\"cải tiến\"}"))
+                    .andExpect(status().isBadRequest());
+        } finally {
+            mockCohere.stop(0);
+        }
+    }
+
+    @Test
+    void sentenceBreakdownAndStreamlinedVocabularyUiAssetsWork() throws Exception {
+        String email = "vocab-ui-check-" + System.nanoTime() + "@example.com";
+        MvcResult reg = mockMvc.perform(post("/api/auth/register")
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"email\":\"" + email + "\",\"name\":\"UI Tester\",\"password\":\"Password123!\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        MockHttpSession session = (MockHttpSession) reg.getRequest().getSession(false);
+        String csrf = (String) session.getAttribute("csrfToken");
+
+        // 1. Sentence breakdown fallback when AI is unconfigured
+        aiAnalysisService.setApiKeyForTesting("");
+        mockMvc.perform(post("/api/vocabulary/sentence-breakdown")
+                        .session(session)
+                        .header("X-CSRF-TOKEN", csrf)
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"sentenceJa\":\"ウイルスに感染する\",\"targetWord\":\"感染する\",\"targetMeaningVi\":\"bị nhiễm\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.source").value("Từ điển thẻ từ"))
+                .andExpect(jsonPath("$.sentenceJa").value("ウイルスに感染する"))
+                .andExpect(jsonPath("$.tokens[0].word").value("感染する"));
+
+        // 2. Sentence breakdown with mocked Cohere API
+        HttpServer mockCohere = HttpServer.create(new InetSocketAddress(0), 0);
+        mockCohere.createContext("/compatibility/v1/chat/completions", exchange -> {
+            String innerJson = objectMapper.writeValueAsString(Map.of(
+                    "translationVi", "Máy tính bị nhiễm virus.",
+                    "tokens", List.of(
+                            Map.of("word", "ウイルス", "reading", "ういるす", "hanViet", "", "meaningVi", "virus"),
+                            Map.of("word", "感染する", "reading", "かんせんする", "hanViet", "CẢM NHIỄM", "meaningVi", "bị nhiễm")
+                    )
+            ));
+            String coherePayload = objectMapper.writeValueAsString(Map.of(
+                    "choices", List.of(Map.of("message", Map.of("content", innerJson)))
+            ));
+            byte[] bytes = coherePayload.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+        mockCohere.start();
+
+        try {
+            int port = mockCohere.getAddress().getPort();
+            aiAnalysisService.setApiKeyForTesting("cohere-breakdown-key");
+            aiAnalysisService.setBaseUrlForTesting("http://127.0.0.1:" + port + "/compatibility/v1");
+            aiAnalysisService.setModelForTesting("command-a-plus-05-2026");
+
+            mockMvc.perform(post("/api/vocabulary/sentence-breakdown")
+                            .session(session)
+                            .header("X-CSRF-TOKEN", csrf)
+                            .contentType(APPLICATION_JSON)
+                            .content("{\"sentenceJa\":\"(コンピューター) ウイルスに感染する\",\"targetWord\":\"感染する\",\"targetMeaningVi\":\"nhiễm virus\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.source").value(Matchers.containsString("Cohere")))
+                    .andExpect(jsonPath("$.translationVi").value("Máy tính bị nhiễm virus."))
+                    .andExpect(jsonPath("$.tokens.length()").value(2))
+                    .andExpect(jsonPath("$.tokens[1].hanViet").value("CẢM NHIỄM"));
+        } finally {
+            mockCohere.stop(0);
+        }
+
+        // 3. Static HTML/JS assertions for streamlined Flashcards, 4-game Hub, binary mastery, AI example, Cloze & context
+        mockMvc.perform(get("/pages/vocabulary.html").session(session))
+                .andExpect(status().isOk())
+                .andExpect(content().string(Matchers.containsString("manual-ai-example-btn")))
+                .andExpect(content().string(Matchers.containsString("edit-word-ai-example-btn")))
+                .andExpect(content().string(Matchers.containsString("game-difficulty-select")))
+                .andExpect(content().string(Matchers.containsString("data-game-mode=\"meteor-defense\"")))
+                .andExpect(content().string(Matchers.containsString("data-game-mode=\"boss-battle\"")))
+                .andExpect(content().string(Matchers.containsString("data-game-mode=\"speed-quiz\"")))
+                .andExpect(content().string(Matchers.containsString("data-game-mode=\"match-pairs\"")))
+                .andExpect(content().string(Matchers.not(Matchers.containsString("data-game-mode=\"audio-blitz\""))))
+                .andExpect(content().string(Matchers.not(Matchers.containsString("data-game-mode=\"memory-palace\""))))
+                .andExpect(content().string(Matchers.not(Matchers.containsString("data-game-mode=\"typing-sprint\""))))
+                .andExpect(content().string(Matchers.not(Matchers.containsString("data-game-mode=\"kana-scramble\""))))
+                .andExpect(content().string(Matchers.not(Matchers.containsString("data-flashcard-mastery=\"PARTIAL\""))));
+
+        mockMvc.perform(get("/js/vocabulary.js").session(session))
+                .andExpect(status().isOk())
+                .andExpect(content().string(Matchers.containsString("VOCAB_ACTIVE_BOOK_STORAGE_KEY")))
+                .andExpect(content().string(Matchers.containsString("kotobaSetActiveVocabBook")))
+                .andExpect(content().string(Matchers.containsString("generateAiExampleForManualAdd")))
+                .andExpect(content().string(Matchers.containsString("generateAiExampleForEditModal")));
+
+        mockMvc.perform(get("/js/quizlet-anki-studio.js").session(session))
+                .andExpect(status().isOk())
+                .andExpect(content().string(Matchers.containsString("startLearnAutoAdvance")))
+                .andExpect(content().string(Matchers.containsString("buildExampleCloze")))
+                .andExpect(content().string(Matchers.containsString("ensureSentenceBreakdown")));
+
+        mockMvc.perform(get("/js/vocab-games.js").session(session))
+                .andExpect(status().isOk())
+                .andExpect(content().string(Matchers.containsString("GAME_DIFFICULTY_PROFILES")))
+                .andExpect(content().string(Matchers.containsString("ACTIVE_GAME_MODES")));
+    }
+
+    @Test
+    void cohereReasoningBudgetAndLengthRetryRecoverCleanly() throws Exception {
+        String email = "ai-reasoning-retry-" + System.nanoTime() + "@example.com";
+        MvcResult reg = mockMvc.perform(post("/api/auth/register")
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"email\":\"" + email + "\",\"name\":\"Retry Tester\",\"password\":\"Password123!\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        MockHttpSession session = (MockHttpSession) reg.getRequest().getSession(false);
+        String csrf = (String) session.getAttribute("csrfToken");
+
+        AppUser user = appUserRepository.findByEmail(email).orElseThrow();
+        UserRewardWallet wallet = new UserRewardWallet(user.getId());
+        wallet.addPoints(120, false);
+        walletRepository.save(wallet);
+
+        AtomicInteger calls = new AtomicInteger(0);
+        List<Integer> observedMaxTokens = Collections.synchronizedList(new ArrayList<>());
+
+        HttpServer mockCohere = HttpServer.create(new InetSocketAddress(0), 0);
+        mockCohere.createContext("/compatibility/v1/chat/completions", exchange -> {
+            String reqBody = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            observedMaxTokens.add(objectMapper.readTree(reqBody).path("max_tokens").asInt(-1));
+            int attempt = calls.incrementAndGet();
+
+            String coherePayload;
+            if (attempt == 1) {
+                // Simulate Cohere command-a-plus truncating inside reasoning_content (finish_reason=length)
+                String thought = "The user gave a Japanese word. Let me think carefully without JSON yet...";
+                coherePayload = objectMapper.writeValueAsString(Map.of(
+                        "choices", List.of(Map.of(
+                                "finish_reason", "length",
+                                "message", Map.of(
+                                        "role", "assistant",
+                                        "content", thought,
+                                        "reasoning_content", thought
+                                )
+                        ))
+                ));
+            } else {
+                String innerJson = objectMapper.writeValueAsString(Map.of(
+                        "exampleJa", "毎日の業務を少しずつ改善しています。",
+                        "exampleVi", "Tôi đang cải thiện công việc hằng ngày từng chút một.",
+                        "reading", "かいぜん",
+                        "hanViet", "CẢI THIỆN",
+                        "vietnamese", "cải tiến"
+                ));
+                coherePayload = objectMapper.writeValueAsString(Map.of(
+                        "choices", List.of(Map.of(
+                                "finish_reason", "stop",
+                                "message", Map.of(
+                                        "role", "assistant",
+                                        "content", innerJson
+                                )
+                        ))
+                ));
+            }
+            byte[] bytes = coherePayload.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+        mockCohere.start();
+
+        try {
+            int port = mockCohere.getAddress().getPort();
+            aiAnalysisService.setApiKeyForTesting("cohere-retry-key");
+            aiAnalysisService.setBaseUrlForTesting("http://127.0.0.1:" + port + "/compatibility/v1");
+            aiAnalysisService.setModelForTesting("command-a-plus-05-2026");
+
+            mockMvc.perform(post("/api/vocabulary/ai/generate-example")
+                            .session(session)
+                            .header("X-CSRF-TOKEN", csrf)
+                            .contentType(APPLICATION_JSON)
+                            .content("{\"japanese\":\"改善\",\"reading\":\"かいぜん\",\"vietnamese\":\"cải tiến\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.exampleJa").value("毎日の業務を少しずつ改善しています。"))
+                    .andExpect(jsonPath("$.exampleVi").value("Tôi đang cải thiện công việc hằng ngày từng chút một."))
+                    .andExpect(jsonPath("$.coinsSpent").value(100))
+                    .andExpect(jsonPath("$.pointsBalance").value(20));
+
+            assertEquals(2, calls.get());
+            assertTrue(observedMaxTokens.get(0) >= 4096, "First attempt must reserve reasoning headroom >= 4096");
+            assertTrue(observedMaxTokens.get(1) > observedMaxTokens.get(0), "Retry must expand max_tokens budget");
+            assertEquals(20, walletRepository.findByUserId(user.getId()).orElseThrow().getPointsBalance());
+        } finally {
+            mockCohere.stop(0);
+        }
     }
 }

@@ -160,10 +160,10 @@ public class VocabularyImportService {
         }
 
         List<VocabularyEntry> entries = new ArrayList<>();
-        Set<String> existingWords = new HashSet<>(vocabularyRepository.findNormalizedJapaneseByUserId(userId));
+        String resolvedSet = limit(setName == null || setName.isBlank() ? "Từ vựng đã nhập" : setName.trim(), 100);
+        Set<String> existingWords = new HashSet<>(vocabularyRepository.findNormalizedJapaneseByUserIdAndSetName(userId, resolvedSet));
         int duplicatesSkipped = 0;
         int firstDataRow = hasHeader ? 1 : 0;
-        String resolvedSet = limit(setName == null || setName.isBlank() ? "Từ vựng đã nhập" : setName.trim(), 100);
 
         for (int rowIndex = firstDataRow; rowIndex < normalizedRows.size() && entries.size() < MAX_ROWS; rowIndex++) {
             List<String> columns = normalizedRows.get(rowIndex);

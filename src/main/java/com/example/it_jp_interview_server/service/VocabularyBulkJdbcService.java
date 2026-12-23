@@ -107,6 +107,40 @@ public class VocabularyBulkJdbcService {
         return jdbcTemplate.query(sql, VOCAB_ROW_MAPPER, userId);
     }
 
+    /**
+     * Incremental fetch: returns only rows created strictly after {@code since}.
+     */
+    public List<VocabularyRowDto> findCreatedSinceFastByUserId(Long userId, Instant since) {
+        String sql = SELECT_COLUMNS + "WHERE user_id = ? AND created_at > ? ORDER BY created_at DESC, id DESC";
+        return jdbcTemplate.query(sql, VOCAB_ROW_MAPPER, userId, Timestamp.from(since));
+    }
+
+    /**
+     * Lightweight single-query fingerprint for HTTP ETag / If-None-Match (304 Not Modified).
+     * Covers row count, IDs, text lengths, mastery counts, stars, and SRS counters so any edit invalidates the ETag.
+     */
+    public String computeUserVocabularyEtag(Long userId) {
+        String sql = """
+                SELECT COUNT(*),
+                       COALESCE(MAX(id), 0),
+                       COALESCE(SUM(CASE WHEN mastery_status = 'MASTERED' THEN 1 ELSE 0 END), 0),
+                       COALESCE(SUM(CASE WHEN mastery_status = 'PARTIAL' THEN 1 ELSE 0 END), 0),
+                       COALESCE(SUM(CASE WHEN starred = TRUE THEN 1 ELSE 0 END), 0),
+                       COALESCE(SUM(srs_reps), 0),
+                       COALESCE(SUM(srs_lapses), 0),
+                       COALESCE(SUM(LENGTH(COALESCE(japanese, '')) + LENGTH(COALESCE(reading, ''))
+                            + LENGTH(COALESCE(vietnamese, '')) + LENGTH(COALESCE(example, ''))
+                            + LENGTH(COALESCE(han_viet, '')) + LENGTH(COALESCE(set_name, ''))), 0)
+                FROM vocabulary_entries
+                WHERE user_id = ?
+                """;
+        return jdbcTemplate.queryForObject(sql, (rs, rowNum) -> {
+            String raw = rs.getLong(1) + ":" + rs.getLong(2) + ":" + rs.getLong(3) + ":" + rs.getLong(4)
+                    + ":" + rs.getLong(5) + ":" + rs.getLong(6) + ":" + rs.getLong(7) + ":" + rs.getLong(8);
+            return "W/\"vocab-" + raw + "\"";
+        }, userId);
+    }
+
     public List<VocabularyRowDto> findSetFastByUserIdAndSetNameIgnoreCase(Long userId, String setName) {
         String sql = SELECT_COLUMNS + "WHERE user_id = ? AND LOWER(set_name) = LOWER(?) ORDER BY created_at DESC, id DESC";
         return jdbcTemplate.query(sql, VOCAB_ROW_MAPPER, userId, setName == null ? "" : setName.trim());

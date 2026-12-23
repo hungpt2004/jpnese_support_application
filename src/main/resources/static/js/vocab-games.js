@@ -1,7 +1,74 @@
 const SRS_STORAGE_KEY = "kotoba_vocab_srs_v1";
+const GAME_DIFFICULTY_STORAGE_KEY = "kotoba_game_difficulty_v1";
+const ACTIVE_GAME_MODES = ["meteor-defense", "boss-battle", "speed-quiz", "match-pairs"];
+
+const GAME_DIFFICULTY_PROFILES = {
+  beginner: {
+    label: "Sơ cấp",
+    xpMultiplier: 1,
+    meteorSpeed: "chill",
+    meteorShowRomaji: true,
+    meteorDmgNormal: 14,
+    meteorDmgBoss: 24,
+    bossHeroHp: 140,
+    bossShowReading: true,
+    bossShowHanViet: true,
+    bossCounterScale: 0.72,
+    speedMaxMs: 16000,
+    speedShowReading: true,
+    matchPairsPerRound: 4,
+    matchShowReading: true
+  },
+  intermediate: {
+    label: "Trung cấp",
+    xpMultiplier: 1,
+    meteorSpeed: "normal",
+    meteorShowRomaji: false,
+    meteorDmgNormal: 22,
+    meteorDmgBoss: 35,
+    bossHeroHp: 120,
+    bossShowReading: true,
+    bossShowHanViet: false,
+    bossCounterScale: 1,
+    speedMaxMs: 12000,
+    speedShowReading: true,
+    matchPairsPerRound: 6,
+    matchShowReading: true
+  },
+  expert: {
+    label: "Cao thủ",
+    xpMultiplier: 1.5,
+    meteorSpeed: "turbo",
+    meteorShowRomaji: false,
+    meteorDmgNormal: 28,
+    meteorDmgBoss: 42,
+    bossHeroHp: 100,
+    bossShowReading: false,
+    bossShowHanViet: false,
+    bossCounterScale: 1.25,
+    speedMaxMs: 8000,
+    speedShowReading: false,
+    matchPairsPerRound: 8,
+    matchShowReading: false
+  }
+};
+
+function loadSavedGameDifficulty() {
+  try {
+    const raw = localStorage.getItem(GAME_DIFFICULTY_STORAGE_KEY);
+    return GAME_DIFFICULTY_PROFILES[raw] ? raw : "intermediate";
+  } catch {
+    return "intermediate";
+  }
+}
+
+function getDifficultyProfile() {
+  return GAME_DIFFICULTY_PROFILES[gameState.difficulty] || GAME_DIFFICULTY_PROFILES.intermediate;
+}
 
 const gameState = {
   mode: "meteor-defense",
+  difficulty: loadSavedGameDifficulty(),
   strategy: "smart",
   soundEnabled: true,
   audioCtx: null,
@@ -23,23 +90,8 @@ const gameState = {
   matchErrors: 0,
   matchMistakes: [],
   matchLocked: false,
-  typingEntries: [],
-  typingIndex: 0,
-  typingMode: "reading",
-  typingHintCount: 0,
-  typingCorrect: 0,
-  typingMistakes: [],
-  scrambleEntries: [],
-  scrambleIndex: 0,
-  scrambleTargetTokens: [],
-  scrambleBank: [],
-  scramblePicked: [],
-  scrambleCorrect: 0,
-  scrambleMistakes: [],
-  scrambleCompleted: false,
-  scrambleUsedHint: false,
 
-  // Bắn Cá Tiếng Nhật (Ocean Arcade Cannon) state
+  // Thiên Thạch Hán Tự (Star Wars Arcade Shooter) state
   meteorRafId: null,
   meteorLastTs: 0,
   meteorPaused: false,
@@ -68,7 +120,7 @@ const gameState = {
   meteorComposing: false,
   meteorSpeciesSeq: 0,
 
-  // Samurai Boss RPG state
+  // Star Wars Boss Duel RPG state
   bossList: [
     { name: "Oni Hán Tự", icon: "👹", title: "Thủ vệ cổng địa ngục" },
     { name: "Tengu Tốc Độ", icon: "👺", title: "Yêu quái gió núi" },
@@ -76,8 +128,8 @@ const gameState = {
     { name: "Ryu Bóng Đêm", icon: "🐉", title: "Hắc Long Kanji" }
   ],
   bossIndex: 0,
-  bossHeroHp: 100,
-  bossHeroMaxHp: 100,
+  bossHeroHp: 120,
+  bossHeroMaxHp: 120,
   bossEnemyHp: 120,
   bossEnemyMaxHp: 120,
   bossFury: 0,
@@ -89,29 +141,7 @@ const gameState = {
   bossAnswered: false,
   bossCorrectCount: 0,
   bossTotalAsked: 0,
-  bossMistakes: [],
-
-  // Audio Blitz state
-  audioEntries: [],
-  audioIndex: 0,
-  audioRate: 1,
-  audioOptions: [],
-  audioAnswered: false,
-  audioCorrectCount: 0,
-  audioMistakes: [],
-
-  // Memory Palace 3D state
-  memoryRounds: [],
-  memoryRoundIndex: 0,
-  memoryCards: [],
-  memoryPhase: "memorize",
-  memoryPeekTimer: null,
-  memoryFirstId: null,
-  memoryLocked: false,
-  memoryMatchedCount: 0,
-  memoryFever: 0,
-  memoryErrors: 0,
-  memoryMistakes: []
+  bossMistakes: []
 };
 
 /* ===== Leitner Spaced Repetition Memory Tracker ===== */
@@ -161,30 +191,28 @@ function prioritizeEntriesBySrs(entries) {
   const map = loadSrsMap();
   const scoreEntry = (entry) => {
     const s = map[String(entry.id)] || { box: 1, misses: 0, lastAt: 0 };
-    const status = (entry.masteryStatus || "UNLEARNED").toUpperCase();
-    const masteryWeight = status === "UNLEARNED" ? 120 : status === "PARTIAL" ? 60 : 10;
+    const isMastered = (entry.masteryStatus || "UNLEARNED").toUpperCase() === "MASTERED";
+    const masteryWeight = isMastered ? 10 : 120;
     return masteryWeight + (6 - (s.box || 1)) * 6 + Math.min(20, (s.misses || 0) * 4) + Math.random() * 8;
   };
 
   const unlearned = [];
-  const partial = [];
   const mastered = [];
   entries.forEach((entry) => {
-    const status = (entry.masteryStatus || "UNLEARNED").toUpperCase();
-    if (status === "MASTERED") mastered.push(entry);
-    else if (status === "PARTIAL") partial.push(entry);
+    const isMastered = (entry.masteryStatus || "UNLEARNED").toUpperCase() === "MASTERED";
+    if (isMastered) mastered.push(entry);
     else unlearned.push(entry);
   });
 
-  const nonMastered = [...unlearned, ...partial].sort((a, b) => scoreEntry(b) - scoreEntry(a));
+  const sortedUnlearned = [...unlearned].sort((a, b) => scoreEntry(b) - scoreEntry(a));
   const sortedMastered = [...mastered].sort((a, b) => scoreEntry(b) - scoreEntry(a));
 
-  // Reduce mastered word appearance frequency (~35% sample) when enough active words remain
-  if (nonMastered.length >= 4 && sortedMastered.length > 0) {
+  // Reduce mastered word appearance frequency (~35% sample) when enough unlearned words remain
+  if (sortedUnlearned.length >= 4 && sortedMastered.length > 0) {
     const sampleSize = Math.max(1, Math.ceil(sortedMastered.length * 0.35));
-    return [...nonMastered, ...sortedMastered.slice(0, sampleSize)];
+    return [...sortedUnlearned, ...sortedMastered.slice(0, sampleSize)];
   }
-  return [...nonMastered, ...sortedMastered];
+  return [...sortedUnlearned, ...sortedMastered];
 }
 
 function updateSrsMasteryBar() {
@@ -192,26 +220,51 @@ function updateSrsMasteryBar() {
   if (!statsEl) return;
   const entries = studyVocabulary();
   let unlearned = 0;
-  let partial = 0;
   let mastered = 0;
   entries.forEach((entry) => {
-    const status = (entry.masteryStatus || "UNLEARNED").toUpperCase();
-    if (status === "MASTERED") mastered++;
-    else if (status === "PARTIAL") partial++;
+    const isMastered = (entry.masteryStatus || "UNLEARNED").toUpperCase() === "MASTERED";
+    if (isMastered) mastered++;
     else unlearned++;
   });
   const total = entries.length;
-  const pct = total ? Math.round(((mastered * 100) + (partial * 50)) / total) : 0;
+  const pct = total ? Math.round((mastered / total) * 100) : 0;
+  const diffProfile = getDifficultyProfile();
   statsEl.innerHTML = `
     <span class="srs-pill is-weak">🔴 Chưa thuộc: <b>${unlearned}</b></span>
-    <span class="srs-pill is-learning">🟡 Sơ sơ: <b>${partial}</b></span>
     <span class="srs-pill is-mastered">🟢 Thuộc (+50% điểm): <b>${mastered}</b></span>
-    <span class="srs-pill">📊 Thuộc sổ: <b>${pct}%</b></span>`;
+    <span class="srs-pill">📊 Thuộc sổ: <b>${pct}%</b></span>
+    <span class="srs-pill">🎯 Trình độ: <b>${escapeHtml(diffProfile.label)}${diffProfile.xpMultiplier > 1 ? ` · ×${diffProfile.xpMultiplier} XP` : ""}</b></span>`;
+}
+
+function applyGameDifficultyPreset(diffKey, shouldReset = true) {
+  const resolved = GAME_DIFFICULTY_PROFILES[diffKey] ? diffKey : "intermediate";
+  gameState.difficulty = resolved;
+  try { localStorage.setItem(GAME_DIFFICULTY_STORAGE_KEY, resolved); } catch { /* ignore */ }
+  const profile = getDifficultyProfile();
+  gameState.meteorSpeedMode = profile.meteorSpeed;
+  gameState.meteorShowRomaji = profile.meteorShowRomaji;
+  gameState.speedMaxMs = profile.speedMaxMs;
+
+  if ($("#game-difficulty-select")) $("#game-difficulty-select").value = resolved;
+  if ($("#meteor-speed-mode")) $("#meteor-speed-mode").value = profile.meteorSpeed;
+  syncMeteorRomajiToggleBtn();
+  $("#meteor-arena")?.classList.toggle("hide-romaji", !gameState.meteorShowRomaji);
+
+  if (shouldReset) {
+    resetQuiz();
+    renderQuiz();
+  }
 }
 
 function bindVocabGameEvents() {
+  applyGameDifficultyPreset(gameState.difficulty, false);
+
   document.querySelectorAll("[data-game-mode]").forEach((button) => {
     button.addEventListener("click", () => switchGameMode(button.dataset.gameMode));
+  });
+
+  $("#game-difficulty-select")?.addEventListener("change", (event) => {
+    applyGameDifficultyPreset(event.target.value, true);
   });
 
   $("#game-study-strategy")?.addEventListener("change", (event) => {
@@ -231,26 +284,11 @@ function bindVocabGameEvents() {
     });
   }
 
-  // Existing games
+  // Match Pairs
   $("#match-restart")?.addEventListener("click", () => startMatchRound(gameState.matchRoundIndex));
   $("#match-grid")?.addEventListener("click", handleMatchCardClick);
 
-  $("#typing-answer-mode")?.addEventListener("change", (event) => {
-    gameState.typingMode = event.target.value;
-    setupTypingGame();
-    renderTypingGame();
-  });
-  $("#typing-form")?.addEventListener("submit", submitTypingAnswer);
-  $("#typing-hint-btn")?.addEventListener("click", revealTypingHint);
-  $("#typing-skip")?.addEventListener("click", skipTypingWord);
-
-  $("#scramble-bank")?.addEventListener("click", pickScrambleTile);
-  $("#scramble-slots")?.addEventListener("click", unpickScrambleSlot);
-  $("#scramble-clear")?.addEventListener("click", clearScrambleSelection);
-  $("#scramble-hint")?.addEventListener("click", hintScrambleNext);
-  $("#scramble-check")?.addEventListener("click", checkScrambleAnswer);
-
-  // New Game 1: Bắn Cá Tiếng Nhật (NO Fire button — global live keystroke listener!)
+  // Game 1: Thiên Thạch Hán Tự (NO Fire button — global live keystroke listener)
   $("#meteor-play-style")?.addEventListener("change", (event) => {
     gameState.meteorPlayStyle = event.target.value;
     resetQuiz();
@@ -292,7 +330,7 @@ function bindVocabGameEvents() {
   $("#banca-power-minus")?.addEventListener("click", () => adjustCannonLevel(-1));
   $("#banca-power-plus")?.addEventListener("click", () => adjustCannonLevel(1));
 
-  // Click anywhere on ocean stage to focus hidden IME input (great for mobile & Japanese IME)
+  // Click anywhere on stage to focus hidden IME input (mobile & Japanese IME)
   $("#meteor-arena")?.addEventListener("click", (event) => {
     if (event.target.closest("button, select, input")) return;
     const rockEl = event.target.closest("[data-rock-id]");
@@ -308,7 +346,7 @@ function bindVocabGameEvents() {
     $("#meteor-input")?.focus({ preventScroll: true });
   });
 
-  // Hidden IME sink input for mobile keyboards & native Japanese IME (しょうがない / 仕方ない)
+  // Hidden IME sink input for mobile keyboards & native Japanese IME
   const meteorInput = $("#meteor-input");
   meteorInput?.addEventListener("compositionstart", () => {
     gameState.meteorComposing = true;
@@ -332,42 +370,20 @@ function bindVocabGameEvents() {
     if (/[\u3040-\u30ff\u4e00-\u9faf]/.test(val)) {
       handleBanCaInputValue(val, false);
     } else if (/^[a-zA-Z'\-]+$/.test(val) && gameState.meteorAnswerMode === "romaji") {
-      // Feed latest mobile soft-keyboard ASCII char(s) directly into Romaji shooter
       const last = val.slice(-1).toLowerCase();
       meteorInput.value = "";
       handleBanCaRomajiChar(last);
     }
   });
 
-  // Direct global keystroke listener: NO need to press any Fire button!
+  // Direct global keystroke listener for Meteor Defense
   document.addEventListener("keydown", handleBanCaGlobalKeydown);
 
-  // New Game 2: Boss Battle
+  // Game 2: Boss Battle
   $("#boss-options")?.addEventListener("click", handleBossAnswer);
   document.querySelectorAll("[data-boss-skill]").forEach((btn) => {
     btn.addEventListener("click", () => activateBossSkill(btn.dataset.bossSkill));
   });
-
-  // New Game 3: Audio Blitz
-  $("#audio-play-btn")?.addEventListener("click", playCurrentAudioWord);
-  $("#audio-shadow-btn")?.addEventListener("click", playCurrentAudioWord);
-  document.querySelectorAll("[data-audio-rate]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      gameState.audioRate = Number(btn.dataset.audioRate) || 1;
-      document.querySelectorAll("[data-audio-rate]").forEach((b) => b.classList.toggle("is-active", b === btn));
-      playCurrentAudioWord();
-    });
-  });
-  $("#audio-options")?.addEventListener("click", handleAudioOptionClick);
-  $("#audio-next-btn")?.addEventListener("click", () => {
-    gameState.audioIndex++;
-    renderAudioBlitz();
-  });
-
-  // New Game 4: Memory Palace 3D
-  $("#memory-grid")?.addEventListener("click", handleMemoryCardClick);
-  $("#memory-restart-btn")?.addEventListener("click", () => startMemoryRound(gameState.memoryRoundIndex));
-  $("#memory-peek-btn")?.addEventListener("click", triggerMemoryPeek);
 
   document.querySelectorAll("[data-vocab-tab], [data-vocab-back]").forEach((button) => {
     button.addEventListener("click", () => {
@@ -375,15 +391,27 @@ function bindVocabGameEvents() {
     });
   });
 
+  // Keyboard 1-4 shortcuts for Speed Quiz & Boss Battle
   document.addEventListener("keydown", (event) => {
-    if (state.vocabTab !== "quiz" || gameState.mode !== "speed-quiz") return;
+    if (state.vocabTab !== "quiz") return;
     if ($("#view-vocabulary")?.hidden || !$("#view-vocabulary")?.classList.contains("active")) return;
+    if ($("#auth-modal") && !$("#auth-modal").hidden) return;
+    if ($("#vocab-book-edit-modal") && !$("#vocab-book-edit-modal").hidden) return;
+    if ($("#vocab-entry-edit-modal") && !$("#vocab-entry-edit-modal").hidden) return;
     if (event.target.matches("input, textarea, select")) return;
-    if (["1", "2", "3", "4"].includes(event.key)) {
-      const optionButton = $("#quiz-options")?.querySelector(`[data-option="${Number(event.key) - 1}"]`);
-      if (optionButton && !optionButton.disabled) optionButton.click();
-    } else if (event.key === "Enter" && !$("#quiz-next")?.disabled) {
-      $("#quiz-next").click();
+
+    if (gameState.mode === "speed-quiz") {
+      if (["1", "2", "3", "4"].includes(event.key)) {
+        const optionButton = $("#quiz-options")?.querySelector(`[data-option="${Number(event.key) - 1}"]`);
+        if (optionButton && !optionButton.disabled) optionButton.click();
+      } else if (event.key === "Enter" && !$("#quiz-next")?.disabled) {
+        $("#quiz-next").click();
+      }
+    } else if (gameState.mode === "boss-battle") {
+      if (["1", "2", "3", "4"].includes(event.key)) {
+        const optionButton = $("#boss-options")?.querySelector(`[data-boss-opt="${Number(event.key) - 1}"]`);
+        if (optionButton && !optionButton.disabled) optionButton.click();
+      }
     }
   });
 }
@@ -484,14 +512,12 @@ function launchGameConfetti() {
 function stopAllGameTimers() {
   clearInterval(gameState.speedTimerId);
   clearInterval(gameState.matchTimerId);
-  clearTimeout(gameState.memoryPeekTimer);
   if (gameState.meteorRafId) {
     cancelAnimationFrame(gameState.meteorRafId);
     gameState.meteorRafId = null;
   }
   gameState.speedTimerId = null;
   gameState.matchTimerId = null;
-  gameState.memoryPeekTimer = null;
 }
 
 function updateGameHud(progressText, timerText, timerRatio = 1) {
@@ -512,7 +538,8 @@ function addXp(basePoints, soundType = null) {
   gameState.combo++;
   gameState.bestCombo = Math.max(gameState.bestCombo, gameState.combo);
   const multiplier = Math.min(5, Math.floor(gameState.combo / 2) + 1);
-  const earned = basePoints * multiplier;
+  const diffMult = getDifficultyProfile().xpMultiplier || 1;
+  const earned = Math.round(basePoints * multiplier * diffMult);
   gameState.xp += earned;
   playGameTone(soundType || (gameState.combo >= 3 ? "combo" : "correct"));
   return earned;
@@ -524,9 +551,9 @@ function breakCombo(soundType = "wrong") {
 }
 
 function switchGameMode(mode) {
-  gameState.mode = mode;
+  gameState.mode = ACTIVE_GAME_MODES.includes(mode) ? mode : "meteor-defense";
   document.querySelectorAll("[data-game-mode]").forEach((btn) => {
-    const active = btn.dataset.gameMode === mode;
+    const active = btn.dataset.gameMode === gameState.mode;
     btn.classList.toggle("is-active", active);
     const cta = btn.querySelector(".game-play-cta");
     if (cta) cta.textContent = active ? "▶ ĐANG CHƠI" : "PLAY ▶";
@@ -539,12 +566,8 @@ function showActiveGameStage() {
   const stages = {
     "meteor-defense": "#game-stage-meteor",
     "boss-battle": "#game-stage-boss",
-    "audio-blitz": "#game-stage-audio",
-    "memory-palace": "#game-stage-memory",
     "speed-quiz": "#game-stage-speed",
-    "match-pairs": "#game-stage-match",
-    "typing-sprint": "#game-stage-typing",
-    "kana-scramble": "#game-stage-scramble"
+    "match-pairs": "#game-stage-match"
   };
   Object.entries(stages).forEach(([key, selector]) => {
     const el = $(selector);
@@ -567,8 +590,7 @@ function renderGameSummary({ title, correctCount, totalCount, mistakes, note, re
     : `<p class="quiz-no-mistakes">Không có lỗi sai nào — trí nhớ siêu đỉnh!</p>`;
 
   [
-    "#game-stage-meteor", "#game-stage-boss", "#game-stage-audio", "#game-stage-memory",
-    "#game-stage-speed", "#game-stage-match", "#game-stage-typing", "#game-stage-scramble"
+    "#game-stage-meteor", "#game-stage-boss", "#game-stage-speed", "#game-stage-match"
   ].forEach((sel) => {
     const el = $(sel);
     if (el) el.hidden = true;
@@ -602,8 +624,7 @@ function renderGameSummary({ title, correctCount, totalCount, mistakes, note, re
 
   $("#game-replay-btn")?.addEventListener("click", replayHandler);
   $("#game-switch-btn")?.addEventListener("click", () => {
-    const order = ["meteor-defense", "boss-battle", "audio-blitz", "memory-palace", "speed-quiz", "match-pairs", "typing-sprint", "kana-scramble"];
-    const next = order[(order.indexOf(gameState.mode) + 1) % order.length];
+    const next = ACTIVE_GAME_MODES[(ACTIVE_GAME_MODES.indexOf(gameState.mode) + 1) % ACTIVE_GAME_MODES.length];
     switchGameMode(next);
   });
   $("#game-rewards-btn")?.addEventListener("click", () => {
@@ -654,11 +675,11 @@ const baseResetQuiz = typeof resetQuiz === "function" ? resetQuiz : null;
 
 resetQuiz = function () {
   stopAllGameTimers();
+  if (!ACTIVE_GAME_MODES.includes(gameState.mode)) gameState.mode = "meteor-defense";
   gameState.xp = 0;
   gameState.sessionPoints = 0;
   gameState.combo = 0;
   gameState.bestCombo = 0;
-  gameState.scrambleUsedHint = false;
   if (baseResetQuiz) baseResetQuiz();
 
   const allEntries = studyVocabulary();
@@ -670,16 +691,8 @@ resetQuiz = function () {
     setupMeteorGame(prioritized);
   } else if (gameState.mode === "boss-battle") {
     setupBossBattle(prioritized);
-  } else if (gameState.mode === "audio-blitz") {
-    setupAudioBlitz(prioritized);
-  } else if (gameState.mode === "memory-palace") {
-    setupMemoryPalace(prioritized);
   } else if (gameState.mode === "match-pairs") {
     setupMatchGame(prioritized);
-  } else if (gameState.mode === "typing-sprint") {
-    setupTypingGame();
-  } else if (gameState.mode === "kana-scramble") {
-    setupScrambleGame();
   }
 };
 
@@ -695,18 +708,10 @@ renderQuiz = function () {
     renderMeteorGame();
   } else if (gameState.mode === "boss-battle") {
     renderBossBattle();
-  } else if (gameState.mode === "audio-blitz") {
-    renderAudioBlitz();
-  } else if (gameState.mode === "memory-palace") {
-    renderMemoryPalace();
   } else if (gameState.mode === "speed-quiz") {
     renderSpeedQuiz();
   } else if (gameState.mode === "match-pairs") {
     renderMatchGame();
-  } else if (gameState.mode === "typing-sprint") {
-    renderTypingGame();
-  } else if (gameState.mode === "kana-scramble") {
-    renderScrambleGame();
   }
 };
 
@@ -1421,6 +1426,8 @@ function handleBanCaGlobalKeydown(event) {
   if (!vocabView?.classList.contains("active") || state.vocabTab !== "quiz" || gameState.mode !== "meteor-defense") return;
   if (gameState.meteorEnded || gameState.meteorPaused) return;
   if ($("#auth-modal") && !$("#auth-modal").hidden) return;
+  if ($("#vocab-book-edit-modal") && !$("#vocab-book-edit-modal").hidden) return;
+  if ($("#vocab-entry-edit-modal") && !$("#vocab-entry-edit-modal").hidden) return;
   if (event.ctrlKey || event.altKey || event.metaKey) return;
 
   const target = event.target;
@@ -1946,7 +1953,8 @@ function handleMeteorImpact(rock) {
   }
   rock.el?.remove();
 
-  const dmg = rock.isBossRock ? 35 : 22;
+  const profile = getDifficultyProfile();
+  const dmg = rock.isBossRock ? profile.meteorDmgBoss : profile.meteorDmgNormal;
   gameState.meteorHp = Math.max(0, gameState.meteorHp - dmg);
   breakCombo("hit");
   recordWordMemory(rock.entry.id, false);
@@ -2129,11 +2137,12 @@ function buildBossCampaignPlan(totalWords) {
 
 function setupBossBattle(entries) {
   const valid = entries.filter((e) => e.japanese?.trim() && e.vietnamese?.trim());
+  const profile = getDifficultyProfile();
   gameState.bossQueue = valid.slice(0, 24).map((entry) => ({ entry, isWeakSpot: getWordSrs(entry.id).misses > 0 }));
   gameState.bossPlan = buildBossCampaignPlan(gameState.bossQueue.length);
   gameState.bossIndex = 0;
-  gameState.bossHeroHp = 120;
-  gameState.bossHeroMaxHp = 120;
+  gameState.bossHeroHp = profile.bossHeroHp;
+  gameState.bossHeroMaxHp = profile.bossHeroHp;
   const activeBoss = gameState.bossPlan[0];
   gameState.bossEnemyMaxHp = activeBoss ? activeBoss.maxHp : 100;
   gameState.bossEnemyHp = gameState.bossEnemyMaxHp;
@@ -2228,9 +2237,17 @@ function renderBossBattle() {
 
   renderBossQueueChips();
   updateBossBars();
+  const profile = getDifficultyProfile();
   if ($("#boss-weak-tag")) $("#boss-weak-tag").hidden = !item.isWeakSpot;
   if ($("#boss-word")) $("#boss-word").textContent = item.entry.japanese;
-  if ($("#boss-reading")) $("#boss-reading").textContent = item.entry.reading || "Chọn đúng nghĩa để vung song kiếm tấn công!";
+  if ($("#boss-reading")) {
+    if (!profile.bossShowReading) {
+      $("#boss-reading").textContent = "Chế độ Cao thủ — nhận diện trực tiếp mặt chữ (×1.5 XP)";
+    } else {
+      const hvHint = profile.bossShowHanViet && item.entry.hanViet ? ` · Hán Việt: ${item.entry.hanViet}` : "";
+      $("#boss-reading").textContent = (item.entry.reading || "Chọn đúng nghĩa để vung song kiếm tấn công!") + hvHint;
+    }
+  }
   if ($("#boss-feedback")) $("#boss-feedback").textContent = "";
 
   const all = studyVocabulary().filter((e) => e.vietnamese?.trim() && e.id !== item.entry.id);
@@ -2473,7 +2490,7 @@ function handleBossAnswer(event) {
       showBossFloatFx("🛡 BLOCKED!", true, false);
       if ($("#boss-feedback")) $("#boss-feedback").textContent = `🛡 Khiên Force đã chặn đứng đòn phản công! Đáp án: ${current.entry.vietnamese}`;
     } else {
-      const heroDmg = activeBoss.counterDmg || 20;
+      const heroDmg = Math.max(8, Math.round((activeBoss.counterDmg || 20) * getDifficultyProfile().bossCounterScale));
       gameState.bossHeroHp = Math.max(0, gameState.bossHeroHp - heroDmg);
       fireDuelSlashVfx(false, false);
       showBossFloatFx(`-${heroDmg} HP`, true, false);
@@ -2486,314 +2503,7 @@ function handleBossAnswer(event) {
   setTimeout(renderBossBattle, delayMs);
 }
 
-/* =====================================================================
-   NEW GAME 3: Audio Listening Blitz (Thám Tử Âm Thanh)
-   ===================================================================== */
-function setupAudioBlitz(entries) {
-  gameState.audioEntries = entries.filter((e) => e.japanese?.trim() && e.vietnamese?.trim()).slice(0, 20);
-  gameState.audioIndex = 0;
-  gameState.audioAnswered = false;
-  gameState.audioCorrectCount = 0;
-  gameState.audioMistakes = [];
-}
-
-function playCurrentAudioWord() {
-  const entry = gameState.audioEntries[gameState.audioIndex];
-  if (!entry) return;
-  const textToSpeak = entry.reading?.trim() || entry.japanese;
-  const viz = $("#audio-visualizer");
-  if (viz) viz.classList.add("is-playing");
-  if ("speechSynthesis" in window) {
-    window.speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(textToSpeak);
-    u.lang = "ja-JP";
-    u.rate = gameState.audioRate || 1;
-    u.onend = () => viz?.classList.remove("is-playing");
-    u.onerror = () => viz?.classList.remove("is-playing");
-    window.speechSynthesis.speak(u);
-  } else {
-    setTimeout(() => viz?.classList.remove("is-playing"), 700);
-  }
-}
-
-function renderAudioBlitz() {
-  if (gameState.audioEntries.length < 2) {
-    $("#audio-clue").textContent = "Cần ít nhất 2 từ có nghĩa tiếng Việt trong sổ để chơi Thám tử âm thanh.";
-    $("#audio-options").innerHTML = "";
-    $("#audio-reveal-card").hidden = true;
-    $("#audio-next-btn").hidden = true;
-    updateGameHud("0 / 0", "--", 0);
-    return;
-  }
-  if (gameState.audioIndex >= gameState.audioEntries.length) {
-    renderGameSummary({
-      title: "Hoàn thành Thám tử âm thanh!",
-      correctCount: gameState.audioCorrectCount,
-      totalCount: gameState.audioEntries.length,
-      mistakes: gameState.audioMistakes,
-      note: "Luyện nghe trước khi nhìn chữ giúp kích hoạt trí nhớ thính giác và phản xạ giao tiếp.",
-      replayHandler: () => {
-        resetQuiz();
-        renderQuiz();
-      }
-    });
-    return;
-  }
-
-  const target = gameState.audioEntries[gameState.audioIndex];
-  gameState.audioAnswered = false;
-  $("#audio-clue").textContent = `Câu ${gameState.audioIndex + 1} / ${gameState.audioEntries.length}: Nghe phát âm và chọn đúng từ + nghĩa`;
-  $("#audio-reveal-card").hidden = true;
-  $("#audio-next-btn").hidden = true;
-  $("#audio-feedback").textContent = "";
-
-  const distractors = shuffled(gameState.audioEntries.filter((e) => e.id !== target.id)).slice(0, 3);
-  gameState.audioOptions = shuffled([{ entry: target, correct: true }, ...distractors.map((e) => ({ entry: e, correct: false }))]);
-  $("#audio-options").innerHTML = gameState.audioOptions.map((opt, idx) => `
-    <button type="button" class="quiz-option" data-audio-opt="${idx}">
-      <strong lang="ja">${escapeHtml(opt.entry.japanese)}</strong> — ${escapeHtml(opt.entry.vietnamese)}
-    </button>
-  `).join("");
-
-  updateGameHud(`${gameState.audioIndex + 1} / ${gameState.audioEntries.length}`, `${gameState.audioRate}×`, 1);
-  setTimeout(playCurrentAudioWord, 120);
-}
-
-function handleAudioOptionClick(event) {
-  const btn = event.target.closest("[data-audio-opt]");
-  if (!btn || btn.disabled || gameState.audioAnswered) return;
-  gameState.audioAnswered = true;
-  const opt = gameState.audioOptions[Number(btn.dataset.audioOpt)];
-  const target = gameState.audioEntries[gameState.audioIndex];
-
-  const buttons = [...$("#audio-options").querySelectorAll("[data-audio-opt]")];
-  buttons.forEach((b, idx) => {
-    b.disabled = true;
-    if (gameState.audioOptions[idx]?.correct) b.classList.add("correct");
-  });
-
-  if (opt?.correct) {
-    btn.classList.add("correct");
-    gameState.audioCorrectCount++;
-    const xp = addXp(15);
-    recordWordMemory(target.id, true);
-    $("#audio-feedback").textContent = `Chính xác! Tai nghe cực nhạy (+${xp} XP)`;
-    if (target.id && typeof recordVocabReward === "function") {
-      recordVocabReward({
-        entryId: target.id,
-        gameMode: "audio-blitz",
-        combo: gameState.combo,
-        remainingSeconds: 0,
-        usedHint: false,
-        isRetry: false
-      }).then((res) => {
-        if (res?.awardedPoints > 0) gameState.sessionPoints += res.awardedPoints;
-      });
-    }
-  } else {
-    btn.classList.add("incorrect");
-    breakCombo("wrong");
-    recordWordMemory(target.id, false);
-    if (!gameState.audioMistakes.some((m) => m.id === target.id)) {
-      gameState.audioMistakes.push(target);
-    }
-    $("#audio-feedback").textContent = `Chưa đúng rồi! Hãy nghe lại để neo âm thanh từ này.`;
-  }
-
-  $("#audio-reveal-ja").textContent = target.japanese;
-  $("#audio-reveal-reading").textContent = target.reading || "";
-  $("#audio-reveal-vi").textContent = target.vietnamese || "";
-  $("#audio-reveal-example").textContent = target.example || "";
-  $("#audio-reveal-card").hidden = false;
-  $("#audio-next-btn").hidden = false;
-  $("#audio-next-btn").textContent = gameState.audioIndex === gameState.audioEntries.length - 1 ? "Xem tổng kết →" : "Câu tiếp theo →";
-}
-
-/* =====================================================================
-   NEW GAME 4: Memory Palace 3D (Cung Điện Ký Ức)
-   ===================================================================== */
-function setupMemoryPalace(entries) {
-  const valid = entries.filter((e) => e.japanese?.trim() && e.vietnamese?.trim());
-  gameState.memoryRounds = [];
-  for (let i = 0; i < valid.length; i += 4) {
-    const slice = valid.slice(i, i + 4);
-    if (slice.length >= 2) gameState.memoryRounds.push(slice);
-  }
-  if (!gameState.memoryRounds.length && valid.length >= 2) {
-    gameState.memoryRounds.push(valid);
-  }
-  gameState.memoryRoundIndex = 0;
-  gameState.memoryFever = 0;
-  gameState.memoryErrors = 0;
-  gameState.memoryMistakes = [];
-}
-
-function renderMemoryPalace() {
-  if (!gameState.memoryRounds.length) {
-    $("#memory-grid").innerHTML = `<div class="no-results">Cần ít nhất 2 từ có nghĩa Việt để chơi Cung điện ký ức 3D.</div>`;
-    $("#memory-round-info").textContent = "Chưa đủ từ vựng";
-    $("#memory-phase-banner").hidden = true;
-    updateGameHud("0 / 0", "--", 0);
-    return;
-  }
-  $("#memory-phase-banner").hidden = false;
-  startMemoryRound(gameState.memoryRoundIndex);
-}
-
-function startMemoryRound(roundIndex) {
-  clearTimeout(gameState.memoryPeekTimer);
-  gameState.memoryRoundIndex = roundIndex;
-  const roundEntries = gameState.memoryRounds[roundIndex] || [];
-  const cards = [];
-  roundEntries.forEach((entry) => {
-    cards.push({ uid: `mja-${entry.id}`, pairId: entry.id, side: "ja", primary: entry.japanese, secondary: entry.reading || "", entry, flipped: true, matched: false });
-    cards.push({ uid: `mvi-${entry.id}`, pairId: entry.id, side: "vi", primary: entry.vietnamese, secondary: "Nghĩa Việt", entry, flipped: true, matched: false });
-  });
-  gameState.memoryCards = shuffled(cards);
-  gameState.memoryPhase = "memorize";
-  gameState.memoryFirstId = null;
-  gameState.memoryLocked = true;
-  gameState.memoryMatchedCount = 0;
-
-  $("#memory-round-info").textContent = `Vòng ${roundIndex + 1} / ${gameState.memoryRounds.length} · ${roundEntries.length} cặp`;
-  $("#memory-fever-pill").textContent = `✨ Chuỗi ×${Math.max(1, gameState.memoryFever + 1)}`;
-  $("#memory-phase-banner").textContent = "👁 Ghi nhớ vị trí các thẻ trong 3 giây…";
-  $("#memory-feedback").textContent = "Nhìn lướt vị trí mặt chữ trước khi thẻ úp xuống!";
-  renderMemoryCardsDom();
-  updateGameHud(`0 / ${roundEntries.length} cặp`, "3s nhớ", 1);
-
-  gameState.memoryPeekTimer = setTimeout(() => {
-    gameState.memoryCards.forEach((c) => { c.flipped = false; });
-    gameState.memoryPhase = "play";
-    gameState.memoryLocked = false;
-    $("#memory-phase-banner").textContent = "🧠 Hãy lật các cặp thẻ Nhật – Việt đúng vị trí!";
-    $("#memory-feedback").textContent = "Chạm thẻ để lật và ghép cặp.";
-    renderMemoryCardsDom();
-    updateGameHud(`0 / ${roundEntries.length} cặp`, "Đang chơi", 1);
-  }, 3000);
-}
-
-function renderMemoryCardsDom() {
-  const grid = $("#memory-grid");
-  if (!grid) return;
-  grid.innerHTML = gameState.memoryCards.map((card) => `
-    <button type="button" class="memory-card-3d ${card.flipped || card.matched ? "is-flipped" : ""} ${card.matched ? "is-matched" : ""}" data-mem-uid="${escapeHtml(card.uid)}">
-      <div class="memory-card-inner">
-        <div class="memory-card-back"><span>言</span><small>KOTOBA</small></div>
-        <div class="memory-card-front">
-          <strong lang="${card.side === "ja" ? "ja" : "vi"}">${escapeHtml(card.primary)}</strong>
-          <small lang="${card.side === "ja" ? "ja" : "vi"}">${escapeHtml(card.secondary)}</small>
-        </div>
-      </div>
-    </button>
-  `).join("");
-}
-
-function triggerMemoryPeek() {
-  if (gameState.memoryPhase !== "play" || gameState.memoryLocked) return;
-  gameState.memoryLocked = true;
-  gameState.memoryCards.forEach((c) => { if (!c.matched) c.flipped = true; });
-  renderMemoryCardsDom();
-  playGameTone("flip");
-  gameState.memoryPeekTimer = setTimeout(() => {
-    gameState.memoryCards.forEach((c) => { if (!c.matched && c.uid !== gameState.memoryFirstId) c.flipped = false; });
-    gameState.memoryLocked = false;
-    renderMemoryCardsDom();
-  }, 1500);
-}
-
-function handleMemoryCardClick(event) {
-  const btn = event.target.closest("[data-mem-uid]");
-  if (!btn || gameState.memoryLocked || gameState.memoryPhase !== "play") return;
-  const uid = btn.dataset.memUid;
-  const card = gameState.memoryCards.find((c) => c.uid === uid);
-  if (!card || card.matched || card.flipped) return;
-
-  card.flipped = true;
-  playGameTone("flip");
-  btn.classList.add("is-flipped");
-  if (card.side === "ja" && typeof speakJapaneseText === "function" && "speechSynthesis" in window) {
-    speakJapaneseText(card.entry.reading || card.entry.japanese);
-  }
-
-  if (!gameState.memoryFirstId) {
-    gameState.memoryFirstId = uid;
-    return;
-  }
-
-  const first = gameState.memoryCards.find((c) => c.uid === gameState.memoryFirstId);
-  const firstBtn = $("#memory-grid").querySelector(`[data-mem-uid="${CSS.escape(gameState.memoryFirstId)}"]`);
-  gameState.memoryFirstId = null;
-
-  if (first && first.pairId === card.pairId && first.side !== card.side) {
-    first.matched = true;
-    card.matched = true;
-    gameState.memoryMatchedCount++;
-    gameState.memoryFever++;
-    const earned = addXp(14);
-    recordWordMemory(card.entry.id, true);
-    $("#memory-fever-pill").textContent = `✨ Chuỗi ×${gameState.memoryFever + 1}`;
-    $("#memory-feedback").textContent = `Chuẩn xác! Ghép đúng "${card.entry.japanese}" (+${earned} XP)`;
-    renderMemoryCardsDom();
-
-    if (card.entry.id && typeof recordVocabReward === "function") {
-      recordVocabReward({
-        entryId: card.entry.id,
-        gameMode: "memory-palace",
-        combo: gameState.combo,
-        remainingSeconds: 0,
-        usedHint: false,
-        isRetry: false
-      }).then((res) => {
-        if (res?.awardedPoints > 0) gameState.sessionPoints += res.awardedPoints;
-      });
-    }
-
-    const totalPairs = gameState.memoryRounds[gameState.memoryRoundIndex].length;
-    updateGameHud(`${gameState.memoryMatchedCount} / ${totalPairs} cặp`, "Đang chơi", 1);
-
-    if (gameState.memoryMatchedCount >= totalPairs) {
-      if (gameState.memoryRoundIndex + 1 < gameState.memoryRounds.length) {
-        $("#memory-feedback").textContent = "Tuyệt đỉnh! Đang mở Cung điện vòng tiếp theo…";
-        setTimeout(() => startMemoryRound(gameState.memoryRoundIndex + 1), 850);
-      } else {
-        const totalAll = gameState.memoryRounds.reduce((acc, r) => acc + r.length, 0);
-        renderGameSummary({
-          title: "Hoàn thành Cung điện ký ức 3D!",
-          correctCount: Math.max(0, totalAll - gameState.memoryErrors),
-          totalCount: totalAll,
-          mistakes: gameState.memoryMistakes,
-          note: "Ghi nhớ vị trí không gian kết hợp âm thanh giúp nhớ từ vựng lâu gấp 2 lần.",
-          replayHandler: () => {
-            resetQuiz();
-            renderQuiz();
-          }
-        });
-      }
-    }
-  } else {
-    gameState.memoryErrors++;
-    gameState.memoryFever = 0;
-    breakCombo("wrong");
-    if (first) {
-      recordWordMemory(first.entry.id, false);
-      if (!gameState.memoryMistakes.some((m) => m.id === first.entry.id)) gameState.memoryMistakes.push(first.entry);
-    }
-    $("#memory-fever-pill").textContent = `✨ Chuỗi ×1`;
-    $("#memory-feedback").textContent = "Chưa khớp rồi, hãy nhớ lại vị trí thẻ vừa lật nhé!";
-    gameState.memoryLocked = true;
-    firstBtn?.classList.add("is-wrong");
-    btn.classList.add("is-wrong");
-    setTimeout(() => {
-      if (first) first.flipped = false;
-      card.flipped = false;
-      gameState.memoryLocked = false;
-      renderMemoryCardsDom();
-    }, 650);
-  }
-}
-
-/* ===== 1. Speed Quiz ===== */
+/* ===== 3. Speed Quiz ===== */
 function renderSpeedQuiz() {
   if (baseRenderQuiz) baseRenderQuiz();
   const entries = state.quizRound === "retry" ? state.quizRetryEntries : state.quizEntries;
@@ -2816,6 +2526,12 @@ function renderSpeedQuiz() {
     return;
   }
 
+  const profile = getDifficultyProfile();
+  gameState.speedMaxMs = profile.speedMaxMs;
+  if (!profile.speedShowReading && $("#quiz-reading")) {
+    $("#quiz-reading").textContent = `Chế độ Cao thủ · ${Math.round(profile.speedMaxMs / 1000)} giây phản xạ (×1.5 XP)`;
+  }
+
   const label = state.quizRound === "retry"
     ? `Ôn sai ${state.quizIndex + 1}/${entries.length}`
     : `${state.quizIndex + 1} / ${entries.length}`;
@@ -2824,8 +2540,10 @@ function renderSpeedQuiz() {
 
 function startSpeedCountdown(progressLabel) {
   clearInterval(gameState.speedTimerId);
+  const profile = getDifficultyProfile();
+  gameState.speedMaxMs = profile.speedMaxMs;
   gameState.speedRemainingMs = gameState.speedMaxMs;
-  updateGameHud(progressLabel, "12s", 1);
+  updateGameHud(progressLabel, `${Math.round(gameState.speedMaxMs / 1000)}s`, 1);
 
   gameState.speedTimerId = setInterval(() => {
     if (state.vocabTab !== "quiz" || gameState.mode !== "speed-quiz" || state.quizAnswered || state.quizCompleted) {
@@ -2895,12 +2613,13 @@ answerQuiz = function (event) {
   }
 };
 
-/* ===== 2. Match Pairs ===== */
+/* ===== 4. Match Pairs ===== */
 function setupMatchGame(allEntries) {
   const valid = allEntries.filter((e) => e.japanese?.trim() && e.vietnamese?.trim());
+  const pairsPerRound = getDifficultyProfile().matchPairsPerRound || 6;
   gameState.matchRounds = [];
-  for (let i = 0; i < valid.length; i += 6) {
-    const slice = valid.slice(i, i + 6);
+  for (let i = 0; i < valid.length; i += pairsPerRound) {
+    const slice = valid.slice(i, i + pairsPerRound);
     if (slice.length >= 2) gameState.matchRounds.push(slice);
   }
   if (!gameState.matchRounds.length && valid.length >= 2) {
@@ -2928,9 +2647,10 @@ function startMatchRound(roundIndex) {
   clearInterval(gameState.matchTimerId);
   gameState.matchRoundIndex = roundIndex;
   const roundEntries = gameState.matchRounds[roundIndex] || [];
+  const showReading = getDifficultyProfile().matchShowReading;
   const cards = [];
   roundEntries.forEach((entry) => {
-    cards.push({ uid: `ja-${entry.id}`, pairId: entry.id, side: "ja", primary: entry.japanese, secondary: entry.reading || "", entry });
+    cards.push({ uid: `ja-${entry.id}`, pairId: entry.id, side: "ja", primary: entry.japanese, secondary: showReading ? (entry.reading || "") : "", entry });
     cards.push({ uid: `vi-${entry.id}`, pairId: entry.id, side: "vi", primary: entry.vietnamese, secondary: "Nghĩa Việt", entry });
   });
   gameState.matchCards = shuffled(cards);
@@ -3045,299 +2765,5 @@ function handleMatchCardClick(event) {
       button.classList.remove("is-wrong");
       gameState.matchLocked = false;
     }, 480);
-  }
-}
-
-/* ===== 3. Typing Sprint (Gõ nhanh cứu núi) ===== */
-function setupTypingGame() {
-  const all = prioritizeEntriesBySrs(studyVocabulary());
-  const filtered = all.filter((entry) =>
-    gameState.typingMode === "reading"
-      ? (entry.reading || entry.japanese)?.trim()
-      : entry.vietnamese?.trim()
-  );
-  gameState.typingEntries = filtered;
-  gameState.typingIndex = 0;
-  gameState.typingHintCount = 0;
-  gameState.typingCorrect = 0;
-  gameState.typingMistakes = [];
-}
-
-function renderTypingGame() {
-  if (!gameState.typingEntries.length) {
-    $("#typing-word").textContent = "Chưa đủ dữ liệu";
-    $("#typing-sub").textContent = "Hãy chọn sổ có từ vựng (cách đọc hoặc nghĩa Việt) để chơi.";
-    $("#typing-input").disabled = true;
-    updateGameHud("0 / 0", "--", 0);
-    return;
-  }
-  if (gameState.typingIndex >= gameState.typingEntries.length) {
-    renderGameSummary({
-      title: "Bạn đã leo tới đỉnh Phú Sĩ!",
-      correctCount: gameState.typingCorrect,
-      totalCount: gameState.typingEntries.length,
-      mistakes: gameState.typingMistakes,
-      note: "Luyện gõ chủ động giúp phản xạ nhớ mặt chữ và cách đọc nhanh gấp đôi.",
-      replayHandler: () => {
-        resetQuiz();
-        renderQuiz();
-      }
-    });
-    return;
-  }
-
-  const entry = gameState.typingEntries[gameState.typingIndex];
-  const progressPct = Math.round((gameState.typingIndex / gameState.typingEntries.length) * 100);
-  $("#typing-climber-fill").style.width = `${progressPct}%`;
-  $("#typing-climber-avatar").textContent = `🧗 ${progressPct}%`;
-  $("#typing-word").textContent = entry.japanese;
-  $("#typing-sub").textContent = gameState.typingMode === "reading"
-    ? `Nghĩa: ${entry.vietnamese || "Gõ cách đọc Hiragana/Katakana"}`
-    : `Cách đọc: ${entry.reading || "Gõ nghĩa tiếng Việt"}`;
-  $("#typing-input").disabled = false;
-  $("#typing-input").value = "";
-  $("#typing-input").focus();
-  $("#typing-hint-box").hidden = true;
-  $("#typing-feedback").textContent = "";
-  gameState.typingHintCount = 0;
-  updateGameHud(`${gameState.typingIndex + 1} / ${gameState.typingEntries.length}`, "∞", 1);
-}
-
-function expectedTypingAnswer(entry) {
-  return gameState.typingMode === "reading"
-    ? (entry.reading || entry.japanese || "").trim()
-    : (entry.vietnamese || "").trim();
-}
-
-function normalizeAnswerText(value) {
-  return String(value || "")
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .replace(/[.,;!?()（）「」]/g, "");
-}
-
-function submitTypingAnswer(event) {
-  event.preventDefault();
-  const entry = gameState.typingEntries[gameState.typingIndex];
-  if (!entry) return;
-  const userValue = normalizeAnswerText($("#typing-input").value);
-  if (!userValue) return;
-
-  const expectedRaw = expectedTypingAnswer(entry);
-  const candidates = expectedRaw.split(/[;,/・]/).map(normalizeAnswerText).filter(Boolean);
-  const isMatch = candidates.includes(userValue) || normalizeAnswerText(expectedRaw) === userValue;
-
-  if (isMatch) {
-    gameState.typingCorrect++;
-    const usedHint = gameState.typingHintCount > 0;
-    const earned = addXp(15);
-    recordWordMemory(entry.id, true);
-    $("#typing-feedback").textContent = `Chính xác! "${expectedRaw}" (+${earned} XP)`;
-    if (entry.id && typeof recordVocabReward === "function") {
-      recordVocabReward({
-        entryId: entry.id,
-        gameMode: "typing-sprint",
-        combo: gameState.combo,
-        remainingSeconds: 0,
-        usedHint,
-        isRetry: false
-      }).then((res) => {
-        if (res?.awardedPoints > 0) gameState.sessionPoints += res.awardedPoints;
-      });
-    }
-    gameState.typingIndex++;
-    setTimeout(renderTypingGame, 550);
-  } else {
-    breakCombo();
-    recordWordMemory(entry.id, false);
-    if (!gameState.typingMistakes.some((m) => m.id === entry.id)) {
-      gameState.typingMistakes.push(entry);
-    }
-    $("#typing-feedback").textContent = "Chưa khớp — thử xem gợi ý hoặc kiểm tra chính tả nhé.";
-  }
-}
-
-function revealTypingHint() {
-  const entry = gameState.typingEntries[gameState.typingIndex];
-  if (!entry) return;
-  const expected = expectedTypingAnswer(entry);
-  gameState.typingHintCount = Math.min(expected.length, gameState.typingHintCount + 2);
-  const revealed = expected.slice(0, gameState.typingHintCount);
-  const masked = "•".repeat(Math.max(0, expected.length - gameState.typingHintCount));
-  $("#typing-hint-box").textContent = `Gợi ý: ${revealed}${masked} (${expected.length} ký tự)`;
-  $("#typing-hint-box").hidden = false;
-}
-
-function skipTypingWord() {
-  const entry = gameState.typingEntries[gameState.typingIndex];
-  if (!entry) return;
-  breakCombo();
-  recordWordMemory(entry.id, false);
-  if (!gameState.typingMistakes.some((m) => m.id === entry.id)) {
-    gameState.typingMistakes.push(entry);
-  }
-  $("#typing-feedback").textContent = `Đáp án là: ${expectedTypingAnswer(entry)}`;
-  gameState.typingIndex++;
-  setTimeout(renderTypingGame, 700);
-}
-
-/* ===== 4. Kana / Word Scramble ===== */
-function setupScrambleGame() {
-  const all = prioritizeEntriesBySrs(studyVocabulary());
-  const valid = all.filter((e) => (e.reading && e.reading.trim().length >= 2) || (e.vietnamese && e.vietnamese.trim().length >= 2));
-  gameState.scrambleEntries = valid;
-  gameState.scrambleIndex = 0;
-  gameState.scrambleCorrect = 0;
-  gameState.scrambleMistakes = [];
-  gameState.scrambleCompleted = false;
-}
-
-function buildScrambleTokens(entry) {
-  const reading = (entry.reading || "").trim();
-  if (reading.length >= 2) {
-    return {
-      tokens: [...reading],
-      promptSub: `Nghĩa: ${entry.vietnamese || "Ghép cách đọc Hiragana/Katakana"}`
-    };
-  }
-  const words = (entry.vietnamese || "").trim().split(/\s+/).filter(Boolean);
-  if (words.length >= 2) {
-    return {
-      tokens: words,
-      promptSub: "Sắp xếp thành nghĩa tiếng Việt đúng"
-    };
-  }
-  return {
-    tokens: [...(entry.vietnamese || entry.japanese || "").trim()],
-    promptSub: "Ghép ký tự thành đáp án đúng"
-  };
-}
-
-function renderScrambleGame() {
-  if (!gameState.scrambleEntries.length) {
-    $("#scramble-word").textContent = "Chưa đủ từ vựng";
-    $("#scramble-sub").textContent = "Hãy chọn sổ có từ vựng có cách đọc hoặc nghĩa để chơi Đảo chữ.";
-    $("#scramble-slots").innerHTML = "";
-    $("#scramble-bank").innerHTML = "";
-    updateGameHud("0 / 0", "--", 0);
-    return;
-  }
-  if (gameState.scrambleIndex >= gameState.scrambleEntries.length) {
-    renderGameSummary({
-      title: "Hoàn thành Đảo chữ ghép từ!",
-      correctCount: gameState.scrambleCorrect,
-      totalCount: gameState.scrambleEntries.length,
-      mistakes: gameState.scrambleMistakes,
-      note: "Bạn đã luyện nhận diện từng âm tiết Kana và cấu trúc nghĩa của từ.",
-      replayHandler: () => {
-        resetQuiz();
-        renderQuiz();
-      }
-    });
-    return;
-  }
-
-  const entry = gameState.scrambleEntries[gameState.scrambleIndex];
-  const { tokens, promptSub } = buildScrambleTokens(entry);
-  gameState.scrambleTargetTokens = tokens;
-  gameState.scrambleBank = shuffled(tokens.map((text, idx) => ({ id: idx, text, used: false })));
-  gameState.scramblePicked = [];
-  gameState.scrambleUsedHint = false;
-
-  $("#scramble-word").textContent = entry.japanese;
-  $("#scramble-sub").textContent = promptSub;
-  $("#scramble-feedback").textContent = "";
-  renderScrambleTiles();
-  updateGameHud(`${gameState.scrambleIndex + 1} / ${gameState.scrambleEntries.length}`, "∞", 1);
-}
-
-function renderScrambleTiles() {
-  $("#scramble-slots").innerHTML = gameState.scramblePicked.length
-    ? gameState.scramblePicked.map((item, pos) => `
-        <button type="button" class="scramble-tile is-picked" data-slot-pos="${pos}">${escapeHtml(item.text)}</button>
-      `).join("")
-    : `<span style="color:#464964;font-size:12.5px">Chạm vào các mảnh bên dưới theo đúng thứ tự…</span>`;
-
-  $("#scramble-bank").innerHTML = gameState.scrambleBank.map((item) => `
-    <button type="button" class="scramble-tile" data-bank-id="${item.id}" ${item.used ? "disabled" : ""}>${escapeHtml(item.text)}</button>
-  `).join("");
-}
-
-function pickScrambleTile(event) {
-  const button = event.target.closest("[data-bank-id]");
-  if (!button) return;
-  const id = Number(button.dataset.bankId);
-  const tile = gameState.scrambleBank.find((t) => t.id === id);
-  if (!tile || tile.used) return;
-  tile.used = true;
-  gameState.scramblePicked.push(tile);
-  playGameTone("click");
-  renderScrambleTiles();
-}
-
-function unpickScrambleSlot(event) {
-  const button = event.target.closest("[data-slot-pos]");
-  if (!button) return;
-  const pos = Number(button.dataset.slotPos);
-  const [removed] = gameState.scramblePicked.splice(pos, 1);
-  if (removed) {
-    const bankItem = gameState.scrambleBank.find((t) => t.id === removed.id);
-    if (bankItem) bankItem.used = false;
-  }
-  renderScrambleTiles();
-}
-
-function clearScrambleSelection() {
-  gameState.scramblePicked = [];
-  gameState.scrambleBank.forEach((t) => { t.used = false; });
-  renderScrambleTiles();
-}
-
-function hintScrambleNext() {
-  const nextPos = gameState.scramblePicked.length;
-  if (nextPos >= gameState.scrambleTargetTokens.length) return;
-  gameState.scrambleUsedHint = true;
-  const expectedText = gameState.scrambleTargetTokens[nextPos];
-  const candidate = gameState.scrambleBank.find((t) => !t.used && t.text === expectedText);
-  if (candidate) {
-    candidate.used = true;
-    gameState.scramblePicked.push(candidate);
-    playGameTone("click");
-    renderScrambleTiles();
-  }
-}
-
-function checkScrambleAnswer() {
-  const entry = gameState.scrambleEntries[gameState.scrambleIndex];
-  if (!entry) return;
-  const userStr = gameState.scramblePicked.map((t) => t.text).join("");
-  const targetStr = gameState.scrambleTargetTokens.join("");
-  if (userStr === targetStr) {
-    gameState.scrambleCorrect++;
-    const earned = addXp(14);
-    recordWordMemory(entry.id, true);
-    $("#scramble-feedback").textContent = `Chuẩn xác! "${entry.reading || entry.vietnamese}" (+${earned} XP)`;
-    if (entry.id && typeof recordVocabReward === "function") {
-      recordVocabReward({
-        entryId: entry.id,
-        gameMode: "kana-scramble",
-        combo: gameState.combo,
-        remainingSeconds: 0,
-        usedHint: Boolean(gameState.scrambleUsedHint),
-        isRetry: false
-      }).then((res) => {
-        if (res?.awardedPoints > 0) gameState.sessionPoints += res.awardedPoints;
-      });
-    }
-    gameState.scrambleIndex++;
-    setTimeout(renderScrambleGame, 650);
-  } else {
-    breakCombo();
-    recordWordMemory(entry.id, false);
-    if (!gameState.scrambleMistakes.some((m) => m.id === entry.id)) {
-      gameState.scrambleMistakes.push(entry);
-    }
-    $("#scramble-feedback").textContent = "Thứ tự chưa đúng rồi — hãy điều chỉnh lại nhé!";
   }
 }

@@ -33,7 +33,7 @@ public class GoogleAuthService {
     private final AppUserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final ObjectMapper objectMapper;
-    private final HttpClient httpClient;
+    private final ExternalHttpFetchService httpFetchService;
 
     private volatile String clientId;
     private volatile String tokenInfoUrl;
@@ -42,14 +42,13 @@ public class GoogleAuthService {
             AppUserRepository userRepository,
             PasswordEncoder passwordEncoder,
             ObjectMapper objectMapper,
+            ExternalHttpFetchService httpFetchService,
             @Value("${app.google.client-id:}") String clientId,
             @Value("${app.google.token-info-url:https://oauth2.googleapis.com/tokeninfo}") String tokenInfoUrl) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.objectMapper = objectMapper;
-        this.httpClient = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(8))
-                .build();
+        this.httpFetchService = httpFetchService;
         this.clientId = clientId == null ? "" : clientId.trim();
         this.tokenInfoUrl = tokenInfoUrl == null || tokenInfoUrl.isBlank()
                 ? "https://oauth2.googleapis.com/tokeninfo"
@@ -119,15 +118,18 @@ public class GoogleAuthService {
     private GoogleClaims verifyIdToken(String idToken) {
         String separator = tokenInfoUrl.contains("?") ? "&" : "?";
         String uri = tokenInfoUrl + separator + "id_token=" + URLEncoder.encode(idToken, StandardCharsets.UTF_8);
-        HttpRequest request = HttpRequest.newBuilder(URI.create(uri))
-                .timeout(Duration.ofSeconds(10))
-                .header("Accept", "application/json")
-                .GET()
-                .build();
 
-        HttpResponse<String> response;
+        ExternalHttpFetchService.FetchResult response;
         try {
-            response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            response = httpFetchService.getWithRetry(
+                    "google-tokeninfo",
+                    uri,
+                    null,
+                    null,
+                    Duration.ofSeconds(10),
+                    2,
+                    java.util.Map.of("Accept", "application/json")
+            );
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             throw new ApiException(HttpStatus.BAD_GATEWAY, "Quá trình xác thực Google bị gián đoạn.");

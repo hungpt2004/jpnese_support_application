@@ -1,13 +1,24 @@
 <section class="view" id="view-ai-tutor">
-  <div class="page-heading"><div><p class="eyebrow"><span class="eyebrow-line"></span> 日本語の先生 · GIA SƯ</p><h1>Gia sư tiếng Nhật <span class="heading-accent">教師</span></h1></div></div>
+  <div class="page-heading ai-page-heading">
+    <div>
+      <p class="eyebrow"><span class="eyebrow-line"></span> 日本語の先生 · GIA SƯ AI</p>
+      <h1>Gia sư tiếng Nhật <span class="heading-accent">教師</span></h1>
+    </div>
+    <div class="ai-page-quota-pill" id="ai-page-quota-pill" aria-live="polite">
+      <span>Hôm nay: <strong>0/10</strong> lượt miễn phí · Từ lượt 11: <b>−100 xu</b></span>
+    </div>
+  </div>
   <div class="ai-chat-layout">
     <aside class="ai-history-panel" aria-label="Lịch sử cuộc trò chuyện">
       <div class="ai-history-heading"><strong>Lịch sử</strong><button type="button" id="ai-new-chat" aria-label="Cuộc trò chuyện mới" title="Cuộc trò chuyện mới">＋</button></div>
       <div class="ai-conversation-list" id="ai-conversation-list"><p class="ai-history-empty">Các cuộc trò chuyện của bạn sẽ hiện ở đây.</p></div>
     </aside>
     <section class="ai-chat-panel" aria-label="Trò chuyện với gia sư AI">
-      <div class="ai-chat-toolbar"><span class="ai-chat-status"><i></i> Gia sư tiếng Nhật</span><span id="ai-current-title">Cuộc trò chuyện mới</span></div>
-      <div class="ai-chat-messages" id="ai-chat-messages" aria-live="polite"><div class="ai-chat-welcome"><span>言</span><h2>Hôm nay bạn muốn học gì?</h2><p>Thử hỏi về ngữ pháp, cách dùng từ, dịch câu hoặc tải ảnh bài tập lên.</p><div class="ai-prompt-chips"><button type="button" data-ai-prompt="Phân biệt は và が bằng ví dụ đơn giản">Phân biệt は và が</button><button type="button" data-ai-prompt="Hãy sửa câu tiếng Nhật này và giải thích lỗi:">Sửa câu tiếng Nhật</button><button type="button" data-ai-prompt="Giải thích mẫu ngữ pháp N3 này bằng tiếng Việt, kèm ví dụ:">Ngữ pháp JLPT</button></div></div></div>
+      <div class="ai-chat-toolbar">
+        <span class="ai-chat-status"><i></i> Gia sư tiếng Nhật AI</span>
+        <span id="ai-current-title">Cuộc trò chuyện mới</span>
+      </div>
+      <div class="ai-chat-messages" id="ai-chat-messages" aria-live="polite"></div>
       <div class="ai-image-preview" id="ai-image-preview" hidden><img id="ai-image-thumb" alt="Tệp đính kèm"><span id="ai-image-name"></span><button type="button" id="ai-image-remove" aria-label="Gỡ tệp">×</button></div>
       <form class="ai-chat-composer" id="ai-chat-form">
         <div class="ai-attach-wrap">
@@ -25,7 +36,7 @@
         <button type="submit" class="ai-chat-send" id="ai-chat-send" aria-label="Gửi tin nhắn" title="Gửi">↑</button>
         <button type="button" class="ai-chat-stop" id="ai-chat-stop" aria-label="Dừng trả lời" title="Dừng" hidden><span></span></button>
       </form>
-      <p class="ai-chat-footnote">Ảnh JPEG, PNG hoặc WebP tối đa 4 MB; tệp TXT, MD, CSV tối đa 1 MB.</p>
+      <p class="ai-chat-footnote" id="ai-page-quota-note">Miễn phí 10 lượt/ngày · Lượt thứ 11 trở đi tốn 100 xu · Ảnh JPEG/PNG/WebP ≤ 4 MB, tệp TXT/MD/CSV ≤ 1 MB.</p>
     </section>
   </div>
-      </section>
+</section>

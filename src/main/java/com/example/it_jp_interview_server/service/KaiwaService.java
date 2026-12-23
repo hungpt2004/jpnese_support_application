@@ -2,12 +2,14 @@ package com.example.it_jp_interview_server.service;
 
 import com.example.it_jp_interview_server.exception.ApiException;
 import com.example.it_jp_interview_server.model.AppUser;
+import com.example.it_jp_interview_server.model.ExternalSyncState;
 import com.example.it_jp_interview_server.model.KaiwaBooking;
 import com.example.it_jp_interview_server.model.KaiwaRoom;
 import com.example.it_jp_interview_server.model.KaiwaRoomMember;
 import com.example.it_jp_interview_server.model.UserKaiwaWallet;
 import com.example.it_jp_interview_server.model.UserRewardWallet;
 import com.example.it_jp_interview_server.realtime.RealtimeSessionRegistry;
+import com.example.it_jp_interview_server.repository.ExternalSyncStateRepository;
 import com.example.it_jp_interview_server.repository.KaiwaBookingRepository;
 import com.example.it_jp_interview_server.repository.KaiwaRoomMemberRepository;
 import com.example.it_jp_interview_server.repository.KaiwaRoomRepository;
@@ -257,13 +259,16 @@ public class KaiwaService {
     private final String sfuMode;
     private final String sfuUrl;
     private final int maxP2pPeers;
+    private final ExternalHttpFetchService httpFetchService;
+    private final ExternalSyncStateRepository syncStateRepository;
 
-    private final java.net.http.HttpClient rtcHttpClient = java.net.http.HttpClient.newBuilder()
-            .connectTimeout(java.time.Duration.ofSeconds(4))
-            .build();
+    private static final String TURN_SOURCE_KEY = "metered-turn-ice";
     private final tools.jackson.databind.ObjectMapper rtcObjectMapper = new tools.jackson.databind.ObjectMapper();
     private volatile List<Map<String, Object>> cachedDynamicIceServers = List.of();
     private volatile long cachedDynamicIceExpiresAtMs = 0L;
+    private volatile long dynamicIceFailureCooldownUntilMs = 0L;
+    private volatile String cachedDynamicIceEtag = "";
+    private volatile String cachedDynamicIceLastModified = "";
 
     public KaiwaService(
             KaiwaRoomRepository roomRepository,
@@ -273,6 +278,8 @@ public class KaiwaService {
             UserRewardWalletRepository rewardWalletRepository,
             RealtimeSessionRegistry realtimeRegistry,
             OpenAiService openAiService,
+            ExternalHttpFetchService httpFetchService,
+            ExternalSyncStateRepository syncStateRepository,
             @Value("${app.rtc.stun-urls:stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302,stun:stun2.l.google.com:19302}") String stunUrlsRaw,
             @Value("${app.rtc.turn-url:}") String turnUrl,
             @Value("${app.rtc.turn-username:}") String turnUsername,
@@ -289,6 +296,8 @@ public class KaiwaService {
         this.rewardWalletRepository = rewardWalletRepository;
         this.realtimeRegistry = realtimeRegistry;
         this.openAiService = openAiService;
+        this.httpFetchService = httpFetchService;
+        this.syncStateRepository = syncStateRepository;
         this.stunUrlsRaw = stunUrlsRaw == null ? "" : stunUrlsRaw.trim();
         this.turnUrl = turnUrl == null ? "" : turnUrl.trim();
         this.turnUsername = turnUsername == null ? "" : turnUsername.trim();
@@ -297,6 +306,13 @@ public class KaiwaService {
         this.sfuMode = sfuMode == null || sfuMode.isBlank() ? "auto" : sfuMode.trim().toLowerCase(Locale.ROOT);
         this.sfuUrl = sfuUrl == null ? "" : sfuUrl.trim();
         this.maxP2pPeers = Math.max(2, Math.min(8, maxP2pPeers));
+    }
+
+    /**
+     * Lightweight config check used by /api/health so health probes NEVER trigger outbound HTTP calls.
+     */
+    public boolean isTurnConfigured() {
+        return !turnUrl.isBlank() || !turnCredentialsUrl.isBlank() || !cachedDynamicIceServers.isEmpty();
     }
 
     public Map<String, Object> rtcConfig() {
@@ -367,44 +383,89 @@ public class KaiwaService {
     private List<Map<String, Object>> fetchDynamicIceServers() {
         long now = System.currentTimeMillis();
         if (now < cachedDynamicIceExpiresAtMs && !cachedDynamicIceServers.isEmpty()) {
+            httpFetchService.recordCacheHit(TURN_SOURCE_KEY);
+            return cachedDynamicIceServers;
+        }
+        if (now < dynamicIceFailureCooldownUntilMs) {
             return cachedDynamicIceServers;
         }
         try {
-            java.net.http.HttpRequest req = java.net.http.HttpRequest.newBuilder(java.net.URI.create(turnCredentialsUrl))
-                    .timeout(java.time.Duration.ofSeconds(5))
-                    .GET()
-                    .build();
-            java.net.http.HttpResponse<String> res = rtcHttpClient.send(req, java.net.http.HttpResponse.BodyHandlers.ofString());
-            if (res.statusCode() >= 200 && res.statusCode() < 300 && res.body() != null) {
-                Object parsed = rtcObjectMapper.readValue(res.body(), Object.class);
-                List<?> rawList = null;
-                if (parsed instanceof List<?> list) {
-                    rawList = list;
-                } else if (parsed instanceof Map<?, ?> map && map.get("iceServers") instanceof List<?> nested) {
-                    rawList = nested;
+            return httpFetchService.coalesce(TURN_SOURCE_KEY, () -> {
+                long innerNow = System.currentTimeMillis();
+                if (innerNow < cachedDynamicIceExpiresAtMs && !cachedDynamicIceServers.isEmpty()) {
+                    httpFetchService.recordCacheHit(TURN_SOURCE_KEY);
+                    return cachedDynamicIceServers;
                 }
-                if (rawList != null) {
-                    List<Map<String, Object>> cleaned = new ArrayList<>();
-                    for (Object item : rawList) {
-                        if (item instanceof Map<?, ?> m && m.containsKey("urls")) {
-                            Map<String, Object> copy = new LinkedHashMap<>();
-                            copy.put("urls", m.get("urls"));
-                            if (m.get("username") != null) copy.put("username", String.valueOf(m.get("username")));
-                            if (m.get("credential") != null) copy.put("credential", String.valueOf(m.get("credential")));
-                            cleaned.add(copy);
+                ExternalHttpFetchService.FetchResult res = httpFetchService.getWithRetry(
+                        TURN_SOURCE_KEY,
+                        turnCredentialsUrl,
+                        cachedDynamicIceEtag,
+                        cachedDynamicIceLastModified,
+                        java.time.Duration.ofSeconds(5),
+                        2,
+                        Map.of("Accept", "application/json")
+                );
+                if (res.notModified() && !cachedDynamicIceServers.isEmpty()) {
+                    cachedDynamicIceExpiresAtMs = innerNow + 5 * 60_000L;
+                    recordTurnSyncState(true, res.etag(), res.lastModified(), res.attempts(), 0, 1, 0, 1, res.durationMs(), null);
+                    return cachedDynamicIceServers;
+                }
+                if (res.statusCode() >= 200 && res.statusCode() < 300 && res.body() != null) {
+                    Object parsed = rtcObjectMapper.readValue(res.body(), Object.class);
+                    List<?> rawList = null;
+                    if (parsed instanceof List<?> list) {
+                        rawList = list;
+                    } else if (parsed instanceof Map<?, ?> map && map.get("iceServers") instanceof List<?> nested) {
+                        rawList = nested;
+                    }
+                    if (rawList != null) {
+                        List<Map<String, Object>> cleaned = new ArrayList<>();
+                        for (Object item : rawList) {
+                            if (item instanceof Map<?, ?> m && m.containsKey("urls")) {
+                                Map<String, Object> copy = new LinkedHashMap<>();
+                                copy.put("urls", m.get("urls"));
+                                if (m.get("username") != null) copy.put("username", String.valueOf(m.get("username")));
+                                if (m.get("credential") != null) copy.put("credential", String.valueOf(m.get("credential")));
+                                cleaned.add(copy);
+                            }
+                        }
+                        if (!cleaned.isEmpty()) {
+                            boolean changed = !cleaned.equals(cachedDynamicIceServers);
+                            cachedDynamicIceServers = List.copyOf(cleaned);
+                            cachedDynamicIceExpiresAtMs = innerNow + 5 * 60_000L;
+                            dynamicIceFailureCooldownUntilMs = 0L;
+                            if (res.etag() != null && !res.etag().isBlank()) cachedDynamicIceEtag = res.etag();
+                            if (res.lastModified() != null && !res.lastModified().isBlank()) cachedDynamicIceLastModified = res.lastModified();
+                            httpFetchService.recordSyncOutcomes(TURN_SOURCE_KEY, 0, changed ? 1 : 0, changed ? 0 : 1);
+                            recordTurnSyncState(true, res.etag(), res.lastModified(), res.attempts(),
+                                    changed ? 1 : 0, changed ? 0 : 1, 0, 0, res.durationMs(), null);
+                            return cachedDynamicIceServers;
                         }
                     }
-                    if (!cleaned.isEmpty()) {
-                        cachedDynamicIceServers = cleaned;
-                        cachedDynamicIceExpiresAtMs = now + 5 * 60_000L;
-                        return cleaned;
-                    }
                 }
-            }
-        } catch (Exception ignored) {
+                dynamicIceFailureCooldownUntilMs = innerNow + 30_000L;
+                recordTurnSyncState(false, null, null, res.attempts(), 0, 0, 1, 0, res.durationMs(), "HTTP " + res.statusCode());
+                return cachedDynamicIceServers;
+            });
+        } catch (Exception ex) {
+            dynamicIceFailureCooldownUntilMs = System.currentTimeMillis() + 30_000L;
+            recordTurnSyncState(false, null, null, 1, 0, 0, 1, 0, 0L, ex.getMessage());
             // Fall back safely to STUN / static TURN if external credential endpoint fails
+            return cachedDynamicIceServers;
         }
-        return cachedDynamicIceServers;
+    }
+
+    private void recordTurnSyncState(
+            boolean markSynced, String etag, String lastModified,
+            int requests, int updated, int unchanged, int failed, int hits, long durationMs, String error
+    ) {
+        try {
+            ExternalSyncState state = syncStateRepository.findBySourceKey(TURN_SOURCE_KEY)
+                    .orElseGet(() -> new ExternalSyncState(TURN_SOURCE_KEY));
+            state.recordRun(markSynced, null, etag, lastModified, requests, 0, updated, unchanged, failed, hits, durationMs, error);
+            syncStateRepository.save(state);
+        } catch (Exception ignored) {
+        }
     }
 
     @Transactional

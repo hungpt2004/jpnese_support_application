@@ -69,3 +69,63 @@
     </form>
   </section>
 </div>
+
+<!-- Global Floating Circular AI Tutor Widget (Always visible across all sections) -->
+<div class="ai-floating-widget" id="ai-floating-widget" hidden>
+  <button type="button" class="ai-fab-btn" id="ai-fab-btn" aria-label="Mở hộp thoại Gia sư AI" aria-expanded="false" aria-controls="ai-floating-panel" title="Gia sư tiếng Nhật AI (kéo để di chuyển)">
+    <span class="ai-fab-ring" aria-hidden="true"></span>
+    <span class="ai-fab-mark" aria-hidden="true">師</span>
+    <span class="ai-fab-dot" aria-hidden="true"></span>
+    <span class="ai-fab-quota-badge" id="ai-fab-quota-badge">10/10</span>
+  </button>
+
+  <section class="ai-floating-panel" id="ai-floating-panel" role="dialog" aria-label="Gia sư tiếng Nhật AI" hidden>
+    <header class="ai-widget-head">
+      <div class="ai-widget-identity">
+        <span class="ai-widget-avatar" aria-hidden="true">師</span>
+        <div class="ai-widget-title-copy">
+          <strong>Gia sư tiếng Nhật AI</strong>
+          <small id="ai-widget-current-title">Cuộc trò chuyện mới</small>
+        </div>
+      </div>
+      <div class="ai-widget-head-actions">
+        <button type="button" class="ai-widget-icon-btn" id="ai-widget-history-toggle" title="Lịch sử trò chuyện" aria-label="Mở lịch sử trò chuyện">☰</button>
+        <button type="button" class="ai-widget-icon-btn" id="ai-widget-new-chat" title="Cuộc trò chuyện mới" aria-label="Tạo cuộc trò chuyện mới">＋</button>
+        <button type="button" class="ai-widget-icon-btn" id="ai-widget-expand" title="Mở chế độ toàn trang" aria-label="Mở toàn trang Gia sư AI">⛶</button>
+        <button type="button" class="ai-widget-icon-btn" id="ai-widget-close" title="Thu gọn" aria-label="Thu gọn hộp thoại AI">✕</button>
+      </div>
+    </header>
+
+    <div class="ai-widget-quota-bar" id="ai-widget-quota-pill">
+      <span>Hôm nay: <strong>0/10</strong> lượt miễn phí · Sau 10 lượt: <b>−100 xu</b></span>
+    </div>
+
+    <div class="ai-widget-body">
+      <aside class="ai-widget-history-drawer" id="ai-widget-history-drawer" hidden>
+        <div class="ai-widget-history-head">
+          <strong>Lịch sử hội thoại</strong>
+          <button type="button" class="ai-widget-icon-btn" id="ai-widget-history-close" aria-label="Đóng lịch sử">×</button>
+        </div>
+        <div class="ai-conversation-list" id="ai-widget-conversation-list">
+          <p class="ai-history-empty">Các cuộc trò chuyện của bạn sẽ hiện ở đây.</p>
+        </div>
+      </aside>
+
+      <div class="ai-chat-messages ai-widget-messages" id="ai-widget-messages" aria-live="polite"></div>
+    </div>
+
+    <div class="ai-image-preview ai-widget-image-preview" id="ai-widget-image-preview" hidden>
+      <img id="ai-widget-image-thumb" alt="Tệp đính kèm">
+      <span id="ai-widget-image-name"></span>
+      <button type="button" id="ai-widget-image-remove" aria-label="Gỡ tệp">×</button>
+    </div>
+
+    <form class="ai-chat-composer ai-widget-composer" id="ai-widget-form">
+      <button type="button" class="ai-attach-button" id="ai-widget-attach-btn" title="Đính kèm ảnh hoặc tệp TXT/MD/CSV" aria-label="Đính kèm ảnh hoặc tệp">＋</button>
+      <textarea id="ai-widget-input" maxlength="4000" rows="1" placeholder="Hỏi nhanh ngữ pháp, dịch câu, Kanji…" aria-label="Tin nhắn gia sư AI"></textarea>
+      <button type="submit" class="ai-chat-send" id="ai-widget-send" aria-label="Gửi tin nhắn" title="Gửi">↑</button>
+      <button type="button" class="ai-chat-stop" id="ai-widget-stop" aria-label="Dừng trả lời" title="Dừng" hidden><span></span></button>
+    </form>
+    <p class="ai-widget-footnote" id="ai-widget-quota-note">Miễn phí 10 lượt/ngày · Lượt thứ 11 trở đi tốn 100 xu/lượt.</p>
+  </section>
+</div>

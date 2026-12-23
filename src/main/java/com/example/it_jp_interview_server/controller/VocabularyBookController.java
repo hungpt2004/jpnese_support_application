@@ -268,7 +268,7 @@ public class VocabularyBookController extends ApiControllerSupport {
 
         List<VocabularyBulkJdbcService.VocabularyRowDto> sourceEntries = bulkJdbcService.findSetFastByUserIdAndSetNameIgnoreCase(
                 sourceBook.getUserId(), sourceBook.getName());
-        Set<String> seenWords = new HashSet<>(vocabularyRepository.findNormalizedJapaneseByUserId(user.getId()));
+        Set<String> seenWords = new HashSet<>(vocabularyRepository.findNormalizedJapaneseByUserIdAndSetName(user.getId(), copyName));
         List<VocabularyEntry> toCopy = new java.util.ArrayList<>(sourceEntries.size());
         for (VocabularyBulkJdbcService.VocabularyRowDto entry : sourceEntries) {
             if (entry.japanese() == null || entry.japanese().isBlank()) continue;

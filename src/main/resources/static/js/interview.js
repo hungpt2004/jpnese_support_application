@@ -170,7 +170,10 @@ function speakJapaneseText(text) {
 
 async function loadQuestions() {
   try {
-    state.questions = await api("/api/questions");
+    state.questions = await api("/api/questions", {
+      etagCacheKey: "interview-questions",
+      ttlMs: 30 * 60 * 1000
+    });
     $("#question-count").textContent = state.questions.length;
     $("#interview-count").textContent = state.questions.length;
     renderCategoryChips();

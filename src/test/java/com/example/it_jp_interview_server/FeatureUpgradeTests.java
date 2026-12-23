@@ -104,6 +104,9 @@ class FeatureUpgradeTests {
     @Autowired
     private UserNotificationRepository userNotificationRepository;
 
+    @Autowired
+    private AiAnalysisService aiAnalysisService;
+
     @BeforeEach
     void cleanup() {
         userNotificationRepository.deleteAll();
@@ -704,34 +707,97 @@ class FeatureUpgradeTests {
                 .andExpect(jsonPath("$.byCategory['新卒・学生面接'].completed").value(1))
                 .andExpect(jsonPath("$.overallPercent").value(org.hamcrest.Matchers.greaterThan(0.0)));
 
-        // 3. Daily translation practice: month auto-generation, 1-sentence short mode, and grading with difficult grammar
-        mockMvc.perform(get("/api/translation/month").param("level", "N3").session(session))
+        // 3. Daily translation practice: zero fake cards initially, AI-generated exercise with Furigana & grading
+        mockMvc.perform(get("/api/translation/month").session(session))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.cards.length()").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)))
-                .andExpect(jsonPath("$.defaultLevel").value("N3"));
+                .andExpect(jsonPath("$.cards.length()").value(0))
+                .andExpect(jsonPath("$.dailyFreeLimit").value(2))
+                .andExpect(jsonPath("$.dailyFreeRemaining").value(2));
 
-        MvcResult genRes = mockMvc.perform(post("/api/translation/generate")
-                        .session(session).header("X-CSRF-TOKEN", csrf).contentType(APPLICATION_JSON)
-                        .content("""
-                                {"jlptLevel":"N2","passageType":"short"}
-                                """))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.jlptLevel").value("N2"))
-                .andExpect(jsonPath("$.passageType").value("short"))
-                .andExpect(jsonPath("$.grammarPoints.length()").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)))
-                .andReturn();
-        long exId = objectMapper.readTree(genRes.getResponse().getContentAsString()).path("id").asLong();
+        HttpServer mockCohere = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        mockCohere.createContext("/compatibility/v1/chat/completions", exchange -> {
+            String reqBody = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            String innerJson;
+            if (reqBody.contains("userTranslation")) {
+                innerJson = objectMapper.writeValueAsString(Map.of(
+                        "score", 88,
+                        "overallFeedback", "Bản dịch sát nghĩa và mạch lạc.",
+                        "revisedTranslation", "Khi xảy ra sự cố trên môi trường production, cần khoanh vùng nguyên nhân dựa trên log chứ không suy đoán.",
+                        "corrections", List.of(),
+                        "grammarPoints", List.of(Map.of(
+                                "pattern", "〜を基に",
+                                "reading", "をもとに",
+                                "level", "N2",
+                                "meaning", "Dựa trên cơ sở...",
+                                "usage", "N + を基に",
+                                "example", "データを基に判断する。"
+                        ))
+                ));
+            } else {
+                innerJson = objectMapper.writeValueAsString(Map.of(
+                        "title", "Ứng phó sự cố hệ thống bằng log",
+                        "topic", "Công việc & IT",
+                        "japaneseText", "本番環境で障害が発生した際は、推測に頼らずログを基に原因を切り分けるべきだ。",
+                        "japaneseRuby", "本番環境[ほんばんかんきょう]で障害[しょうがい]が発生[はっせい]した際[さい]は、推測[すいそく]に頼[たよ]らずログを基[もと]に原因[げんいん]を切[き]り分[わ]けるべきだ。",
+                        "modelTranslation", "Khi xảy ra sự cố trên môi trường production, cần khoanh vùng nguyên nhân dựa trên log chứ không suy đoán.",
+                        "hints", List.of(Map.of("term", "本番環境", "reading", "ほんばんかんきょう", "meaning", "môi trường production")),
+                        "grammarPoints", List.of(Map.of(
+                                "pattern", "〜を基に",
+                                "reading", "をもとに",
+                                "level", "N2",
+                                "meaning", "Dựa trên cơ sở...",
+                                "usage", "N + を基に",
+                                "example", "データを基に判断する。"
+                        ))
+                ));
+            }
+            byte[] bytes = objectMapper.writeValueAsBytes(Map.of(
+                    "choices", List.of(Map.of("message", Map.of("content", innerJson)))
+            ));
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+        mockCohere.start();
 
-        mockMvc.perform(post("/api/translation/exercises/" + exId + "/grade")
-                        .session(session).header("X-CSRF-TOKEN", csrf).contentType(APPLICATION_JSON)
-                        .content("""
-                                {"userTranslation":"Khi xảy ra sự cố trên môi trường production, cần khoanh vùng nguyên nhân dựa trên log chứ không suy đoán."}
-                                """))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.graded").value(true))
-                .andExpect(jsonPath("$.score").value(org.hamcrest.Matchers.greaterThanOrEqualTo(50)))
-                .andExpect(jsonPath("$.revisedTranslation").isNotEmpty())
-                .andExpect(jsonPath("$.grammarPoints.length()").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)));
+        String prevBaseUrl = aiAnalysisService.getBaseUrl();
+        String prevModel = aiAnalysisService.getModel();
+        try {
+            aiAnalysisService.setApiKeyForTesting("feature-upgrade-cohere-key");
+            aiAnalysisService.setBaseUrlForTesting("http://127.0.0.1:" + mockCohere.getAddress().getPort() + "/compatibility/v1");
+            aiAnalysisService.setModelForTesting("command-a-plus-05-2026");
+
+            MvcResult genRes = mockMvc.perform(post("/api/translation/generate")
+                            .session(session).header("X-CSRF-TOKEN", csrf).contentType(APPLICATION_JSON)
+                            .content("""
+                                    {"jlptLevel":"N2","passageType":"short"}
+                                    """))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.jlptLevel").value("N2"))
+                    .andExpect(jsonPath("$.passageType").value("short"))
+                    .andExpect(jsonPath("$.hasFurigana").value(true))
+                    .andExpect(jsonPath("$.coinsSpent").value(0))
+                    .andExpect(jsonPath("$.grammarPoints.length()").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)))
+                    .andReturn();
+            long exId = objectMapper.readTree(genRes.getResponse().getContentAsString()).path("id").asLong();
+
+            mockMvc.perform(post("/api/translation/exercises/" + exId + "/grade")
+                            .session(session).header("X-CSRF-TOKEN", csrf).contentType(APPLICATION_JSON)
+                            .content("""
+                                    {"userTranslation":"Khi xảy ra sự cố trên môi trường production, cần khoanh vùng nguyên nhân dựa trên log chứ không suy đoán."}
+                                    """))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.graded").value(true))
+                    .andExpect(jsonPath("$.score").value(org.hamcrest.Matchers.greaterThanOrEqualTo(50)))
+                    .andExpect(jsonPath("$.revisedTranslation").isNotEmpty())
+                    .andExpect(jsonPath("$.grammarPoints.length()").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)));
+        } finally {
+            mockCohere.stop(0);
+            aiAnalysisService.setApiKeyForTesting("");
+            aiAnalysisService.setBaseUrlForTesting(prevBaseUrl);
+            aiAnalysisService.setModelForTesting(prevModel);
+        }
     }
 
     @Test

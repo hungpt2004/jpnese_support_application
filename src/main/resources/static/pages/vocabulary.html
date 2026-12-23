@@ -84,7 +84,13 @@
           <label>Cách đọc (Hiragana / Katakana)<input name="reading" maxlength="200" placeholder="ようけんていぎ"></label>
           <label>Âm Hán Việt (tùy chọn)<input name="hanViet" maxlength="200" placeholder="YÊU KIỆN ĐỊNH NGHĨA"></label>
           <label>Nghĩa tiếng Việt<input name="vietnamese" maxlength="500" placeholder="Định nghĩa yêu cầu"></label>
-          <label>Câu ví dụ<input name="example" maxlength="600" placeholder="プロジェクトの要件を定義します。"></label>
+          <label class="is-full-span">
+            <span class="field-label-with-action">
+              <span>Câu ví dụ (dùng cho Nghe điền khuyết)</span>
+              <button type="button" class="mini-ai-coin-btn" id="manual-ai-example-btn" title="Dùng AI tạo câu ví dụ chuẩn chứa từ này (tốn 100 xu)">✦ AI tạo ví dụ <b>−100 xu</b></button>
+            </span>
+            <input name="example" id="manual-example-input" maxlength="600" placeholder="プロジェクトの要件を定義します。(Định nghĩa yêu cầu dự án.)">
+          </label>
         </div>
         <button class="button button-primary button-full" type="submit">＋ Thêm từ vào sổ</button>
       </form>
@@ -193,21 +199,14 @@
 
   <div class="flashcard-panel" id="flashcard-panel" hidden>
     <div class="fc-head-row">
-      <button type="button" class="flashcard-exit" data-vocab-back>← Quay lại sổ từ</button>
+      <div class="fc-head-left">
+        <button type="button" class="flashcard-exit" data-vocab-back>← Sổ từ</button>
+        <select id="flashcard-book-select" class="deck-filter fc-book-compact" aria-label="Sổ từ ôn tập"><option value="">Chọn sổ từ để ôn tập</option></select>
+      </div>
       <div class="fc-head-controls">
-        <label class="study-book-select" style="margin:0">Sổ từ ôn tập<select id="flashcard-book-select" class="deck-filter"><option value="">Chọn sổ từ để ôn tập</option></select></label>
-        <button type="button" class="button button-outline button-small" id="flashcard-fullscreen-btn" title="Mở flashcard toàn màn hình (Esc để thoát)">⛶ Toàn màn hình</button>
-      </div>
-    </div>
-
-    <div class="flashcard-top">
-      <div>
-        <p class="eyebrow">ÔN TẬP CHỦ ĐỘNG · QUIZLET SWIPE</p>
-        <h2>Kéo thả để nhớ từ nhanh.</h2>
-      </div>
-      <div class="flashcard-top-meta">
         <span class="flashcard-mastery-pill" id="flashcard-mastery-summary">Thuộc 0%</span>
-        <span id="card-progress">0 / 0</span>
+        <span class="fc-progress-counter" id="card-progress">0 / 0</span>
+        <button type="button" class="button button-outline button-small" id="flashcard-fullscreen-btn" title="Phóng to toàn màn hình kiểu Quizlet (Esc để thoát)">⛶ Phóng to</button>
       </div>
     </div>
 
@@ -215,42 +214,32 @@
       <div class="fc-progress-fill" id="fc-progress-fill" style="width:0%"></div>
     </div>
 
-    <div class="fc-counters-row" id="fc-counters-row">
-      <span class="fc-counter is-unlearned"><span>←</span> Chưa thuộc: <b id="fc-count-unlearned">0</b></span>
-      <span class="fc-counter is-partial"><span>↓</span> Sơ sơ: <b id="fc-count-partial">0</b></span>
-      <span class="fc-counter is-mastered"><span>→</span> Thuộc: <b id="fc-count-mastered">0</b></span>
-    </div>
-
-    <div class="fc-anki-bar" id="fc-anki-bar">
-      <div class="fc-anki-queues" aria-label="Hàng đợi ôn tập Anki">
-        <span class="anki-pill is-new">Mới: <b id="fc-anki-new">0</b></span>
-        <span class="anki-pill is-due">Đến hạn: <b id="fc-anki-due">0</b></span>
-        <span class="anki-pill is-learned">Đã thuộc: <b id="fc-anki-learned">0</b></span>
+    <div class="fc-toolbar-slim" id="fc-toolbar-slim">
+      <div class="fc-counters-row" id="fc-counters-row">
+        <span class="fc-counter is-unlearned">Chưa thuộc: <b id="fc-count-unlearned">0</b></span>
+        <span class="fc-counter is-mastered">Thuộc: <b id="fc-count-mastered">0</b></span>
       </div>
       <div class="fc-filter-chips" role="group" aria-label="Lọc thẻ ôn tập">
         <button type="button" class="fc-filter-chip is-active" data-fc-filter="all">Tất cả</button>
-        <button type="button" class="fc-filter-chip" data-fc-filter="starred">★ Từ khó (<span id="fc-filter-star-count">0</span>)</button>
-        <button type="button" class="fc-filter-chip" data-fc-filter="due">⏰ Đến hạn Anki (<span id="fc-filter-due-count">0</span>)</button>
         <button type="button" class="fc-filter-chip" data-fc-filter="unlearned">Chưa thuộc</button>
+        <button type="button" class="fc-filter-chip" data-fc-filter="starred">★ Từ khó (<span id="fc-filter-star-count">0</span>)</button>
+        <button type="button" class="fc-filter-chip" data-fc-filter="due">⏰ Đến hạn (<span id="fc-filter-due-count">0</span>)</button>
       </div>
     </div>
 
     <div class="fc-stage" id="fc-stage">
-      <span class="fc-guide is-left" id="fc-guide-left" aria-hidden="true">← Chưa thuộc</span>
-      <span class="fc-guide is-right" id="fc-guide-right" aria-hidden="true">Thuộc →</span>
-
       <div class="fc-deck-stack">
         <div class="fc-next-card" id="fc-next-card" aria-hidden="true" hidden>
           <strong id="fc-next-front" lang="ja"></strong>
           <small id="fc-next-hint">Thẻ tiếp theo</small>
         </div>
 
-        <div class="flashcard fc-card" id="flashcard" role="button" tabindex="0" aria-label="Thẻ flashcard — nhấn để lật, kéo trái chưa thuộc, kéo xuống sơ sơ, kéo phải thuộc">
+        <div class="flashcard fc-card" id="flashcard" role="button" tabindex="0" aria-label="Thẻ flashcard — nhấn để lật, kéo trái chưa thuộc, kéo phải thuộc">
           <div class="fc-stamp" id="fc-stamp" aria-hidden="true"></div>
           <div class="fc-inner" id="fc-inner">
             <div class="fc-face fc-front">
               <div class="fc-face-top">
-                <span class="card-hint">NHẤN ĐỂ LẬT · KÉO ĐỂ ĐÁNH DẤU</span>
+                <span class="card-hint">NHẤN LẬT · KÉO TRÁI / PHẢI</span>
                 <div class="fc-top-actions">
                   <button type="button" class="fc-edit-card-btn" data-fc-edit-card aria-label="Sửa card từ vựng" title="Sửa nghĩa, Hán Việt, ví dụ">✎</button>
                   <button type="button" class="fc-star-btn" id="fc-star-btn-front" data-fc-star aria-label="Đánh dấu từ khó" aria-pressed="false" title="Đánh dấu ★ Từ khó">☆</button>
@@ -266,7 +255,7 @@
             </div>
             <div class="fc-face fc-back">
               <div class="fc-face-top">
-                <span class="card-hint">NHẤN ĐỂ XEM TỪ</span>
+                <span class="card-hint">NHẤN XEM MẶT TRƯỚC</span>
                 <div class="fc-top-actions">
                   <button type="button" class="fc-edit-card-btn" data-fc-edit-card aria-label="Sửa card từ vựng" title="Sửa nghĩa, Hán Việt, ví dụ">✎</button>
                   <button type="button" class="fc-star-btn" id="fc-star-btn-back" data-fc-star aria-label="Đánh dấu từ khó" aria-pressed="false" title="Đánh dấu ★ Từ khó">☆</button>
@@ -284,14 +273,12 @@
                 <span id="card-example" class="card-example" lang="ja"></span>
               </div>
               <div class="fc-face-foot">
-                <span class="fc-back-tip">← Chưa thuộc · ↓ Sơ sơ · Thuộc →</span>
+                <span class="fc-back-tip">← Chưa thuộc · Thuộc →</span>
               </div>
             </div>
           </div>
         </div>
       </div>
-
-      <span class="fc-guide is-down" id="fc-guide-down" aria-hidden="true">↓ Thuộc sơ sơ</span>
     </div>
 
     <div class="fc-summary-card" id="flashcard-summary" hidden>
@@ -299,39 +286,39 @@
       <h3>Bạn đã đi hết lượt thẻ trong sổ này!</h3>
       <div class="fc-summary-stats">
         <div class="fc-sum-stat is-mastered"><strong id="fc-sum-mastered">0</strong><span>Thuộc</span></div>
-        <div class="fc-sum-stat is-partial"><strong id="fc-sum-partial">0</strong><span>Sơ sơ</span></div>
         <div class="fc-sum-stat is-unlearned"><strong id="fc-sum-unlearned">0</strong><span>Chưa thuộc</span></div>
       </div>
       <div class="fc-summary-actions">
-        <button type="button" class="button button-primary" id="fc-review-weak-btn">↻ Ôn tiếp từ chưa thuộc &amp; sơ sơ</button>
+        <button type="button" class="button button-primary" id="fc-review-weak-btn">↻ Ôn tiếp từ chưa thuộc</button>
         <button type="button" class="button button-outline" id="fc-restart-all-btn">↺ Ôn lại toàn bộ sổ từ</button>
       </div>
     </div>
 
-    <div class="flashcard-mastery-bar" id="flashcard-mastery-controls" role="group" aria-label="Đánh dấu mức độ thuộc">
-      <button type="button" class="mastery-chip is-unlearned fc-action-btn" data-flashcard-mastery="UNLEARNED">✕ Chưa thuộc <kbd>←</kbd></button>
-      <button type="button" class="mastery-chip is-partial fc-action-btn" data-flashcard-mastery="PARTIAL">◐ Sơ sơ <kbd>↓</kbd></button>
-      <button type="button" class="mastery-chip is-mastered fc-action-btn" data-flashcard-mastery="MASTERED">✓ Thuộc <kbd>→</kbd></button>
-    </div>
-
-    <div class="fc-anki-actions" id="fc-anki-actions" role="group" aria-label="Lặp lại ngắt quãng Anki SM-2">
-      <span class="fc-anki-label">Lịch ôn Anki SM-2</span>
-      <div class="fc-anki-buttons">
-        <button type="button" class="anki-rate-btn is-again" data-anki-rate="AGAIN"><strong>Lại</strong><small id="anki-iv-again">1 phút</small></button>
-        <button type="button" class="anki-rate-btn is-hard" data-anki-rate="HARD"><strong>Khó</strong><small id="anki-iv-hard">1 ngày</small></button>
-        <button type="button" class="anki-rate-btn is-good" data-anki-rate="GOOD"><strong>Tốt</strong><small id="anki-iv-good">1 ngày</small></button>
-        <button type="button" class="anki-rate-btn is-easy" data-anki-rate="EASY"><strong>Dễ</strong><small id="anki-iv-easy">4 ngày</small></button>
+    <div class="fc-controls-dock">
+      <div class="flashcard-mastery-bar" id="flashcard-mastery-controls" role="group" aria-label="Đánh dấu mức độ thuộc">
+        <button type="button" class="mastery-chip is-unlearned fc-action-btn" data-flashcard-mastery="UNLEARNED">✕ Chưa thuộc <kbd>←</kbd></button>
+        <button type="button" class="button button-outline fc-flip-inline" id="card-flip-btn">↻ Lật thẻ</button>
+        <button type="button" class="mastery-chip is-mastered fc-action-btn" data-flashcard-mastery="MASTERED">✓ Thuộc <kbd>→</kbd></button>
       </div>
-    </div>
 
-    <div class="card-controls fc-nav-controls">
-      <button type="button" class="button button-outline" id="card-undo-btn" disabled title="Hoàn tác thẻ vừa vuốt (Z)">↶ Hoàn tác</button>
-      <button type="button" class="button button-outline" id="card-prev">← Trước</button>
-      <button type="button" class="button button-outline" id="card-flip-btn">↻ Lật thẻ</button>
-      <button type="button" class="button button-outline" id="card-shuffle-btn" title="Trộn ngẫu nhiên thứ tự thẻ">🔀 Trộn</button>
-      <button type="button" class="button button-primary" id="card-next">Tiếp theo →</button>
+      <div class="card-controls fc-nav-controls">
+        <button type="button" class="button button-outline button-small" id="card-undo-btn" disabled title="Hoàn tác thẻ vừa vuốt (Z)">↶ Hoàn tác</button>
+        <button type="button" class="button button-outline button-small" id="card-prev">← Trước</button>
+        <button type="button" class="button button-outline button-small" id="card-shuffle-btn" title="Trộn ngẫu nhiên thứ tự thẻ">🔀 Trộn</button>
+        <button type="button" class="button button-outline button-small" id="card-next">Tiếp →</button>
+        <button type="button" class="button button-outline button-small fc-anki-toggle-btn" id="fc-anki-toggle" aria-expanded="false">⏰ Anki ▾</button>
+      </div>
+
+      <div class="fc-anki-actions" id="fc-anki-actions" role="group" aria-label="Lặp lại ngắt quãng Anki SM-2" hidden>
+        <div class="fc-anki-buttons">
+          <button type="button" class="anki-rate-btn is-again" data-anki-rate="AGAIN"><strong>Lại</strong><small id="anki-iv-again">1 phút</small></button>
+          <button type="button" class="anki-rate-btn is-hard" data-anki-rate="HARD"><strong>Khó</strong><small id="anki-iv-hard">1 ngày</small></button>
+          <button type="button" class="anki-rate-btn is-good" data-anki-rate="GOOD"><strong>Tốt</strong><small id="anki-iv-good">1 ngày</small></button>
+          <button type="button" class="anki-rate-btn is-easy" data-anki-rate="EASY"><strong>Dễ</strong><small id="anki-iv-easy">4 ngày</small></button>
+        </div>
+      </div>
+      <p class="flashcard-kbd-hint"><kbd>←</kbd> Chưa thuộc · <kbd>→</kbd> Thuộc · <kbd>Space</kbd> Lật · <kbd>Z</kbd> Hoàn tác</p>
     </div>
-    <p class="flashcard-kbd-hint">Vuốt/kéo thẻ: <kbd>←</kbd> Chưa thuộc · <kbd>↓</kbd> Sơ sơ · <kbd>→</kbd> Thuộc · <kbd>Space</kbd> Lật thẻ · <kbd>Z</kbd> Hoàn tác</p>
   </div>
 
   <div class="quiz-panel" id="quiz-panel" hidden>
@@ -344,23 +331,29 @@
         <label class="study-book-select" style="margin:0">Bộ từ chơi game
           <select id="quiz-book-select" class="deck-filter"><option value="">Chọn sổ từ để ôn tập</option></select>
         </label>
-        <label class="study-book-select" style="margin:0">Chiến lược ghi nhớ
+        <label class="study-book-select" style="margin:0">Trình độ chơi
+          <select id="game-difficulty-select" class="deck-filter">
+            <option value="beginner">🌱 Sơ cấp (Có gợi ý đọc · Thoải mái)</option>
+            <option value="intermediate" selected>⚡ Trung cấp (Tiêu chuẩn)</option>
+            <option value="expert">🔥 Cao thủ (Ẩn gợi ý · Tốc độ cao · ×1.5 XP)</option>
+          </select>
+        </label>
+        <label class="study-book-select" style="margin:0">Chiến lược ôn
           <select id="game-study-strategy" class="deck-filter">
-            <option value="smart" selected>🧠 Thông minh (Ít hiện từ đã thuộc · +50% điểm từ thuộc)</option>
-            <option value="random">🔀 Trộn ngẫu nhiên toàn bộ</option>
+            <option value="smart" selected>🧠 Ưu tiên từ chưa thuộc (+50% điểm từ thuộc)</option>
+            <option value="random">🔀 Trộn ngẫu nhiên</option>
           </select>
         </label>
       </div>
       <div class="game-srs-bar" id="game-srs-stats">
-        <span class="srs-pill is-weak">🔴 Cần ôn: <b>0</b></span>
-        <span class="srs-pill is-learning">🟡 Đang nhớ: <b>0</b></span>
-        <span class="srs-pill is-mastered">🟢 Nhớ sâu: <b>0</b></span>
+        <span class="srs-pill is-weak">🔴 Chưa thuộc: <b>0</b></span>
+        <span class="srs-pill is-mastered">🟢 Thuộc (+50% điểm): <b>0</b></span>
       </div>
 
-      <div class="game-mode-grid" role="tablist" aria-label="Chọn chế độ trò chơi từ vựng">
+      <div class="game-mode-grid" role="tablist" aria-label="Chọn 1 trong 4 trò chơi từ vựng">
         <button type="button" class="game-mode-card is-active" data-game-mode="meteor-defense" data-game-theme="starwars">
           <div class="game-card-cover">
-            <span class="game-card-tag">ARCADE · STAR WARS</span>
+            <span class="game-card-tag">ARCADE · GÕ TỪ</span>
             <span class="game-mode-icon" aria-hidden="true">☄️</span>
           </div>
           <div class="game-card-body">
@@ -379,49 +372,21 @@
           </div>
           <div class="game-card-body">
             <strong>Trảm ma ngữ vựng</strong>
-            <small>Chọn đúng nghĩa để tung chiêu hạ từng Boss Star Wars.</small>
+            <small>Chọn đúng nghĩa (hoặc phím 1–4) tung chiêu hạ Boss.</small>
           </div>
           <div class="game-card-foot">
             <span class="game-card-xp">+13 🪙 / từ</span>
             <span class="game-play-cta">PLAY ▶</span>
           </div>
         </button>
-        <button type="button" class="game-mode-card" data-game-mode="audio-blitz" data-game-theme="audio">
-          <div class="game-card-cover">
-            <span class="game-card-tag">LISTENING · PHẢN XẠ</span>
-            <span class="game-mode-icon" aria-hidden="true">🎧</span>
-          </div>
-          <div class="game-card-body">
-            <strong>Thám tử âm thanh</strong>
-            <small>Nghe phát âm tiếng Nhật chuẩn rồi chọn đáp án đúng.</small>
-          </div>
-          <div class="game-card-foot">
-            <span class="game-card-xp">+12 🪙 / từ</span>
-            <span class="game-play-cta">PLAY ▶</span>
-          </div>
-        </button>
-        <button type="button" class="game-mode-card" data-game-mode="memory-palace" data-game-theme="memory">
-          <div class="game-card-cover">
-            <span class="game-card-tag">3D · GHI NHỚ</span>
-            <span class="game-mode-icon" aria-hidden="true">🧠</span>
-          </div>
-          <div class="game-card-body">
-            <strong>Cung điện ký ức</strong>
-            <small>Ghi nhớ vị trí thẻ sau 3 giây để lật cặp chính xác.</small>
-          </div>
-          <div class="game-card-foot">
-            <span class="game-card-xp">+10 🪙 / cặp</span>
-            <span class="game-play-cta">PLAY ▶</span>
-          </div>
-        </button>
         <button type="button" class="game-mode-card" data-game-mode="speed-quiz" data-game-theme="speed">
           <div class="game-card-cover">
-            <span class="game-card-tag">BLITZ · 12 GIÂY</span>
+            <span class="game-card-tag">BLITZ · TỐC ĐỘ</span>
             <span class="game-mode-icon" aria-hidden="true">⚡</span>
           </div>
           <div class="game-card-body">
             <strong>Phản xạ nhanh</strong>
-            <small>Trắc nghiệm đếm ngược tốc độ cao tích thưởng nhanh.</small>
+            <small>Trắc nghiệm đếm ngược rèn phản xạ nghĩa tức thì.</small>
           </div>
           <div class="game-card-foot">
             <span class="game-card-xp">+10~15 🪙 / câu</span>
@@ -439,34 +404,6 @@
           </div>
           <div class="game-card-foot">
             <span class="game-card-xp">+8 🪙 / cặp</span>
-            <span class="game-play-cta">PLAY ▶</span>
-          </div>
-        </button>
-        <button type="button" class="game-mode-card" data-game-mode="typing-sprint" data-game-theme="fuji">
-          <div class="game-card-cover">
-            <span class="game-card-tag">TYPING · LEO NÚI</span>
-            <span class="game-mode-icon" aria-hidden="true">⛰</span>
-          </div>
-          <div class="game-card-body">
-            <strong>Gõ nhanh cứu núi</strong>
-            <small>Gõ đúng cách đọc hoặc nghĩa để chinh phục đỉnh Phú Sĩ.</small>
-          </div>
-          <div class="game-card-foot">
-            <span class="game-card-xp">+15 🪙 / từ</span>
-            <span class="game-play-cta">PLAY ▶</span>
-          </div>
-        </button>
-        <button type="button" class="game-mode-card" data-game-mode="kana-scramble" data-game-theme="kana">
-          <div class="game-card-cover">
-            <span class="game-card-tag">PUZZLE · KANA</span>
-            <span class="game-mode-icon" aria-hidden="true">🔤</span>
-          </div>
-          <div class="game-card-body">
-            <strong>Đảo chữ ghép từ</strong>
-            <small>Sắp xếp các âm tiết Kana hoặc từ ghép đúng thứ tự.</small>
-          </div>
-          <div class="game-card-foot">
-            <span class="game-card-xp">+12 🪙 / từ</span>
             <span class="game-play-cta">PLAY ▶</span>
           </div>
         </button>
@@ -701,57 +638,6 @@
           </div>
         </div>
 
-        <!-- NEW GAME 3: Audio Listening Blitz (Thám tử âm thanh) -->
-        <div id="game-stage-audio" hidden>
-          <div class="audio-blitz-card">
-            <div class="audio-radar-wrap">
-              <button type="button" class="audio-play-orb" id="audio-play-btn" aria-label="Nghe lại từ tiếng Nhật">
-                <span class="orb-ring"></span>
-                <span class="orb-icon">🔊</span>
-              </button>
-              <div class="audio-equalizer" id="audio-visualizer">
-                <i></i><i></i><i></i><i></i><i></i><i></i><i></i>
-              </div>
-            </div>
-            <p class="audio-clue-text" id="audio-clue">Lắng nghe phát âm tiếng Nhật rồi chọn đáp án đúng bên dưới</p>
-            <div class="audio-speed-chips">
-              <span>Tốc độ đọc:</span>
-              <button type="button" class="preset-chip" data-audio-rate="0.75">0.75×</button>
-              <button type="button" class="preset-chip is-active" data-audio-rate="1">1.0×</button>
-              <button type="button" class="preset-chip" data-audio-rate="1.2">1.2×</button>
-            </div>
-            <div class="quiz-options" id="audio-options"></div>
-            <div class="audio-reveal-card" id="audio-reveal-card" hidden>
-              <div class="audio-reveal-head">
-                <strong id="audio-reveal-ja" lang="ja"></strong>
-                <span id="audio-reveal-reading" lang="ja"></span>
-                <button type="button" class="mini-action-btn" id="audio-shadow-btn">🗣 Đọc nhẩm lại</button>
-              </div>
-              <p id="audio-reveal-vi"></p>
-              <small id="audio-reveal-example" lang="ja"></small>
-            </div>
-            <p class="quiz-feedback" id="audio-feedback" aria-live="polite"></p>
-            <button type="button" class="button button-primary" id="audio-next-btn" hidden>Câu tiếp theo →</button>
-          </div>
-        </div>
-
-        <!-- NEW GAME 4: Memory Palace 3D (Cung điện ký ức) -->
-        <div id="game-stage-memory" hidden>
-          <div class="match-toolbar">
-            <div>
-              <strong id="memory-round-info">Vòng 1 · Ghi nhớ không gian 3D</strong>
-              <span class="memory-fever-pill" id="memory-fever-pill">✨ Chuỗi ×1</span>
-            </div>
-            <div class="arcade-toolbar-right">
-              <button type="button" class="button button-outline button-small" id="memory-peek-btn">👁 Soi nhanh 1.5s</button>
-              <button type="button" class="button button-outline button-small" id="memory-restart-btn">↻ Ván mới</button>
-            </div>
-          </div>
-          <div class="memory-phase-banner" id="memory-phase-banner">👁 Tập trung ghi nhớ vị trí các thẻ trong 3 giây…</div>
-          <div class="memory-grid" id="memory-grid"></div>
-          <p class="quiz-feedback" id="memory-feedback" aria-live="polite"></p>
-        </div>
-
         <div id="game-stage-speed" hidden>
           <div class="quiz-prompt" id="quiz-prompt">
             <span class="card-hint">TỪ TIẾNG NHẬT</span>
@@ -770,55 +656,6 @@
           </div>
           <div class="match-grid" id="match-grid"></div>
           <p class="quiz-feedback" id="match-feedback" aria-live="polite"></p>
-        </div>
-
-        <div id="game-stage-typing" hidden>
-          <div class="typing-climber-track">
-            <div class="typing-climber-fill" id="typing-climber-fill" style="width:0%"></div>
-            <span class="typing-climber-avatar" id="typing-climber-avatar">🧗 0%</span>
-            <span class="typing-climber-avatar">🗻 Đỉnh Phú Sĩ</span>
-          </div>
-          <div class="match-toolbar">
-            <label class="study-book-select" style="margin:0">Kiểu gõ:
-              <select id="typing-answer-mode" class="deck-filter">
-                <option value="reading">Gõ cách đọc (Hiragana/Romaji đọc)</option>
-                <option value="vietnamese">Gõ nghĩa tiếng Việt</option>
-              </select>
-            </label>
-            <button type="button" class="button button-outline button-small" id="typing-hint-btn">💡 Gợi ý chữ</button>
-          </div>
-          <div class="quiz-prompt">
-            <span class="card-hint">TỪ CẦN GÕ</span>
-            <strong id="typing-word"></strong>
-            <small id="typing-sub"></small>
-          </div>
-          <form class="typing-form" id="typing-form">
-            <div class="typing-input-row">
-              <input type="text" id="typing-input" autocomplete="off" placeholder="Nhập đáp án của bạn...">
-              <button type="submit" class="button button-primary">Kiểm tra ✓</button>
-            </div>
-          </form>
-          <div class="typing-hint-box" id="typing-hint-box" hidden></div>
-          <p class="quiz-feedback" id="typing-feedback" aria-live="polite"></p>
-          <div class="card-controls" style="margin-top:10px">
-            <button type="button" class="button button-outline" id="typing-skip">Bỏ qua từ này →</button>
-          </div>
-        </div>
-
-        <div id="game-stage-scramble" hidden>
-          <div class="quiz-prompt">
-            <span class="card-hint">GHÉP ĐÚNG CÁCH ĐỌC / NGHĨA</span>
-            <strong id="scramble-word"></strong>
-            <small id="scramble-sub"></small>
-          </div>
-          <div class="scramble-slots" id="scramble-slots"></div>
-          <div class="scramble-bank" id="scramble-bank"></div>
-          <div class="card-controls">
-            <button type="button" class="button button-outline" id="scramble-clear">↺ Xóa chọn</button>
-            <button type="button" class="button button-outline" id="scramble-hint">💡 Gợi ý ô kế</button>
-            <button type="button" class="button button-primary" id="scramble-check">Kiểm tra ✓</button>
-          </div>
-          <p class="quiz-feedback" id="scramble-feedback" aria-live="polite"></p>
         </div>
 
         <div class="quiz-summary" id="quiz-summary" hidden></div>
@@ -882,11 +719,15 @@
         <label>Nghĩa tiếng Việt
           <textarea id="edit-word-vietnamese" rows="2" maxlength="500" placeholder="Bổ sung hoặc chỉnh sửa nghĩa tiếng Việt…"></textarea>
         </label>
-        <label>Câu ví dụ tiếng Nhật
-          <textarea id="edit-word-example" rows="2" maxlength="600" placeholder="VD: プロジェクトの要件を定義します。"></textarea>
+        <label>
+          <span class="field-label-with-action">
+            <span>Câu ví dụ tiếng Nhật</span>
+            <button type="button" class="mini-ai-coin-btn" id="edit-word-ai-example-btn" title="AI tạo câu ví dụ chuẩn chứa từ này (tốn 100 xu)">✦ AI tạo ví dụ <b>−100 xu</b></button>
+          </span>
+          <textarea id="edit-word-example" rows="2" maxlength="600" placeholder="VD: プロジェクトの要件を定義します。(Định nghĩa yêu cầu dự án.)"></textarea>
         </label>
         <div class="vocab-edit-modal-actions">
-          <button type="button" class="button button-outline button-small" id="edit-word-ai-fill" title="Dùng AI bổ sung cách đọc, Hán Việt, nghĩa và ví dụ còn thiếu">✦ AI bổ sung</button>
+          <small class="vocab-edit-coin-hint">💡 Tự nhập miễn phí hoặc dùng AI tạo ví dụ chuẩn (−100 xu)</small>
           <div class="vocab-edit-right-btns">
             <button type="button" class="button button-outline" id="edit-word-cancel">Hủy</button>
             <button type="submit" class="button button-primary" id="edit-word-save">✓ Lưu card</button>

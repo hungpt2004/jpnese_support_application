@@ -23,6 +23,10 @@ public interface VocabularyEntryRepository extends JpaRepository<VocabularyEntry
 
     boolean existsByUserIdAndJapaneseIgnoreCaseAndIdNot(Long userId, String japanese, Long id);
 
+    boolean existsByUserIdAndSetNameIgnoreCaseAndJapaneseIgnoreCase(Long userId, String setName, String japanese);
+
+    boolean existsByUserIdAndSetNameIgnoreCaseAndJapaneseIgnoreCaseAndIdNot(Long userId, String setName, String japanese, Long id);
+
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("update VocabularyEntry entry set entry.setName = :newName where entry.userId = :userId and lower(entry.setName) = lower(:oldName)")
     int renameSetEntries(@Param("userId") Long userId, @Param("oldName") String oldName, @Param("newName") String newName);
@@ -42,6 +46,9 @@ public interface VocabularyEntryRepository extends JpaRepository<VocabularyEntry
 
     @Query("select lower(trim(entry.japanese)) from VocabularyEntry entry where entry.userId = :userId")
     Set<String> findNormalizedJapaneseByUserId(@Param("userId") Long userId);
+
+    @Query("select lower(trim(entry.japanese)) from VocabularyEntry entry where entry.userId = :userId and lower(trim(entry.setName)) = lower(trim(:setName))")
+    Set<String> findNormalizedJapaneseByUserIdAndSetName(@Param("userId") Long userId, @Param("setName") String setName);
 
     @Query("select entry.setName, entry.masteryStatus, count(entry) from VocabularyEntry entry " +
             "where entry.userId = :userId group by entry.setName, entry.masteryStatus")

@@ -29,6 +29,9 @@ import java.util.stream.Collectors;
 @Service
 public class RewardService {
     public static final int DAILY_POINT_CAP = 500;
+    public static final int AI_EXAMPLE_COST_COINS = 100;
+    public static final int TRANSLATION_EXTRA_COST_COINS = 100;
+    public static final int AI_CHAT_EXTRA_COST_COINS = 100;
     private static final String VOUCHER_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
     private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -343,6 +346,46 @@ public class RewardService {
         return buildSummary(userId, wallet);
     }
 
+    @Transactional(readOnly = true)
+    public int getPointsBalance(Long userId) {
+        return walletRepository.findByUserId(userId)
+                .map(UserRewardWallet::getPointsBalance)
+                .orElse(0);
+    }
+
+    @Transactional
+    public void requireSufficientCoins(Long userId, int cost) {
+        int balance = getOrCreateWallet(userId).getPointsBalance();
+        if (balance < cost) {
+            throw new ApiException(HttpStatus.BAD_REQUEST,
+                    "Bạn cần " + cost + " xu để dùng tính năng này (hiện có " + balance + " xu). Hãy ôn tập từ vựng để kiếm thêm xu!");
+        }
+    }
+
+    @Transactional
+    public int spendCoins(Long userId, int cost, Long entryId, String mode, String reason) {
+        if (cost <= 0) {
+            return getOrCreateWallet(userId).getPointsBalance();
+        }
+        UserRewardWallet wallet = getOrCreateWallet(userId);
+        if (wallet.getPointsBalance() < cost) {
+            throw new ApiException(HttpStatus.BAD_REQUEST,
+                    "Bạn cần " + cost + " xu để dùng tính năng này (hiện có " + wallet.getPointsBalance() + " xu).");
+        }
+        wallet.spendPoints(cost);
+        walletRepository.save(wallet);
+        LocalDate today = LocalDate.now(zoneId);
+        eventRepository.save(new RewardPointEvent(
+                userId,
+                entryId,
+                limitString(mode == null || mode.isBlank() ? "ai-example-gen" : mode.trim(), 40),
+                -cost,
+                limitString(reason == null || reason.isBlank() ? "Dùng AI tạo câu ví dụ (-" + cost + " xu)" : reason, 180),
+                today
+        ));
+        return wallet.getPointsBalance();
+    }
+
     private UserRewardWallet getOrCreateWallet(Long userId) {
         return walletRepository.findByUserId(userId)
                 .orElseGet(() -> walletRepository.save(new UserRewardWallet(userId)));
@@ -558,6 +601,9 @@ public class RewardService {
             case "dictation" -> "Nghe chép chính tả";
             case "kanji-hira" -> "Kanji → Hiragana";
             case "quizlet-test" -> "Kiểm tra Quizlet";
+            case "ai-example-gen" -> "AI tạo câu ví dụ";
+            case "translation-extra-gen" -> "Tạo thêm bài luyện dịch";
+            case "ai-chat-extra" -> "Chat Gia sư AI (vượt hạn mức)";
             default -> "Phản xạ nhanh";
         };
     }

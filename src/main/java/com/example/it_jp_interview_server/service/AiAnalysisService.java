@@ -6,6 +6,7 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -13,10 +14,12 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -32,6 +35,7 @@ public class AiAnalysisService {
             .build();
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build();
+    private final ExternalHttpFetchService httpFetchService;
     private volatile String apiKey;
     private volatile String baseUrl;
     private volatile String model;
@@ -43,14 +47,26 @@ public class AiAnalysisService {
 
     public AiAnalysisService(
             ObjectMapper objectMapper,
+            String apiKey,
+            String baseUrl,
+            String model
+    ) {
+        this(objectMapper, apiKey, baseUrl, model, null);
+    }
+
+    @Autowired
+    public AiAnalysisService(
+            ObjectMapper objectMapper,
             @Value("${app.ai.api-key:}") String apiKey,
             @Value("${app.ai.base-url:https://api.cohere.ai/compatibility/v1}") String baseUrl,
-            @Value("${app.ai.model:command-a-plus-05-2026}") String model
+            @Value("${app.ai.model:command-a-plus-05-2026}") String model,
+            ExternalHttpFetchService httpFetchService
     ) {
         this.objectMapper = objectMapper;
         this.apiKey = apiKey == null ? "" : apiKey.trim();
         this.baseUrl = (baseUrl == null || baseUrl.isBlank()) ? "https://api.cohere.ai/compatibility/v1" : baseUrl.trim();
         this.model = (model == null || model.isBlank()) ? "command-a-plus-05-2026" : model.trim();
+        this.httpFetchService = httpFetchService;
     }
 
     public String getModel() {
@@ -369,7 +385,67 @@ public class AiAnalysisService {
         return completeMessagesWithModel(model, messages, maxTokens, false);
     }
 
+    private static boolean isReasoningModel(String targetModel) {
+        if (targetModel == null) return false;
+        String m = targetModel.toLowerCase(Locale.ROOT);
+        return m.contains("command-a-plus") || m.contains("reasoning") || m.contains("think");
+    }
+
+    private static int computeEffectiveMaxTokens(String targetModel, int requestedMaxTokens) {
+        int safeRequested = Math.max(256, requestedMaxTokens);
+        if (isReasoningModel(targetModel)) {
+            // Cohere command-a-plus counts internal reasoning_tokens inside max_tokens;
+            // reserve generous headroom so reasoning never truncates the final JSON output.
+            return Math.min(8192, Math.max(safeRequested + 3000, 4096));
+        }
+        return safeRequested;
+    }
+
     private String completeMessagesWithModel(
+            String targetModel,
+            List<Map<String, Object>> messages,
+            int maxTokens,
+            boolean jsonMode
+    ) throws Exception {
+        int effectiveMaxTokens = computeEffectiveMaxTokens(targetModel, maxTokens);
+        CompletionAttempt first = sendChatCompletionRequest(targetModel, messages, effectiveMaxTokens, jsonMode);
+        if (shouldRetryTruncatedReasoning(first, jsonMode) && effectiveMaxTokens < 8192) {
+            int retryTokens = Math.min(8192, effectiveMaxTokens + 2500);
+            log.warn("Cohere response truncated inside reasoning (finishReason={}, maxTokens={}); retrying once with maxTokens={}",
+                    first.finishReason(), effectiveMaxTokens, retryTokens);
+            CompletionAttempt second = sendChatCompletionRequest(targetModel, messages, retryTokens, jsonMode);
+            if (!second.content().isBlank()) {
+                return second.content();
+            }
+        }
+        return first.content();
+    }
+
+    private record CompletionAttempt(String content, String reasoningContent, String finishReason) { }
+
+    private boolean shouldRetryTruncatedReasoning(CompletionAttempt attempt, boolean jsonMode) {
+        if (attempt == null) return false;
+        if (!"length".equalsIgnoreCase(attempt.finishReason())) return false;
+        String content = attempt.content() == null ? "" : attempt.content().trim();
+        if (content.isBlank()) return true;
+        String reasoning = attempt.reasoningContent() == null ? "" : attempt.reasoningContent().trim();
+        if (!reasoning.isBlank() && content.equals(reasoning)) return true;
+        if (!jsonMode) return false;
+        if (!content.contains("{") && !content.contains("[")) return true;
+        // Also retry when JSON started with '{' or '[' but got truncated before closing properly!
+        try {
+            String unfenced = content
+                    .replaceFirst("(?s)^```(?:json)?\\s*", "")
+                    .replaceFirst("\\s*```$", "")
+                    .trim();
+            objectMapper.readTree(unfenced);
+            return false;
+        } catch (Exception truncatedJson) {
+            return true;
+        }
+    }
+
+    private CompletionAttempt sendChatCompletionRequest(
             String targetModel,
             List<Map<String, Object>> messages,
             int maxTokens,
@@ -384,13 +460,26 @@ public class AiAnalysisService {
             body.put("response_format", Map.of("type", "json_object"));
         }
         String payload = objectMapper.writeValueAsString(body);
-        HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl.replaceAll("/+$", "") + "/chat/completions"))
-                .timeout(Duration.ofSeconds(25))
-                .header("Authorization", "Bearer " + apiKey)
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(payload))
-                .build();
-        HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+        String endpoint = baseUrl.replaceAll("/+$", "") + "/chat/completions";
+        HttpResponse<String> response;
+        if (httpFetchService != null) {
+            response = httpFetchService.postJsonWithRetry(
+                    "cohere-ai",
+                    endpoint,
+                    payload,
+                    Duration.ofSeconds(55),
+                    2,
+                    Map.of("Authorization", "Bearer " + apiKey)
+            );
+        } else {
+            HttpRequest request = HttpRequest.newBuilder(URI.create(endpoint))
+                    .timeout(Duration.ofSeconds(55))
+                    .header("Authorization", "Bearer " + apiKey)
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(payload, StandardCharsets.UTF_8))
+                    .build();
+            response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        }
         if (response.statusCode() < 200 || response.statusCode() >= 300) {
             String message = switch (response.statusCode()) {
                 case 401, 403 -> "AI từ chối API key. Hãy kiểm tra lại AI_API_KEY.";
@@ -400,20 +489,30 @@ public class AiAnalysisService {
             };
             throw new IllegalStateException(message);
         }
-        JsonNode content = objectMapper.readTree(response.body()).path("choices").path(0).path("message").path("content");
+        JsonNode choice = objectMapper.readTree(response.body()).path("choices").path(0);
+        String finishReason = choice.path("finish_reason").asString("");
+        JsonNode messageNode = choice.path("message");
+        String reasoningText = messageNode.path("reasoning_content").asString("");
+        JsonNode content = messageNode.path("content");
         if (content.isArray()) {
             StringBuilder text = new StringBuilder();
             for (JsonNode part : content) {
+                String type = part.path("type").asString("");
+                if ("thinking".equalsIgnoreCase(type) || "reasoning".equalsIgnoreCase(type)) {
+                    continue;
+                }
                 if (part.path("text").isString()) {
                     text.append(part.path("text").asString());
                 }
             }
-            if (!text.isEmpty()) return text.toString();
+            if (!text.isEmpty()) {
+                return new CompletionAttempt(text.toString(), reasoningText, finishReason);
+            }
         }
         if (!content.isString()) {
             throw new IllegalStateException("Dịch vụ AI trả về kết quả không hợp lệ.");
         }
-        return content.asString();
+        return new CompletionAttempt(content.asString(), reasoningText, finishReason);
     }
 
     private static int validIndex(int index, int size) {

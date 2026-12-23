@@ -171,10 +171,36 @@ window.withButtonLoading = withButtonLoading;
 window.setBoxLoading = setBoxLoading;
 window.inlineLoadingMarkup = inlineLoadingMarkup;
 
+const _apiEtagCache = new Map();
+const API_ETAG_CACHE_MAX = 120;
+
+function clearApiClientCache() {
+  _apiEtagCache.clear();
+}
+
+window.clearApiClientCache = clearApiClientCache;
+
 async function api(path, options = {}) {
-  const { background = false, silentLoading = false, ...fetchOptions } = options;
+  const {
+    background = false,
+    silentLoading = false,
+    etagCacheKey = "",
+    ttlMs = 0,
+    ...fetchOptions
+  } = options;
+  const method = (fetchOptions.method || "GET").toUpperCase();
+  const useEtagCache = method === "GET" && Boolean(etagCacheKey);
+  const cachedEntry = useEtagCache ? _apiEtagCache.get(etagCacheKey) : null;
+
+  if (cachedEntry && ttlMs > 0 && Date.now() < cachedEntry.expiresAt) {
+    return cachedEntry.payload;
+  }
+
   const headers = new Headers(fetchOptions.headers || {});
-  if (state.csrfToken && fetchOptions.method && !["GET", "HEAD"].includes(fetchOptions.method.toUpperCase())) {
+  if (cachedEntry?.etag) {
+    headers.set("If-None-Match", cachedEntry.etag);
+  }
+  if (state.csrfToken && fetchOptions.method && !["GET", "HEAD"].includes(method)) {
     headers.set("X-CSRF-TOKEN", state.csrfToken);
   }
   if (fetchOptions.body && !(fetchOptions.body instanceof FormData)) headers.set("Content-Type", "application/json");
@@ -191,10 +217,30 @@ async function api(path, options = {}) {
   } finally {
     if (trackLoading) endGlobalApiLoading();
   }
+  if (response.status === 304 && cachedEntry) {
+    const refreshedEtag = response.headers.get("ETag") || cachedEntry.etag;
+    _apiEtagCache.set(etagCacheKey, {
+      etag: refreshedEtag,
+      payload: cachedEntry.payload,
+      expiresAt: ttlMs > 0 ? Date.now() + ttlMs : 0
+    });
+    return cachedEntry.payload;
+  }
   const payload = response.status === 204 ? null : await response.json().catch(() => ({}));
   if (!response.ok) {
     if (response.status === 401) showAuth();
     throw new Error(payload?.error || "Có lỗi xảy ra. Vui lòng thử lại.");
+  }
+  if (useEtagCache) {
+    const respEtag = response.headers.get("ETag") || "";
+    if (_apiEtagCache.size >= API_ETAG_CACHE_MAX && !_apiEtagCache.has(etagCacheKey)) {
+      _apiEtagCache.delete(_apiEtagCache.keys().next().value);
+    }
+    _apiEtagCache.set(etagCacheKey, {
+      etag: respEtag,
+      payload,
+      expiresAt: ttlMs > 0 ? Date.now() + ttlMs : 0
+    });
   }
   return payload;
 }
@@ -203,7 +249,7 @@ async function loadPageFragments() {
   const pageNames = ["home", "ai-tutor", "study-rooms", "kaiwa", "vocabulary", "translation", "community", "interview", "mail", "nippo", "conversation", "keigo"];
   const resources = ["landing", "shared-ui", ...pageNames];
   const fragments = await Promise.all(resources.map(async (name) => {
-    const response = await fetch(`/pages/${name}.html?v=20261223-1`, { credentials: "same-origin" });
+    const response = await fetch(`/pages/${name}.html?v=20261223-7`, { credentials: "same-origin" });
     if (!response.ok) throw new Error(`Không thể tải giao diện ${name} (${response.status}).`);
     return [name, await response.text()];
   }));
@@ -313,13 +359,18 @@ function setAuthenticated(session) {
     loadDashboard();
     if (typeof loadRewardsSummary === "function") loadRewardsSummary();
     if (typeof loadNotifications === "function") loadNotifications(true);
+    if (typeof setFloatingAiWidgetVisibility === "function") setFloatingAiWidgetVisibility(true);
+    if (typeof loadAiChatQuota === "function") loadAiChatQuota();
   }
   else {
     state.email = "";
     state.authProvider = "LOCAL";
+    clearApiClientCache();
     window.hideProfileModal?.();
     window.kotobaRealtime?.disconnect();
     hideLogoutConfirmation();
+    if (typeof setFloatingAiWidgetVisibility === "function") setFloatingAiWidgetVisibility(false);
+    if (typeof resetAiQuotaUi === "function") resetAiQuotaUi();
     $("#landing-page").hidden = false;
     $(".app-shell").hidden = true;
     state.pendingView = "";
@@ -582,26 +633,30 @@ function bindEvents() {
   $("#import-confirm").addEventListener("click", confirmVocabularyImport);
   $("#import-ai-enrich").addEventListener("click", enrichImportPreview);
   $("#deck-filter").addEventListener("change", (event) => {
-    state.deckFilter = event.target.value;
-    state.vocabPage = 1;
-    state.cardIndex = 0;
-    resetQuiz();
-    renderVocabulary();
+    if (typeof setActiveVocabBook === "function") {
+      setActiveVocabBook(event.target.value);
+    } else {
+      state.deckFilter = event.target.value;
+      state.studyBook = event.target.value;
+      state.vocabPage = 1;
+      state.cardIndex = 0;
+      resetQuiz();
+      renderVocabulary();
+    }
   });
   ["#flashcard-book-select", "#quiz-book-select"].forEach((selector) => $(selector)?.addEventListener("change", (event) => {
-    state.studyBook = event.target.value;
-    state.cardIndex = 0;
-    if (typeof fcSwipe !== "undefined") {
-      fcSwipe.roundFilterWeak = false;
-      fcSwipe.roundCompleted = false;
-      fcSwipe.bookKey = null;
-      fcSwipe.history = [];
+    if (typeof setActiveVocabBook === "function") {
+      setActiveVocabBook(event.target.value);
+    } else {
+      state.studyBook = event.target.value;
+      state.deckFilter = event.target.value;
+      state.cardIndex = 0;
+      $("#flashcard")?.classList.remove("flipped");
+      resetQuiz();
+      renderBookSelectors();
+      renderFlashcard();
+      renderQuiz();
     }
-    $("#flashcard")?.classList.remove("flipped");
-    resetQuiz();
-    renderBookSelectors();
-    renderFlashcard();
-    renderQuiz();
   }));
   $("#auth-button").addEventListener("click", () => state.authenticated ? requestLogoutConfirmation() : showAuth());
   $("#modal-close").addEventListener("click", hideAuth);
@@ -642,6 +697,7 @@ function bindEvents() {
     setQuestionCategory(button.dataset.category);
   });
   if (typeof bindProfileAndGoogleAuthEvents === "function") bindProfileAndGoogleAuthEvents();
+  if (typeof bindVocabularyWorkspaceExtras === "function") bindVocabularyWorkspaceExtras();
   if (typeof bindVocabGameEvents === "function") bindVocabGameEvents();
   if (typeof bindStudyRoomExtras === "function") bindStudyRoomExtras();
   if (typeof bindKaiwaEvents === "function") bindKaiwaEvents();
@@ -649,6 +705,7 @@ function bindEvents() {
   if (typeof bindNippoEvents === "function") bindNippoEvents();
   if (typeof bindTranslationEvents === "function") bindTranslationEvents();
   if (typeof bindInterviewExtras === "function") bindInterviewExtras();
+  if (typeof bindFloatingAiWidgetEvents === "function") bindFloatingAiWidgetEvents();
   setVocabularyAddMode(state.vocabAddMode);
 }
 
@@ -706,7 +763,11 @@ function navigate(view) {
     stopAllGameTimers();
   }
   if (view === "community") selectCommunityTab("forum");
-  if (view === "ai-tutor") loadAiConversations();
+  if (view === "ai-tutor") {
+    if (typeof setFloatingAiWidgetOpen === "function") setFloatingAiWidgetOpen(false);
+    loadAiConversations();
+    if (typeof loadAiChatQuota === "function") loadAiChatQuota();
+  }
   if (view === "study-rooms") loadStudyRooms();
   if (view !== "study-rooms" && typeof stopTrainAnimationLoop === "function") stopTrainAnimationLoop();
   if (view === "kaiwa" && typeof loadKaiwaHub === "function") loadKaiwaHub();

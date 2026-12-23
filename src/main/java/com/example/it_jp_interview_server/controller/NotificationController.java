@@ -3,9 +3,14 @@ package com.example.it_jp_interview_server.controller;
 import com.example.it_jp_interview_server.service.NotificationService;
 import com.example.it_jp_interview_server.service.SessionUserService;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
@@ -22,8 +27,27 @@ public class NotificationController extends ApiControllerSupport {
     }
 
     @GetMapping("/api/notifications")
-    public Map<String, Object> notifications(HttpServletRequest request) {
-        return notificationService.listForUser(requireUser(request).getId());
+    public ResponseEntity<Map<String, Object>> notifications(
+            @RequestParam(name = "sinceId", required = false) Long sinceId,
+            HttpServletRequest request) {
+        Long userId = requireUser(request).getId();
+        if (sinceId != null && sinceId > 0) {
+            return ResponseEntity.ok()
+                    .cacheControl(CacheControl.noCache().cachePrivate())
+                    .body(notificationService.listForUserSince(userId, sinceId));
+        }
+        String etag = notificationService.computeEtagForUser(userId);
+        String ifNoneMatch = request.getHeader(HttpHeaders.IF_NONE_MATCH);
+        if (etag.equals(ifNoneMatch)) {
+            return ResponseEntity.status(HttpStatus.NOT_MODIFIED)
+                    .eTag(etag)
+                    .cacheControl(CacheControl.noCache().cachePrivate())
+                    .build();
+        }
+        return ResponseEntity.ok()
+                .eTag(etag)
+                .cacheControl(CacheControl.noCache().cachePrivate())
+                .body(notificationService.listForUser(userId));
     }
 
     @PostMapping("/api/notifications/{id}/read")

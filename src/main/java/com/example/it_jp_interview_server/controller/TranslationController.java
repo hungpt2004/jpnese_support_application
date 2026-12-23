@@ -29,17 +29,38 @@ public class TranslationController extends ApiControllerSupport {
     @GetMapping("/api/translation/month")
     public ResponseEntity<?> monthCards(
             @RequestParam(required = false) String month,
-            @RequestParam(defaultValue = "N2") String level,
+            @RequestParam(required = false) String date,
+            @RequestParam(defaultValue = "ALL") String level,
+            @RequestParam(defaultValue = "ALL") String type,
+            @RequestParam(defaultValue = "ALL") String status,
             HttpServletRequest request
     ) {
         AppUser user = requireUser(request);
-        YearMonth targetMonth;
-        try {
-            targetMonth = (month == null || month.isBlank()) ? YearMonth.now() : YearMonth.parse(month.trim());
-        } catch (Exception ex) {
-            return error(HttpStatus.BAD_REQUEST, "Định dạng tháng phải là YYYY-MM.");
+        LocalDate exactDate = null;
+        if (date != null && !date.isBlank()) {
+            try {
+                exactDate = LocalDate.parse(date.trim());
+            } catch (Exception ex) {
+                return error(HttpStatus.BAD_REQUEST, "Định dạng ngày phải là YYYY-MM-DD.");
+            }
         }
-        return ResponseEntity.ok(translationService.getMonthCards(user, targetMonth, level));
+
+        YearMonth targetMonth = null;
+        if (exactDate == null) {
+            if (month == null || month.isBlank()) {
+                targetMonth = YearMonth.now();
+            } else if (!"ALL".equalsIgnoreCase(month.trim())) {
+                try {
+                    targetMonth = YearMonth.parse(month.trim());
+                } catch (Exception ex) {
+                    return error(HttpStatus.BAD_REQUEST, "Định dạng tháng phải là YYYY-MM hoặc ALL.");
+                }
+            }
+        } else {
+            targetMonth = YearMonth.from(exactDate);
+        }
+
+        return ResponseEntity.ok(translationService.getExercises(user, targetMonth, exactDate, level, type, status));
     }
 
     @PostMapping("/api/translation/generate")

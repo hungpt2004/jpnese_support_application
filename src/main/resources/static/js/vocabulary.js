@@ -1,6 +1,51 @@
 let _vocabInFlight = null;
 let _vocabLastLoadedAt = 0;
 const VOCAB_CACHE_TTL_MS = 10000;
+const VOCAB_ACTIVE_BOOK_STORAGE_KEY = "kotoba_active_vocab_book_v1";
+
+function loadSavedActiveVocabBook() {
+  try {
+    return localStorage.getItem(VOCAB_ACTIVE_BOOK_STORAGE_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+function saveActiveVocabBook(bookName) {
+  try {
+    localStorage.setItem(VOCAB_ACTIVE_BOOK_STORAGE_KEY, bookName || "");
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function setActiveVocabBook(bookName, { persist = true, rerender = true } = {}) {
+  const normalized = (bookName || "").trim();
+  state.deckFilter = normalized;
+  state.studyBook = normalized;
+  state.vocabPage = 1;
+  state.cardIndex = 0;
+  if (typeof fcSwipe !== "undefined") {
+    fcSwipe.roundFilterWeak = false;
+    fcSwipe.roundCompleted = false;
+    fcSwipe.bookKey = null;
+    fcSwipe.history = [];
+  }
+  $("#flashcard")?.classList.remove("flipped");
+  if (persist) saveActiveVocabBook(normalized);
+  if (rerender) {
+    resetQuiz();
+    renderVocabulary();
+    renderVocabularyBooks();
+    renderFlashcard();
+    renderQuiz();
+    if (state.vocabTab === "study" && typeof window.renderQuizletAnkiStudio === "function") {
+      window.renderQuizletAnkiStudio();
+    }
+  }
+}
+
+window.kotobaSetActiveVocabBook = setActiveVocabBook;
 
 async function loadVocabulary(force = false) {
   if (!state.authenticated) return;
@@ -20,14 +65,31 @@ async function loadVocabulary(force = false) {
     setBoxLoading($("#my-books-list"), true);
     try {
       const [entries, books] = await Promise.all([
-        api("/api/vocabulary"),
+        api("/api/vocabulary", { etagCacheKey: "vocab-list" }),
         api("/api/vocabulary/books")
       ]);
       state.vocabulary = entries;
       state.vocabularyBooks = books;
       _vocabLastLoadedAt = Date.now();
+
+      // Restore unified saved book context across all vocabulary tabs
+      const availableNames = new Set([
+        ...books.map((b) => b.name),
+        ...entries.map((e) => e.setName || "Từ vựng của tôi")
+      ]);
+      let activeBook = state.deckFilter || state.studyBook || loadSavedActiveVocabBook();
+      if (activeBook && !availableNames.has(activeBook)) {
+        activeBook = "";
+        saveActiveVocabBook("");
+      }
+      state.deckFilter = activeBook;
+      state.studyBook = activeBook;
+
       renderVocabulary();
       renderVocabularyBooks();
+      if (state.vocabTab === "study" && typeof window.renderQuizletAnkiStudio === "function") {
+        window.renderQuizletAnkiStudio();
+      }
     } catch (error) {
       toast(error.message, "error");
     } finally {
@@ -42,24 +104,24 @@ async function loadVocabulary(force = false) {
 function computeMasteryStats(entries = []) {
   const total = entries.length;
   let mastered = 0;
-  let partial = 0;
   let unlearned = 0;
   entries.forEach((entry) => {
     const status = (entry.masteryStatus || "UNLEARNED").toUpperCase();
     if (status === "MASTERED") mastered++;
-    else if (status === "PARTIAL") partial++;
     else unlearned++;
   });
-  const percent = total ? Math.round(((mastered * 100) + (partial * 50)) / total) : 0;
-  return { total, mastered, partial, unlearned, percent };
+  const percent = total ? Math.round((mastered * 100) / total) : 0;
+  return { total, mastered, partial: 0, unlearned, percent };
 }
 
 function masteryLabelVi(status) {
   switch ((status || "UNLEARNED").toUpperCase()) {
     case "MASTERED":
       return "Thuộc";
-    case "PARTIAL":
-      return "Sơ sơ";
+    case "STARRED":
+      return "Từ khó";
+    case "DUE":
+      return "Đến hạn";
     default:
       return "Chưa thuộc";
   }
@@ -74,22 +136,21 @@ function renderBookMasteryBanner(bookEntries) {
     return;
   }
   const stats = computeMasteryStats(bookEntries);
-  const currentFilter = state.masteryFilter || "ALL";
+  const currentFilter = state.masteryFilter === "PARTIAL" ? "UNLEARNED" : (state.masteryFilter || "ALL");
   const masteredW = stats.total ? (stats.mastered * 100) / stats.total : 0;
-  const partialW = stats.total ? (stats.partial * 100) / stats.total : 0;
   const starredCount = bookEntries.filter((entry) => Boolean(entry.starred)).length;
   const dueCount = bookEntries.filter((entry) => typeof window.kotobaAnkiBucket === "function" && window.kotobaAnkiBucket(entry) === "due").length;
   const currentBook = state.deckFilter
     ? state.vocabularyBooks.find((b) => b.name === state.deckFilter)
     : null;
-  const title = state.deckFilter ? `Tiến độ ghi nhớ sổ “${state.deckFilter}”` : "Tổng tiến độ ghi nhớ tất cả sổ từ";
+  const title = state.deckFilter ? `Tiến độ sổ “${state.deckFilter}”` : "Tổng tiến độ tất cả sổ từ";
 
   banner.hidden = false;
   banner.innerHTML = `
     <div class="mastery-banner-head">
       <div>
         <strong>${escapeHtml(title)}</strong>
-        <small>${stats.mastered} thuộc (100%) · ${stats.partial} sơ sơ (50%) · ${stats.unlearned} chưa thuộc (0%) / ${stats.total} từ</small>
+        <small>${stats.mastered} thuộc · ${stats.unlearned} chưa thuộc / ${stats.total} từ</small>
       </div>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
         ${currentBook ? `<button type="button" class="mastery-book-rename-btn" data-book-edit="${currentBook.id}" title="Đổi tên & mô tả sổ từ này">✎ Sửa tên sổ</button>` : ""}
@@ -98,13 +159,11 @@ function renderBookMasteryBanner(bookEntries) {
     </div>
     <div class="mastery-stacked-track" role="progressbar" aria-valuenow="${stats.percent}" aria-valuemin="0" aria-valuemax="100">
       <span class="bar-mastered" style="width:${masteredW.toFixed(1)}%"></span>
-      <span class="bar-partial" style="width:${partialW.toFixed(1)}%"></span>
     </div>
     <div class="mastery-filter-row" role="group" aria-label="Lọc từ theo mức độ thuộc">
       <button type="button" class="mastery-filter-pill ${currentFilter === "ALL" ? "is-active" : ""}" data-mastery-filter="ALL">Tất cả (${stats.total})</button>
-      <button type="button" class="mastery-filter-pill is-unlearned ${currentFilter === "UNLEARNED" ? "is-active" : ""}" data-mastery-filter="UNLEARNED">🔴 Chưa thuộc (${stats.unlearned})</button>
-      <button type="button" class="mastery-filter-pill is-partial ${currentFilter === "PARTIAL" ? "is-active" : ""}" data-mastery-filter="PARTIAL">🟡 Sơ sơ (${stats.partial})</button>
-      <button type="button" class="mastery-filter-pill is-mastered ${currentFilter === "MASTERED" ? "is-active" : ""}" data-mastery-filter="MASTERED">🟢 Thuộc (${stats.mastered})</button>
+      <button type="button" class="mastery-filter-pill is-unlearned ${currentFilter === "UNLEARNED" ? "is-active" : ""}" data-mastery-filter="UNLEARNED">Chưa thuộc (${stats.unlearned})</button>
+      <button type="button" class="mastery-filter-pill is-mastered ${currentFilter === "MASTERED" ? "is-active" : ""}" data-mastery-filter="MASTERED">✓ Thuộc (${stats.mastered})</button>
       <button type="button" class="mastery-filter-pill is-starred ${currentFilter === "STARRED" ? "is-active" : ""}" data-mastery-filter="STARRED">★ Từ khó (${starredCount})</button>
       ${dueCount ? `<button type="button" class="mastery-filter-pill is-due ${currentFilter === "DUE" ? "is-active" : ""}" data-mastery-filter="DUE">⏰ Đến hạn (${dueCount})</button>` : ""}
     </div>`;
@@ -123,14 +182,16 @@ function renderVocabulary() {
 
   const bookEntries = activeVocabulary();
   renderBookMasteryBanner(bookEntries);
-  const mFilter = state.masteryFilter || "ALL";
+  const mFilter = state.masteryFilter === "PARTIAL" ? "UNLEARNED" : (state.masteryFilter || "ALL");
   const visibleEntries = mFilter === "ALL"
     ? bookEntries
     : mFilter === "STARRED"
       ? bookEntries.filter((entry) => Boolean(entry.starred))
       : mFilter === "DUE"
         ? bookEntries.filter((entry) => typeof window.kotobaAnkiBucket === "function" && window.kotobaAnkiBucket(entry) === "due")
-        : bookEntries.filter((entry) => (entry.masteryStatus || "UNLEARNED").toUpperCase() === mFilter);
+        : mFilter === "MASTERED"
+          ? bookEntries.filter((entry) => (entry.masteryStatus || "UNLEARNED").toUpperCase() === "MASTERED")
+          : bookEntries.filter((entry) => (entry.masteryStatus || "UNLEARNED").toUpperCase() !== "MASTERED");
 
   const pageCount = Math.max(1, Math.ceil(visibleEntries.length / 12));
   state.vocabPage = Math.min(state.vocabPage, pageCount);
@@ -153,7 +214,8 @@ function renderVocabulary() {
 
   $("#vocab-list").innerHTML = pageEntries.map((entry) => {
     const showBookTag = !state.deckFilter && entry.setName;
-    const status = (entry.masteryStatus || "UNLEARNED").toUpperCase();
+    const isMastered = (entry.masteryStatus || "UNLEARNED").toUpperCase() === "MASTERED";
+    const status = isMastered ? "MASTERED" : "UNLEARNED";
     const hv = (entry.hanViet || (typeof window.kotobaLookupHanViet === "function" ? window.kotobaLookupHanViet(entry.japanese) : "") || "").trim();
     const isStarred = Boolean(entry.starred);
     return `
@@ -172,9 +234,8 @@ function renderVocabulary() {
         <div class="word-meaning">${escapeHtml(entry.vietnamese || "Chưa thêm nghĩa")}</div>
         ${entry.example ? `<div class="word-example" lang="ja"><span class="example-tag">例</span><span>${escapeHtml(entry.example)}</span></div>` : ""}
         <div class="word-mastery-row" role="group" aria-label="Mức độ ghi nhớ từ ${escapeHtml(entry.japanese)}">
-          <button type="button" class="mastery-chip is-unlearned ${status === "UNLEARNED" ? "is-active" : ""}" data-set-mastery-id="${entry.id}" data-mastery-value="UNLEARNED">Chưa thuộc</button>
-          <button type="button" class="mastery-chip is-partial ${status === "PARTIAL" ? "is-active" : ""}" data-set-mastery-id="${entry.id}" data-mastery-value="PARTIAL">Sơ sơ</button>
-          <button type="button" class="mastery-chip is-mastered ${status === "MASTERED" ? "is-active" : ""}" data-set-mastery-id="${entry.id}" data-mastery-value="MASTERED">Thuộc</button>
+          <button type="button" class="mastery-chip is-unlearned ${!isMastered ? "is-active" : ""}" data-set-mastery-id="${entry.id}" data-mastery-value="UNLEARNED">Chưa thuộc</button>
+          <button type="button" class="mastery-chip is-mastered ${isMastered ? "is-active" : ""}" data-set-mastery-id="${entry.id}" data-mastery-value="MASTERED">✓ Thuộc</button>
         </div>
         <div class="word-ai-result" data-ai-result hidden></div>
         <div class="vocab-card-foot">
@@ -319,40 +380,41 @@ function renderVocabularyBooks() {
     const bookEntries = state.vocabulary.filter((entry) => (entry.setName || "Từ vựng của tôi") === book.name);
     const liveStats = bookEntries.length || book.entryCount === 0
       ? computeMasteryStats(bookEntries)
-      : { percent: Number(book.masteryPercent) || 0, mastered: Number(book.masteredCount) || 0, partial: Number(book.partialCount) || 0 };
+      : { percent: Number(book.masteryPercent) || 0, mastered: Number(book.masteredCount) || 0 };
     const usageCount = Number(book.usageCount) || 0;
     const usageSuffix = (book.isPublic || usageCount > 0) ? ` · ${usageCount} lượt dùng` : "";
     return `
       <article class="my-book-card ${isActive ? "is-selected" : ""}" data-select-book="${escapeHtml(book.name)}">
-        <div class="my-book-icon">言</div>
-        <div class="my-book-info">
-          <strong>${escapeHtml(book.name)}</strong>
-          <span>${book.entryCount} từ · Thuộc ${liveStats.percent}%${usageSuffix}</span>
-          <div class="my-book-progress-track"><i style="width:${liveStats.percent}%"></i></div>
+        <div class="my-book-top">
+          <strong class="my-book-title">${escapeHtml(book.name)}</strong>
+          <span class="my-book-meta">${book.entryCount} từ · Thuộc ${liveStats.percent}%${usageSuffix}</span>
         </div>
-        <button type="button" class="book-visibility ${book.isPublic ? "is-public" : ""}" data-book-visibility="${book.id}" aria-pressed="${book.isPublic}" title="${book.isPublic ? "Đang mở công khai trong Cộng đồng" : "Bật công khai để chia sẻ với cộng đồng"}">
-          <span>${book.isPublic ? "◎" : "◉"}</span>${book.isPublic ? "Công khai" : "Riêng tư"}
-        </button>
-        <button type="button" class="book-edit" data-book-edit="${book.id}" title="Sửa tên &amp; mô tả sổ từ" aria-label="Sửa sổ ${escapeHtml(book.name)}">✎</button>
-        <button type="button" class="book-delete" data-book-delete="${book.id}" aria-label="Xóa sổ ${escapeHtml(book.name)}">×</button>
+        <div class="my-book-progress-track"><i style="width:${liveStats.percent}%"></i></div>
+        <div class="my-book-foot">
+          <button type="button" class="book-visibility ${book.isPublic ? "is-public" : ""}" data-book-visibility="${book.id}" aria-pressed="${book.isPublic}" title="${book.isPublic ? "Đang mở công khai trong Cộng đồng" : "Bật công khai để chia sẻ với cộng đồng"}">
+            <span>${book.isPublic ? "◎" : "◉"}</span>${book.isPublic ? "Công khai" : "Riêng tư"}
+          </button>
+          <div class="my-book-actions">
+            <button type="button" class="book-edit" data-book-edit="${book.id}" title="Sửa tên &amp; mô tả sổ từ" aria-label="Sửa sổ ${escapeHtml(book.name)}">✎</button>
+            <button type="button" class="book-delete" data-book-delete="${book.id}" aria-label="Xóa sổ ${escapeHtml(book.name)}">×</button>
+          </div>
+        </div>
       </article>`;
   }).join("");
 
   $("#my-books-list").innerHTML = `
     <button type="button" class="my-book-card my-book-all ${allActive ? "is-selected" : ""}" data-select-book="">
-      <div class="my-book-icon">全</div>
-      <div class="my-book-info">
-        <strong>Tất cả sổ từ</strong>
-        <span>${totalStats.total} từ · ${state.vocabularyBooks.length} sổ · Thuộc ${totalStats.percent}%</span>
-        <div class="my-book-progress-track"><i style="width:${totalStats.percent}%"></i></div>
+      <div class="my-book-top">
+        <strong class="my-book-title">Tất cả sổ từ</strong>
+        <span class="my-book-meta">${totalStats.total} từ · ${state.vocabularyBooks.length} sổ · Thuộc ${totalStats.percent}%</span>
       </div>
+      <div class="my-book-progress-track"><i style="width:${totalStats.percent}%"></i></div>
     </button>
     ${bookCards}
     <button type="button" class="my-book-card my-book-add-tile" data-open-new-book-add>
-      <div class="my-book-icon">＋</div>
-      <div class="my-book-info">
-        <strong>Tạo sổ / Thêm từ</strong>
-        <span>Thủ công, File hoặc AI</span>
+      <div class="my-book-top">
+        <strong class="my-book-title">＋ Tạo sổ / Thêm từ</strong>
+        <span class="my-book-meta">Thủ công, File hoặc AI</span>
       </div>
     </button>`;
 }
@@ -405,12 +467,7 @@ function handleMyBooksClick(event) {
   }
   const selectCard = event.target.closest("[data-select-book]");
   if (selectCard) {
-    state.deckFilter = selectCard.dataset.selectBook || "";
-    state.vocabPage = 1;
-    state.cardIndex = 0;
-    resetQuiz();
-    renderVocabulary();
-    renderVocabularyBooks();
+    setActiveVocabBook(selectCard.dataset.selectBook || "");
   }
 }
 
@@ -424,6 +481,8 @@ async function createVocabularyBook(event) {
       const book = await api("/api/vocabulary/books", { method: "POST", body: JSON.stringify(values) });
       form.reset();
       state.deckFilter = book.name;
+      state.studyBook = book.name;
+      saveActiveVocabBook(book.name);
       await loadVocabulary(true);
       openVocabularyAdd("manual");
       toast("Đã tạo sổ từ mới.", "success");
@@ -459,8 +518,14 @@ async function deleteVocabularyBook(event) {
   await withButtonLoading(button, "", async () => {
     try {
       await api(`/api/vocabulary/books/${encodeURIComponent(book.id)}`, { method: "DELETE" });
-      if (state.deckFilter === book.name) state.deckFilter = "";
-      if (state.studyBook === book.name) state.studyBook = "";
+      if (state.deckFilter === book.name) {
+        state.deckFilter = "";
+        saveActiveVocabBook("");
+      }
+      if (state.studyBook === book.name) {
+        state.studyBook = "";
+        saveActiveVocabBook("");
+      }
       state.vocabPage = 1;
       await loadVocabulary(true);
       toast("Đã xóa sổ từ và các từ vựng trong sổ.", "success");
@@ -513,6 +578,8 @@ async function saveVocabulary(event) {
         })
       });
       state.deckFilter = setName;
+      state.studyBook = setName;
+      saveActiveVocabBook(setName);
       state.vocabPage = 1;
       formElement.querySelector("[name='japanese']").value = "";
       formElement.querySelector("[name='reading']").value = "";
@@ -603,7 +670,15 @@ function rebuildImportEntriesFromRaw(pending) {
   const exIdx = Number.isInteger(map.example) ? map.example : -1;
   const cell = (row, idx) => (idx >= 0 && idx < row.length ? (row[idx] || "").trim() : "");
 
+  const targetBook = ($("#import-preview-set-name")?.value || "").trim().toLowerCase();
   const seen = new Set();
+  if (targetBook && Array.isArray(state.vocabulary)) {
+    for (const item of state.vocabulary) {
+      if ((item.setName || "Từ vựng của tôi").trim().toLowerCase() === targetBook && item.japanese) {
+        seen.add(String(item.japanese).trim().toLowerCase());
+      }
+    }
+  }
   const entries = [];
   let dupes = 0;
 
@@ -953,6 +1028,8 @@ async function confirmVocabularyImport() {
         totalSkipped += Number(result.duplicatesSkipped) || 0;
       }
       state.deckFilter = setName;
+      state.studyBook = setName;
+      saveActiveVocabBook(setName);
       state.vocabPage = 1;
       closeImportPreview();
       $("#vocabulary-form")?.reset();
@@ -970,6 +1047,20 @@ async function confirmVocabularyImport() {
 
 function setVocabTab(tab) {
   state.vocabTab = tab;
+  // Preserve active book context from Sổ từ into Flashcard, Học & Luyện thi, and Trò chơi!
+  if (state.deckFilter && state.studyBook !== state.deckFilter) {
+    state.studyBook = state.deckFilter;
+    if (typeof fcSwipe !== "undefined") fcSwipe.bookKey = null;
+  } else if (!state.studyBook && (tab === "cards" || tab === "quiz") && state.vocabularyBooks.length) {
+    const firstNonEmpty = state.vocabularyBooks.find((b) => Number(b.entryCount) > 0) || state.vocabularyBooks[0];
+    if (firstNonEmpty) {
+      state.studyBook = firstNonEmpty.name;
+      state.deckFilter = firstNonEmpty.name;
+      saveActiveVocabBook(firstNonEmpty.name);
+      if (typeof fcSwipe !== "undefined") fcSwipe.bookKey = null;
+    }
+  }
+  renderBookSelectors();
   $("#view-vocabulary").classList.toggle("flashcard-mode", tab === "cards");
   $("#view-vocabulary").classList.toggle("quiz-mode", tab === "quiz");
   $("#view-vocabulary").classList.toggle("study-mode", tab === "study");
@@ -1117,6 +1208,8 @@ async function buildAiPreview(event) {
       });
 
       state.deckFilter = setName;
+      state.studyBook = setName;
+      saveActiveVocabBook(setName);
       state.vocabPage = 1;
       $("#ai-vocab-input").value = "";
       updateAiDetectedTermsPreview();
@@ -1151,6 +1244,9 @@ async function buildAiPreview(event) {
 }
 
 function bindVocabularyWorkspaceExtras() {
+  if (bindVocabularyWorkspaceExtras._bound) return;
+  bindVocabularyWorkspaceExtras._bound = true;
+
   document.addEventListener("click", (event) => {
     const modeBtn = event.target.closest("[data-book-mode-btn]");
     if (modeBtn) {
@@ -1285,6 +1381,37 @@ function bindVocabularyWorkspaceExtras() {
       startFlashcardWeakRound();
     } else if (event.target.closest("#fc-restart-all-btn")) {
       restartFlashcardFullRound();
+    } else if (event.target.closest("#fc-anki-toggle")) {
+      const btn = $("#fc-anki-toggle");
+      const bar = $("#fc-anki-actions");
+      if (btn && bar) {
+        const nextOpen = bar.hidden;
+        bar.hidden = !nextOpen;
+        btn.setAttribute("aria-expanded", String(nextOpen));
+        btn.textContent = nextOpen ? "⏰ Anki ▴" : "⏰ Anki ▾";
+      }
+    } else if (event.target.closest("#vocab-book-edit-close") || event.target.closest("#vocab-book-edit-cancel")) {
+      hideEditBookModal();
+    } else if (event.target === $("#vocab-book-edit-modal")) {
+      hideEditBookModal();
+    } else if (event.target.closest("#vocab-entry-edit-close") || event.target.closest("#vocab-entry-edit-cancel") || event.target.closest("#edit-word-cancel")) {
+      hideEditWordModal();
+    } else if (event.target === $("#vocab-entry-edit-modal")) {
+      hideEditWordModal();
+    } else if (event.target.closest("#edit-word-hv-suggest")) {
+      suggestEditWordHanViet();
+    } else if (event.target.closest("#edit-word-ai-example-btn")) {
+      generateAiExampleForEditModal();
+    } else if (event.target.closest("#manual-ai-example-btn")) {
+      generateAiExampleForManualAdd();
+    }
+  });
+
+  document.addEventListener("submit", (event) => {
+    if (event.target?.id === "vocab-book-edit-form") {
+      saveEditedBook(event);
+    } else if (event.target?.id === "vocab-entry-edit-form") {
+      saveEditedWord(event);
     }
   });
 
@@ -1307,22 +1434,6 @@ function bindVocabularyWorkspaceExtras() {
     }
   });
 
-  $("#vocab-book-edit-close")?.addEventListener("click", hideEditBookModal);
-  $("#vocab-book-edit-cancel")?.addEventListener("click", hideEditBookModal);
-  $("#vocab-book-edit-modal")?.addEventListener("click", (event) => {
-    if (event.target === $("#vocab-book-edit-modal")) hideEditBookModal();
-  });
-  $("#vocab-book-edit-form")?.addEventListener("submit", saveEditedBook);
-
-  $("#vocab-entry-edit-close")?.addEventListener("click", hideEditWordModal);
-  $("#vocab-entry-edit-cancel")?.addEventListener("click", hideEditWordModal);
-  $("#vocab-entry-edit-modal")?.addEventListener("click", (event) => {
-    if (event.target === $("#vocab-entry-edit-modal")) hideEditWordModal();
-  });
-  $("#vocab-entry-edit-form")?.addEventListener("submit", saveEditedWord);
-  $("#edit-word-hv-suggest")?.addEventListener("click", suggestEditWordHanViet);
-  $("#edit-word-ai-fill")?.addEventListener("click", autofillEditWordWithAi);
-
   document.addEventListener("keydown", (event) => {
     const vocabView = $("#view-vocabulary");
     if (!vocabView?.classList.contains("active") || state.vocabTab !== "cards") return;
@@ -1332,15 +1443,12 @@ function bindVocabularyWorkspaceExtras() {
     const active = document.activeElement;
     if (active && (["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName) || active.isContentEditable)) return;
 
-    if (event.key === "ArrowLeft") {
+    if (event.key === "ArrowLeft" || event.key === "1") {
       event.preventDefault();
       commitFlashcardSwipe("UNLEARNED");
-    } else if (event.key === "ArrowRight") {
+    } else if (event.key === "ArrowRight" || event.key === "2") {
       event.preventDefault();
       commitFlashcardSwipe("MASTERED");
-    } else if (event.key === "ArrowDown") {
-      event.preventDefault();
-      commitFlashcardSwipe("PARTIAL");
     } else if (event.key === "ArrowUp" || event.key === " " || event.code === "Space") {
       event.preventDefault();
       toggleFlashcardFlip();
@@ -1348,9 +1456,6 @@ function bindVocabularyWorkspaceExtras() {
       if (!fcSwipe.history.length) return;
       event.preventDefault();
       undoLastFlashcardSwipe();
-    } else if (event.key === "1" || event.key === "2" || event.key === "3") {
-      const statusMap = { "1": "UNLEARNED", "2": "PARTIAL", "3": "MASTERED" };
-      commitFlashcardSwipe(statusMap[event.key]);
     }
   });
 
@@ -1442,6 +1547,13 @@ function bindVocabularyWorkspaceExtras() {
     }
   });
 
+  $("#import-preview-set-name")?.addEventListener("input", () => {
+    if (state.pendingImport?.source === "file" && Array.isArray(state.pendingImport.rawRows)) {
+      rebuildImportEntriesFromRaw(state.pendingImport);
+      renderImportPreview();
+    }
+  });
+
   $("#ai-vocab-input")?.addEventListener("input", updateAiDetectedTermsPreview);
 
   const dropzone = $("#file-dropzone");
@@ -1465,7 +1577,7 @@ function bindVocabularyWorkspaceExtras() {
   }
 }
 
-document.addEventListener("DOMContentLoaded", bindVocabularyWorkspaceExtras);
+// Bound from app-core.js -> bindEvents() after loadPageFragments() completes.
 
 /* =====================================================================
    QUIZLET-STYLE 3D SWIPE FLASHCARD ENGINE (GPU TRANSFORM + OPTIMISTIC SYNC)
@@ -1562,24 +1674,21 @@ function bindFlashcardSwipeGesture() {
   const detectIntent = (dx, dy) => {
     const absX = Math.abs(dx);
     const absY = Math.abs(dy);
-    if (absX < 18 && dy < 18) return null;
-    if (dy > 0 && dy >= absX * 0.85) return "PARTIAL";
-    if (dx > 0 && absX > absY * 0.75) return "MASTERED";
-    if (dx < 0 && absX > absY * 0.75) return "UNLEARNED";
-    return null;
+    if (absX < 20 || absX <= absY * 0.7) return null;
+    return dx > 0 ? "MASTERED" : "UNLEARNED";
   };
 
   const paintDragFrame = () => {
     fcSwipe.rafId = null;
     if (!fcSwipe.dragging) return;
     const dx = fcSwipe.dx;
-    const dy = fcSwipe.dy;
-    const rot = Math.max(-18, Math.min(18, dx * 0.055));
+    const dy = fcSwipe.dy * 0.25;
+    const rot = Math.max(-16, Math.min(16, dx * 0.05));
     card.style.transform = `translate3d(${dx}px, ${dy}px, 0) rotate(${rot.toFixed(2)}deg)`;
 
-    const dist = Math.max(Math.abs(dx), Math.max(0, dy));
+    const dist = Math.abs(dx);
     const progress = Math.max(0, Math.min(1, dist / 95));
-    const intent = detectIntent(dx, dy);
+    const intent = detectIntent(dx, fcSwipe.dy);
 
     const st = stamp();
     if (st) {
@@ -1592,18 +1701,10 @@ function bindFlashcardSwipeGesture() {
         st.classList.add("is-unlearned");
         st.textContent = "✕ CHƯA THUỘC";
         st.style.opacity = String(progress);
-      } else if (intent === "PARTIAL") {
-        st.classList.add("is-partial");
-        st.textContent = "◐ SƠ SƠ";
-        st.style.opacity = String(progress);
       } else {
         st.style.opacity = "0";
       }
     }
-
-    gRight()?.classList.toggle("is-lit", intent === "MASTERED" && progress > 0.25);
-    gLeft()?.classList.toggle("is-lit", intent === "UNLEARNED" && progress > 0.25);
-    gDown()?.classList.toggle("is-lit", intent === "PARTIAL" && progress > 0.25);
 
     const nx = nextCard();
     if (nx && !nx.hidden) {
@@ -1617,7 +1718,7 @@ function bindFlashcardSwipeGesture() {
 
   card.addEventListener("pointerdown", (e) => {
     if (fcSwipe.animating || fcSwipe.roundCompleted) return;
-    if (e.target.closest("[data-fc-speak], [data-fc-star], [data-fc-edit-hanviet]")) return;
+    if (e.target.closest("[data-fc-speak], [data-fc-star], [data-fc-edit-hanviet], [data-fc-edit-card]")) return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
     const entries = getFlashcardDeck();
     if (!entries.length) return;
@@ -1690,20 +1791,16 @@ function commitFlashcardSwipe(masteryStatus) {
   const entry = entries[idx];
   if (!entry) return;
 
-  const prevStatus = (entry.masteryStatus || "UNLEARNED").toUpperCase();
-  const targetStatus = String(masteryStatus || "UNLEARNED").toUpperCase();
-  const exitClass = targetStatus === "MASTERED"
-    ? "is-exit-right"
-    : targetStatus === "PARTIAL"
-      ? "is-exit-down"
-      : "is-exit-left";
+  const prevStatus = (entry.masteryStatus || "UNLEARNED").toUpperCase() === "MASTERED" ? "MASTERED" : "UNLEARNED";
+  const targetStatus = String(masteryStatus || "UNLEARNED").toUpperCase() === "MASTERED" ? "MASTERED" : "UNLEARNED";
+  const exitClass = targetStatus === "MASTERED" ? "is-exit-right" : "is-exit-left";
 
   // Light up stamp immediately (for button / keyboard triggers too)
   const st = $("#fc-stamp");
   if (st) {
     st.classList.remove("is-mastered", "is-unlearned", "is-partial");
-    st.classList.add(targetStatus === "MASTERED" ? "is-mastered" : targetStatus === "PARTIAL" ? "is-partial" : "is-unlearned");
-    st.textContent = targetStatus === "MASTERED" ? "✓ THUỘC" : targetStatus === "PARTIAL" ? "◐ SƠ SƠ" : "✕ CHƯA THUỘC";
+    st.classList.add(targetStatus === "MASTERED" ? "is-mastered" : "is-unlearned");
+    st.textContent = targetStatus === "MASTERED" ? "✓ THUỘC" : "✕ CHƯA THUỘC";
     st.style.opacity = "1";
   }
 
@@ -1894,26 +1991,16 @@ function commitFlashcardAnkiRate(rating) {
   if (!entry) return;
 
   const normalized = String(rating || "GOOD").toUpperCase();
-  const targetStatus = normalized === "AGAIN"
-    ? "UNLEARNED"
-    : normalized === "HARD"
-      ? "PARTIAL"
-      : normalized === "EASY"
-        ? "MASTERED"
-        : (Math.max(0, Number(entry.srsReps) || 0) + 1 >= 2 ? "MASTERED" : "PARTIAL");
+  const targetStatus = (normalized === "GOOD" || normalized === "EASY") ? "MASTERED" : "UNLEARNED";
 
-  const prevStatus = (entry.masteryStatus || "UNLEARNED").toUpperCase();
-  const exitClass = targetStatus === "MASTERED"
-    ? "is-exit-right"
-    : targetStatus === "PARTIAL"
-      ? "is-exit-down"
-      : "is-exit-left";
+  const prevStatus = (entry.masteryStatus || "UNLEARNED").toUpperCase() === "MASTERED" ? "MASTERED" : "UNLEARNED";
+  const exitClass = targetStatus === "MASTERED" ? "is-exit-right" : "is-exit-left";
 
   const st = $("#fc-stamp");
   if (st) {
     st.classList.remove("is-mastered", "is-unlearned", "is-partial");
-    st.classList.add(targetStatus === "MASTERED" ? "is-mastered" : targetStatus === "PARTIAL" ? "is-partial" : "is-unlearned");
-    st.textContent = normalized === "AGAIN" ? "↺ LẠI" : normalized === "HARD" ? "◐ KHÓ" : normalized === "EASY" ? "⚡ DỄ" : "✓ TỐT";
+    st.classList.add(targetStatus === "MASTERED" ? "is-mastered" : "is-unlearned");
+    st.textContent = normalized === "AGAIN" ? "↺ LẠI" : normalized === "HARD" ? "✕ KHÓ" : normalized === "EASY" ? "⚡ DỄ" : "✓ TỐT";
     st.style.opacity = "1";
   }
 
@@ -2043,9 +2130,9 @@ function renderFlashcard() {
     if ($("#fc-sum-unlearned")) $("#fc-sum-unlearned").textContent = String(stats.unlearned || 0);
     const weakBtn = $("#fc-review-weak-btn");
     if (weakBtn) {
-      const weakCount = (stats.unlearned || 0) + (stats.partial || 0);
+      const weakCount = stats.unlearned || 0;
       weakBtn.hidden = weakCount === 0;
-      weakBtn.textContent = `↻ Ôn tiếp ${weakCount} từ chưa thuộc & sơ sơ`;
+      weakBtn.textContent = `↻ Ôn tiếp ${weakCount} từ chưa thuộc`;
     }
     if (controlsBar) controlsBar.hidden = true;
     if (ankiBar) ankiBar.hidden = true;
@@ -2055,11 +2142,15 @@ function renderFlashcard() {
   if (stage) stage.hidden = false;
   if (summaryCard) summaryCard.hidden = true;
   if (controlsBar) controlsBar.hidden = false;
-  if (ankiBar) ankiBar.hidden = false;
+  const ankiToggle = $("#fc-anki-toggle");
+  if (ankiBar && ankiToggle) {
+    ankiBar.hidden = ankiToggle.getAttribute("aria-expanded") !== "true";
+  }
 
   state.cardIndex = Math.max(0, Math.min(state.cardIndex, entries.length - 1));
   const entry = entries[state.cardIndex];
-  const status = (entry.masteryStatus || "UNLEARNED").toUpperCase();
+  const isMastered = (entry.masteryStatus || "UNLEARNED").toUpperCase() === "MASTERED";
+  const status = isMastered ? "MASTERED" : "UNLEARNED";
   const pct = Math.round(((state.cardIndex + 1) / entries.length) * 100);
   if (progressFill) progressFill.style.width = `${pct}%`;
 
@@ -2110,8 +2201,8 @@ function renderFlashcard() {
 
   const statusBadge = $("#fc-status-badge");
   if (statusBadge) {
-    statusBadge.className = `fc-status-dot ${status === "MASTERED" ? "is-mastered" : status === "PARTIAL" ? "is-partial" : "is-unlearned"}`;
-    statusBadge.textContent = status === "MASTERED" ? "✓ Đã thuộc" : status === "PARTIAL" ? "◐ Thuộc sơ sơ" : "Chưa thuộc";
+    statusBadge.className = `fc-status-dot ${isMastered ? "is-mastered" : "is-unlearned"}`;
+    statusBadge.textContent = isMastered ? "✓ Đã thuộc" : "Chưa thuộc";
   }
 
   // Next-card peek stack preview
@@ -2369,9 +2460,11 @@ async function saveEditedBook(event) {
       const resolvedOld = updated.oldName || oldName;
       if (resolvedOld && state.deckFilter === resolvedOld) {
         state.deckFilter = updated.name;
+        saveActiveVocabBook(updated.name);
       }
       if (resolvedOld && state.studyBook === resolvedOld) {
         state.studyBook = updated.name;
+        saveActiveVocabBook(updated.name);
       }
       if (resolvedOld) {
         state.vocabulary.forEach((entry) => {
@@ -2447,40 +2540,75 @@ function suggestEditWordHanViet() {
   toast(`Đã gợi ý âm Hán Việt: ${hv}`, "success", 2000);
 }
 
-async function autofillEditWordWithAi() {
-  const jp = ($("#edit-word-japanese")?.value || "").trim();
-  if (!jp) return toast("Hãy nhập từ tiếng Nhật trước.", "error");
-  const reading = ($("#edit-word-reading")?.value || "").trim();
-  const vietnamese = ($("#edit-word-vietnamese")?.value || "").trim();
-  const example = ($("#edit-word-example")?.value || "").trim();
+function syncWalletCoinsDisplay(pointsBalance) {
+  if (typeof pointsBalance !== "number" || Number.isNaN(pointsBalance)) return;
+  if ($("#topbar-points-value")) $("#topbar-points-value").textContent = String(pointsBalance);
+  if ($("#rewards-tab-points")) $("#rewards-tab-points").textContent = String(pointsBalance);
+  if ($("#game-reward-points")) $("#game-reward-points").textContent = `🪙 ${pointsBalance}`;
+}
 
-  await withButtonLoading($("#edit-word-ai-fill"), "Đang gợi ý…", async () => {
+async function runAiExampleGeneration({ japanese, reading, vietnamese, entryId, triggerBtn, onFilled }) {
+  const jp = (japanese || "").trim();
+  if (!jp) {
+    toast("Hãy nhập từ tiếng Nhật trước khi nhờ AI tạo câu ví dụ.", "error");
+    return;
+  }
+  await withButtonLoading(triggerBtn, "Đang tạo ví dụ…", async () => {
     try {
-      const response = await api("/api/ai/vocabulary/enrich", {
+      const res = await api("/api/vocabulary/ai/generate-example", {
         method: "POST",
         body: JSON.stringify({
-          entries: [{ japanese: jp, reading, vietnamese, example }]
+          japanese: jp,
+          reading: (reading || "").trim(),
+          vietnamese: (vietnamese || "").trim(),
+          entryId: entryId || null
         })
       });
-      const item = response.entries?.[0];
-      if (!item) throw new Error("AI chưa trả về gợi ý cho từ này.");
-
-      if (!$("#edit-word-reading").value.trim() && item.reading) {
-        $("#edit-word-reading").value = item.reading;
-      }
-      if (!$("#edit-word-hanviet").value.trim() && typeof window.kotobaLookupHanViet === "function") {
-        const hv = window.kotobaLookupHanViet(jp);
-        if (hv) $("#edit-word-hanviet").value = hv;
-      }
-      if (!$("#edit-word-vietnamese").value.trim() && item.vietnamese) {
-        $("#edit-word-vietnamese").value = item.vietnamese;
-      }
-      if (!$("#edit-word-example").value.trim() && item.example) {
-        $("#edit-word-example").value = item.example;
-      }
-      toast("✦ Đã bổ sung gợi ý còn thiếu — kiểm tra lại rồi bấm Lưu card!", "success", 3200);
+      onFilled?.(res);
+      syncWalletCoinsDisplay(res.pointsBalance);
+      window.refreshDashboardStats?.({ triggerCelebration: false });
+      toast(`✦ AI đã tạo câu ví dụ (−${res.coinsSpent || 100} xu · Còn ${res.pointsBalance} xu)`, "success", 3600);
     } catch (error) {
-      toast(error.message || "Không thể gọi AI bổ sung.", "error");
+      toast(error.message || "Không thể tạo câu ví dụ bằng AI.", "error", 4500);
+    }
+  });
+}
+
+async function generateAiExampleForManualAdd() {
+  const form = $("#vocabulary-form");
+  if (!form) return;
+  const jpInput = form.querySelector("[name='japanese']");
+  const readInput = form.querySelector("[name='reading']");
+  const hvInput = form.querySelector("[name='hanViet']");
+  const viInput = form.querySelector("[name='vietnamese']");
+  const exInput = form.querySelector("[name='example']");
+  await runAiExampleGeneration({
+    japanese: jpInput?.value,
+    reading: readInput?.value,
+    vietnamese: viInput?.value,
+    triggerBtn: $("#manual-ai-example-btn"),
+    onFilled: (res) => {
+      if (exInput && res.example) exInput.value = res.example;
+      if (readInput && !readInput.value.trim() && res.reading) readInput.value = res.reading;
+      if (hvInput && !hvInput.value.trim() && res.hanViet) hvInput.value = res.hanViet;
+      if (viInput && !viInput.value.trim() && res.vietnamese) viInput.value = res.vietnamese;
+    }
+  });
+}
+
+async function generateAiExampleForEditModal() {
+  const id = $("#edit-word-id")?.value;
+  await runAiExampleGeneration({
+    japanese: $("#edit-word-japanese")?.value,
+    reading: $("#edit-word-reading")?.value,
+    vietnamese: $("#edit-word-vietnamese")?.value,
+    entryId: id ? Number(id) : null,
+    triggerBtn: $("#edit-word-ai-example-btn"),
+    onFilled: (res) => {
+      if ($("#edit-word-example") && res.example) $("#edit-word-example").value = res.example;
+      if ($("#edit-word-reading") && !$("#edit-word-reading").value.trim() && res.reading) $("#edit-word-reading").value = res.reading;
+      if ($("#edit-word-hanviet") && !$("#edit-word-hanviet").value.trim() && res.hanViet) $("#edit-word-hanviet").value = res.hanViet;
+      if ($("#edit-word-vietnamese") && !$("#edit-word-vietnamese").value.trim() && res.vietnamese) $("#edit-word-vietnamese").value = res.vietnamese;
     }
   });
 }
@@ -2516,6 +2644,8 @@ async function saveEditedWord(event) {
       });
       if (state.deckFilter && updated.setName && state.deckFilter !== updated.setName) {
         state.deckFilter = updated.setName;
+        state.studyBook = updated.setName;
+        saveActiveVocabBook(updated.setName);
       }
       await loadVocabulary(true);
       if (typeof renderQuiz === "function") renderQuiz();
