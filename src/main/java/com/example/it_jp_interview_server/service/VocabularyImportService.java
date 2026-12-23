@@ -65,10 +65,15 @@ public class VocabularyImportService {
 
     private final VocabularyEntryRepository vocabularyRepository;
     private final AiAnalysisService aiAnalysisService;
+    private final VocabularyBulkJdbcService bulkJdbcService;
 
-    public VocabularyImportService(VocabularyEntryRepository vocabularyRepository, AiAnalysisService aiAnalysisService) {
+    public VocabularyImportService(
+            VocabularyEntryRepository vocabularyRepository,
+            AiAnalysisService aiAnalysisService,
+            VocabularyBulkJdbcService bulkJdbcService) {
         this.vocabularyRepository = vocabularyRepository;
         this.aiAnalysisService = aiAnalysisService;
+        this.bulkJdbcService = bulkJdbcService;
     }
 
     public ImportResult previewFile(Long userId, MultipartFile file, String setName, boolean useAi) throws IOException {
@@ -191,13 +196,11 @@ public class VocabularyImportService {
     public ImportResult importFile(Long userId, MultipartFile file, String setName, boolean useAi) throws IOException {
         ImportResult preview = previewFile(userId, file, setName, useAi);
         List<VocabularyEntry> all = preview.entries();
-        List<VocabularyEntry> savedEntries = new ArrayList<>(all.size());
-        for (int start = 0; start < all.size(); start += 500) {
-            List<VocabularyEntry> chunk = all.subList(start, Math.min(all.size(), start + 500));
-            savedEntries.addAll(vocabularyRepository.saveAll(chunk));
+        if (!all.isEmpty()) {
+            bulkJdbcService.bulkInsertEntries(all);
         }
         return new ImportResult(
-                savedEntries, preview.duplicatesSkipped(), preview.rawHeaders(), preview.rawRows(),
+                all, preview.duplicatesSkipped(), preview.rawHeaders(), preview.rawRows(),
                 preview.hasHeader(), preview.columnMapping(), preview.detectionSource(), preview.delimiterLabel()
         );
     }

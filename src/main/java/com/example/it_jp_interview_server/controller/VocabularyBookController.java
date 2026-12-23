@@ -9,6 +9,7 @@ import com.example.it_jp_interview_server.repository.VocabularyEntryRepository;
 import com.example.it_jp_interview_server.service.NotificationService;
 import com.example.it_jp_interview_server.service.SessionUserService;
 import com.example.it_jp_interview_server.service.VocabularyBookService;
+import com.example.it_jp_interview_server.service.VocabularyBulkJdbcService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -39,6 +41,7 @@ public class VocabularyBookController extends ApiControllerSupport {
     private final VocabularyEntryRepository vocabularyRepository;
     private final VocabularyBookService bookService;
     private final NotificationService notificationService;
+    private final VocabularyBulkJdbcService bulkJdbcService;
 
     public VocabularyBookController(
             SessionUserService sessionUserService,
@@ -46,13 +49,15 @@ public class VocabularyBookController extends ApiControllerSupport {
             VocabularyBookRepository bookRepository,
             VocabularyEntryRepository vocabularyRepository,
             VocabularyBookService bookService,
-            NotificationService notificationService) {
+            NotificationService notificationService,
+            VocabularyBulkJdbcService bulkJdbcService) {
         super(sessionUserService);
         this.userRepository = userRepository;
         this.bookRepository = bookRepository;
         this.vocabularyRepository = vocabularyRepository;
         this.bookService = bookService;
         this.notificationService = notificationService;
+        this.bulkJdbcService = bulkJdbcService;
     }
 
     @GetMapping("/api/vocabulary/books")
@@ -84,6 +89,50 @@ public class VocabularyBookController extends ApiControllerSupport {
         }
         book = bookRepository.save(book);
         return ResponseEntity.ok(bookService.bookSummary(book, user.getDisplayName(), 0));
+    }
+
+    @PutMapping("/api/vocabulary/books/{id}")
+    @Transactional
+    public ResponseEntity<?> updateVocabularyBook(
+            @PathVariable Long id,
+            @RequestBody Map<String, Object> body,
+            HttpServletRequest request) {
+        AppUser user = requireUser(request);
+        VocabularyBook book = bookRepository.findByIdAndUserId(id, user.getId()).orElse(null);
+        if (book == null) {
+            return error(HttpStatus.NOT_FOUND, "Không tìm thấy sổ từ.");
+        }
+        if (body == null) {
+            return error(HttpStatus.BAD_REQUEST, "Dữ liệu cập nhật sổ từ không hợp lệ.");
+        }
+
+        String oldName = book.getName();
+        String newName = body.containsKey("name")
+                ? limit(body.get("name") == null ? "" : String.valueOf(body.get("name")), 100)
+                : oldName;
+        if (newName.isBlank()) {
+            return error(HttpStatus.BAD_REQUEST, "Tên sổ từ không được để trống.");
+        }
+        if (!newName.equalsIgnoreCase(oldName)
+                && bookRepository.findByUserIdAndNameIgnoreCase(user.getId(), newName).isPresent()) {
+            return error(HttpStatus.CONFLICT, "Bạn đã có sổ từ cùng tên.");
+        }
+
+        int updatedEntries = 0;
+        if (!newName.equals(oldName)) {
+            updatedEntries = vocabularyRepository.renameSetEntries(user.getId(), oldName, newName);
+            book.setName(newName);
+        }
+        if (body.containsKey("description")) {
+            book.setDescription(limit(body.get("description") == null ? "" : String.valueOf(body.get("description")), 500));
+        }
+        book = bookRepository.save(book);
+
+        VocabularyBookService.MasteryStats stats = bookService.masteryStatsByBook(user.getId()).get(book.getName());
+        Map<String, Object> summary = bookService.bookSummary(book, user.getDisplayName(), stats);
+        summary.put("oldName", oldName);
+        summary.put("updatedEntries", updatedEntries);
+        return ResponseEntity.ok(summary);
     }
 
     @DeleteMapping("/api/vocabulary/books/{id}")
@@ -177,7 +226,7 @@ public class VocabularyBookController extends ApiControllerSupport {
         }
         String author = userRepository.findById(book.getUserId())
                 .map(AppUser::getDisplayName).orElse("Người học Kotoba");
-        List<VocabularyEntry> entries = vocabularyRepository.findAllByUserIdAndSetNameIgnoreCaseOrderByCreatedAtDesc(
+        List<VocabularyBulkJdbcService.VocabularyRowDto> entries = bulkJdbcService.findSetFastByUserIdAndSetNameIgnoreCase(
                 book.getUserId(), book.getName());
         int authorPublicBookCount = bookRepository.findAllByUserIdAndIsPublicTrueOrderByCreatedAtDesc(book.getUserId()).size();
 
@@ -217,21 +266,23 @@ public class VocabularyBookController extends ApiControllerSupport {
         savedBook.setSourceBookId(sourceBook.getId());
         savedBook = bookRepository.save(savedBook);
 
-        List<VocabularyEntry> sourceEntries = vocabularyRepository.findAllByUserIdAndSetNameIgnoreCaseOrderByCreatedAtDesc(
+        List<VocabularyBulkJdbcService.VocabularyRowDto> sourceEntries = bulkJdbcService.findSetFastByUserIdAndSetNameIgnoreCase(
                 sourceBook.getUserId(), sourceBook.getName());
-        int copiedCount = 0;
-        for (VocabularyEntry entry : sourceEntries) {
-            if (vocabularyRepository.existsByUserIdAndJapaneseIgnoreCase(user.getId(), entry.getJapanese())) {
+        Set<String> seenWords = new HashSet<>(vocabularyRepository.findNormalizedJapaneseByUserId(user.getId()));
+        List<VocabularyEntry> toCopy = new java.util.ArrayList<>(sourceEntries.size());
+        for (VocabularyBulkJdbcService.VocabularyRowDto entry : sourceEntries) {
+            if (entry.japanese() == null || entry.japanese().isBlank()) continue;
+            if (!seenWords.add(entry.japanese().trim().toLowerCase(Locale.ROOT))) {
                 continue;
             }
             VocabularyEntry copied = new VocabularyEntry(
-                    user.getId(), entry.getJapanese(), copyName, entry.getReading(), entry.getVietnamese(), entry.getExample());
-            if (entry.getHanViet() != null && !entry.getHanViet().isBlank()) {
-                copied.setHanViet(entry.getHanViet());
+                    user.getId(), entry.japanese(), copyName, entry.reading(), entry.vietnamese(), entry.example());
+            if (entry.hanViet() != null && !entry.hanViet().isBlank()) {
+                copied.setHanViet(entry.hanViet());
             }
-            vocabularyRepository.save(copied);
-            copiedCount++;
+            toCopy.add(copied);
         }
+        int copiedCount = bulkJdbcService.bulkInsertEntries(toCopy);
 
         boolean countedAsOtherUser = !sourceBook.getUserId().equals(user.getId());
         long updatedUsageCount = sourceBook.getUsageCount();

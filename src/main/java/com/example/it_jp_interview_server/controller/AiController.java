@@ -163,9 +163,7 @@ public class AiController extends ApiControllerSupport {
         requireUser(request);
         if (body == null) return error(HttpStatus.BAD_REQUEST, "Dữ liệu từ vựng không hợp lệ.");
         try {
-            List<Map<String, String>> entries = openAiService.isOpenAiConfigured()
-                    ? openAiService.enrichVocabulary(body.get("entries"))
-                    : aiAnalysisService.enrichVocabulary(body.get("entries"));
+            List<Map<String, String>> entries = openAiService.enrichVocabulary(body.get("entries"));
             return ResponseEntity.ok(Map.of("entries", entries));
         } catch (IllegalArgumentException ex) {
             return error(HttpStatus.BAD_REQUEST, ex.getMessage());

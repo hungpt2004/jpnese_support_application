@@ -79,6 +79,9 @@ function renderBookMasteryBanner(bookEntries) {
   const partialW = stats.total ? (stats.partial * 100) / stats.total : 0;
   const starredCount = bookEntries.filter((entry) => Boolean(entry.starred)).length;
   const dueCount = bookEntries.filter((entry) => typeof window.kotobaAnkiBucket === "function" && window.kotobaAnkiBucket(entry) === "due").length;
+  const currentBook = state.deckFilter
+    ? state.vocabularyBooks.find((b) => b.name === state.deckFilter)
+    : null;
   const title = state.deckFilter ? `Tiến độ ghi nhớ sổ “${state.deckFilter}”` : "Tổng tiến độ ghi nhớ tất cả sổ từ";
 
   banner.hidden = false;
@@ -88,7 +91,10 @@ function renderBookMasteryBanner(bookEntries) {
         <strong>${escapeHtml(title)}</strong>
         <small>${stats.mastered} thuộc (100%) · ${stats.partial} sơ sơ (50%) · ${stats.unlearned} chưa thuộc (0%) / ${stats.total} từ</small>
       </div>
-      <div class="mastery-percent-badge">${stats.percent}%</div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        ${currentBook ? `<button type="button" class="mastery-book-rename-btn" data-book-edit="${currentBook.id}" title="Đổi tên & mô tả sổ từ này">✎ Sửa tên sổ</button>` : ""}
+        <div class="mastery-percent-badge">${stats.percent}%</div>
+      </div>
     </div>
     <div class="mastery-stacked-track" role="progressbar" aria-valuenow="${stats.percent}" aria-valuemin="0" aria-valuemax="100">
       <span class="bar-mastered" style="width:${masteredW.toFixed(1)}%"></span>
@@ -174,6 +180,7 @@ function renderVocabulary() {
         <div class="vocab-card-foot">
           <div class="word-actions">
             <button type="button" class="word-mini-btn" title="Phát âm tiếng Nhật" data-speak-word="${escapeHtml(entry.japanese)}">🔊 Nghe</button>
+            <button type="button" class="word-mini-btn word-edit-btn" title="Sửa từ, nghĩa Việt, Hán Việt, câu ví dụ" data-edit-word="${entry.id}">✎ Sửa</button>
             <button type="button" class="word-ai-button" title="Phân tích từ này bằng AI" data-analyze-word="${entry.id}">✦ AI</button>
             <button type="button" class="word-mini-btn" title="Tra từ điển" data-lookup="${escapeHtml(entry.japanese)}">⌕ Tra</button>
           </div>
@@ -326,6 +333,7 @@ function renderVocabularyBooks() {
         <button type="button" class="book-visibility ${book.isPublic ? "is-public" : ""}" data-book-visibility="${book.id}" aria-pressed="${book.isPublic}" title="${book.isPublic ? "Đang mở công khai trong Cộng đồng" : "Bật công khai để chia sẻ với cộng đồng"}">
           <span>${book.isPublic ? "◎" : "◉"}</span>${book.isPublic ? "Công khai" : "Riêng tư"}
         </button>
+        <button type="button" class="book-edit" data-book-edit="${book.id}" title="Sửa tên &amp; mô tả sổ từ" aria-label="Sửa sổ ${escapeHtml(book.name)}">✎</button>
         <button type="button" class="book-delete" data-book-delete="${book.id}" aria-label="Xóa sổ ${escapeHtml(book.name)}">×</button>
       </article>`;
   }).join("");
@@ -377,6 +385,12 @@ async function updateVocabularyMastery(entryId, masteryStatus) {
 function handleMyBooksClick(event) {
   if (event.target.closest("[data-book-visibility]")) {
     updateBookVisibility(event);
+    return;
+  }
+  const editBookBtn = event.target.closest("[data-book-edit]");
+  if (editBookBtn) {
+    event.stopPropagation();
+    openEditBookModal(editBookBtn.dataset.bookEdit);
     return;
   }
   if (event.target.closest("[data-book-delete]")) {
@@ -920,7 +934,7 @@ async function confirmVocabularyImport() {
     return;
   }
   const button = $("#import-confirm");
-  const BATCH_SIZE = 500;
+  const BATCH_SIZE = 1500;
   await withButtonLoading(button, "Đang lưu vào sổ…", async () => {
     try {
       let totalImported = 0;
@@ -933,7 +947,7 @@ async function confirmVocabularyImport() {
         }
         const result = await api("/api/vocabulary/import/confirm", {
           method: "POST",
-          body: JSON.stringify({ setName, entries: chunk })
+          body: JSON.stringify({ setName, entries: chunk, compact: true })
         });
         totalImported += Number(result.imported) || 0;
         totalSkipped += Number(result.duplicatesSkipped) || 0;
@@ -1212,11 +1226,31 @@ function bindVocabularyWorkspaceExtras() {
       return;
     }
 
+    const fcEditCardBtn = event.target.closest("[data-fc-edit-card]");
+    if (fcEditCardBtn) {
+      event.stopPropagation();
+      const current = getFlashcardDeck()[state.cardIndex];
+      if (current) openEditWordModal(current.id);
+      return;
+    }
+
+    const editWordBtn = event.target.closest("[data-edit-word]");
+    if (editWordBtn) {
+      openEditWordModal(editWordBtn.dataset.editWord);
+      return;
+    }
+
+    const bannerBookEditBtn = event.target.closest("#book-mastery-banner [data-book-edit]");
+    if (bannerBookEditBtn) {
+      openEditBookModal(bannerBookEditBtn.dataset.bookEdit);
+      return;
+    }
+
     const fcEditHvBtn = event.target.closest("[data-fc-edit-hanviet]");
     if (fcEditHvBtn) {
       event.stopPropagation();
       const current = getFlashcardDeck()[state.cardIndex];
-      if (current) window.kotobaEditVocabHanViet?.(current.id);
+      if (current) openEditWordModal(current.id, "hanViet");
       return;
     }
 
@@ -1257,6 +1291,14 @@ function bindVocabularyWorkspaceExtras() {
   document.addEventListener("fullscreenchange", syncFlashcardFullscreenBtn);
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
+      if ($("#vocab-book-edit-modal") && !$("#vocab-book-edit-modal").hidden) {
+        hideEditBookModal();
+        return;
+      }
+      if ($("#vocab-entry-edit-modal") && !$("#vocab-entry-edit-modal").hidden) {
+        hideEditWordModal();
+        return;
+      }
       const panel = $("#flashcard-panel");
       if (panel?.classList.contains("is-flashcard-fullscreen")) {
         panel.classList.remove("is-flashcard-fullscreen");
@@ -1265,10 +1307,28 @@ function bindVocabularyWorkspaceExtras() {
     }
   });
 
+  $("#vocab-book-edit-close")?.addEventListener("click", hideEditBookModal);
+  $("#vocab-book-edit-cancel")?.addEventListener("click", hideEditBookModal);
+  $("#vocab-book-edit-modal")?.addEventListener("click", (event) => {
+    if (event.target === $("#vocab-book-edit-modal")) hideEditBookModal();
+  });
+  $("#vocab-book-edit-form")?.addEventListener("submit", saveEditedBook);
+
+  $("#vocab-entry-edit-close")?.addEventListener("click", hideEditWordModal);
+  $("#vocab-entry-edit-cancel")?.addEventListener("click", hideEditWordModal);
+  $("#vocab-entry-edit-modal")?.addEventListener("click", (event) => {
+    if (event.target === $("#vocab-entry-edit-modal")) hideEditWordModal();
+  });
+  $("#vocab-entry-edit-form")?.addEventListener("submit", saveEditedWord);
+  $("#edit-word-hv-suggest")?.addEventListener("click", suggestEditWordHanViet);
+  $("#edit-word-ai-fill")?.addEventListener("click", autofillEditWordWithAi);
+
   document.addEventListener("keydown", (event) => {
     const vocabView = $("#view-vocabulary");
     if (!vocabView?.classList.contains("active") || state.vocabTab !== "cards") return;
     if ($("#auth-modal") && !$("#auth-modal").hidden) return;
+    if ($("#vocab-book-edit-modal") && !$("#vocab-book-edit-modal").hidden) return;
+    if ($("#vocab-entry-edit-modal") && !$("#vocab-entry-edit-modal").hidden) return;
     const active = document.activeElement;
     if (active && (["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName) || active.isContentEditable)) return;
 
@@ -2264,3 +2324,208 @@ async function analyzeVocabularyEntry(button) {
     }
   });
 }
+
+function openEditBookModal(bookId) {
+  const book = state.vocabularyBooks.find((item) => String(item.id) === String(bookId));
+  if (!book) return toast("Không tìm thấy sổ từ cần sửa.", "error");
+  const modal = $("#vocab-book-edit-modal");
+  if (!modal) return;
+  $("#edit-book-id").value = book.id;
+  $("#edit-book-name").value = book.name || "";
+  $("#edit-book-description").value = book.description || "";
+  modal.hidden = false;
+  setTimeout(() => {
+    const input = $("#edit-book-name");
+    input?.focus();
+    input?.select();
+  }, 30);
+}
+
+function hideEditBookModal() {
+  const modal = $("#vocab-book-edit-modal");
+  if (modal) modal.hidden = true;
+}
+
+async function saveEditedBook(event) {
+  event.preventDefault();
+  const id = $("#edit-book-id")?.value;
+  const name = ($("#edit-book-name")?.value || "").trim();
+  const description = ($("#edit-book-description")?.value || "").trim();
+  if (!id || !name) {
+    toast("Tên sổ từ không được để trống.", "error");
+    $("#edit-book-name")?.focus();
+    return;
+  }
+
+  const prevBook = state.vocabularyBooks.find((b) => String(b.id) === String(id));
+  const oldName = prevBook?.name || "";
+
+  await withButtonLoading($("#vocab-book-edit-save"), "Đang lưu…", async () => {
+    try {
+      const updated = await api(`/api/vocabulary/books/${encodeURIComponent(id)}`, {
+        method: "PUT",
+        body: JSON.stringify({ name, description })
+      });
+      const resolvedOld = updated.oldName || oldName;
+      if (resolvedOld && state.deckFilter === resolvedOld) {
+        state.deckFilter = updated.name;
+      }
+      if (resolvedOld && state.studyBook === resolvedOld) {
+        state.studyBook = updated.name;
+      }
+      if (resolvedOld) {
+        state.vocabulary.forEach((entry) => {
+          if ((entry.setName || "Từ vựng của tôi") === resolvedOld) {
+            entry.setName = updated.name;
+          }
+        });
+      }
+      await loadVocabulary(true);
+      if (typeof renderQuiz === "function") renderQuiz();
+      if (state.vocabTab === "study" && typeof renderStudio === "function") renderStudio();
+      hideEditBookModal();
+      toast(`Đã cập nhật tên sổ từ thành “${updated.name}”.`, "success");
+    } catch (error) {
+      toast(error.message || "Không thể sửa tên sổ từ.", "error");
+    }
+  });
+}
+
+function openEditWordModal(entryId, focusField = "") {
+  const entry = state.vocabulary.find((item) => String(item.id) === String(entryId));
+  if (!entry) return toast("Không tìm thấy card từ vựng cần sửa.", "error");
+  const modal = $("#vocab-entry-edit-modal");
+  if (!modal) return;
+
+  $("#edit-word-id").value = entry.id;
+  $("#edit-word-japanese").value = entry.japanese || "";
+  $("#edit-word-reading").value = entry.reading || "";
+  $("#edit-word-hanviet").value = entry.hanViet || "";
+  $("#edit-word-vietnamese").value = entry.vietnamese || "";
+  $("#edit-word-example").value = entry.example || "";
+
+  const setSelect = $("#edit-word-set");
+  if (setSelect) {
+    const currentSet = entry.setName || "Từ vựng của tôi";
+    const bookNames = [...new Set([
+      currentSet,
+      ...state.vocabularyBooks.map((b) => b.name).filter(Boolean)
+    ])];
+    setSelect.innerHTML = bookNames
+      .map((name) => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`)
+      .join("");
+    setSelect.value = currentSet;
+  }
+
+  modal.hidden = false;
+  setTimeout(() => {
+    if (focusField === "hanViet") {
+      $("#edit-word-hanviet")?.focus();
+    } else if (!entry.vietnamese) {
+      $("#edit-word-vietnamese")?.focus();
+    } else {
+      $("#edit-word-japanese")?.focus();
+    }
+  }, 30);
+}
+
+function hideEditWordModal() {
+  const modal = $("#vocab-entry-edit-modal");
+  if (modal) modal.hidden = true;
+}
+
+function suggestEditWordHanViet() {
+  const jp = ($("#edit-word-japanese")?.value || "").trim();
+  if (!jp) return toast("Hãy nhập từ tiếng Nhật trước.", "error");
+  const hv = typeof window.kotobaLookupHanViet === "function" ? window.kotobaLookupHanViet(jp) : "";
+  if (!hv) {
+    toast("Từ này không chứa Kanji có âm Hán Việt gợi ý sẵn.", "info");
+    $("#edit-word-hanviet")?.focus();
+    return;
+  }
+  $("#edit-word-hanviet").value = hv;
+  toast(`Đã gợi ý âm Hán Việt: ${hv}`, "success", 2000);
+}
+
+async function autofillEditWordWithAi() {
+  const jp = ($("#edit-word-japanese")?.value || "").trim();
+  if (!jp) return toast("Hãy nhập từ tiếng Nhật trước.", "error");
+  const reading = ($("#edit-word-reading")?.value || "").trim();
+  const vietnamese = ($("#edit-word-vietnamese")?.value || "").trim();
+  const example = ($("#edit-word-example")?.value || "").trim();
+
+  await withButtonLoading($("#edit-word-ai-fill"), "Đang gợi ý…", async () => {
+    try {
+      const response = await api("/api/ai/vocabulary/enrich", {
+        method: "POST",
+        body: JSON.stringify({
+          entries: [{ japanese: jp, reading, vietnamese, example }]
+        })
+      });
+      const item = response.entries?.[0];
+      if (!item) throw new Error("AI chưa trả về gợi ý cho từ này.");
+
+      if (!$("#edit-word-reading").value.trim() && item.reading) {
+        $("#edit-word-reading").value = item.reading;
+      }
+      if (!$("#edit-word-hanviet").value.trim() && typeof window.kotobaLookupHanViet === "function") {
+        const hv = window.kotobaLookupHanViet(jp);
+        if (hv) $("#edit-word-hanviet").value = hv;
+      }
+      if (!$("#edit-word-vietnamese").value.trim() && item.vietnamese) {
+        $("#edit-word-vietnamese").value = item.vietnamese;
+      }
+      if (!$("#edit-word-example").value.trim() && item.example) {
+        $("#edit-word-example").value = item.example;
+      }
+      toast("✦ Đã bổ sung gợi ý còn thiếu — kiểm tra lại rồi bấm Lưu card!", "success", 3200);
+    } catch (error) {
+      toast(error.message || "Không thể gọi AI bổ sung.", "error");
+    }
+  });
+}
+
+async function saveEditedWord(event) {
+  event.preventDefault();
+  const id = $("#edit-word-id")?.value;
+  const japanese = ($("#edit-word-japanese")?.value || "").trim();
+  const reading = ($("#edit-word-reading")?.value || "").trim();
+  const hanViet = ($("#edit-word-hanviet")?.value || "").trim();
+  const vietnamese = ($("#edit-word-vietnamese")?.value || "").trim();
+  const example = ($("#edit-word-example")?.value || "").trim();
+  const setName = ($("#edit-word-set")?.value || "").trim();
+
+  if (!id || !japanese) {
+    toast("Từ tiếng Nhật không được để trống.", "error");
+    $("#edit-word-japanese")?.focus();
+    return;
+  }
+
+  await withButtonLoading($("#edit-word-save"), "Đang lưu…", async () => {
+    try {
+      const updated = await api(`/api/vocabulary/${encodeURIComponent(id)}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          japanese,
+          reading,
+          hanViet,
+          vietnamese,
+          example,
+          setName
+        })
+      });
+      if (state.deckFilter && updated.setName && state.deckFilter !== updated.setName) {
+        state.deckFilter = updated.setName;
+      }
+      await loadVocabulary(true);
+      if (typeof renderQuiz === "function") renderQuiz();
+      if (state.vocabTab === "study" && typeof renderStudio === "function") renderStudio();
+      hideEditWordModal();
+      toast(`Đã cập nhật card “${updated.japanese}”.`, "success");
+    } catch (error) {
+      toast(error.message || "Không thể cập nhật card từ vựng.", "error");
+    }
+  });
+}
+
+window.kotobaOpenEditWordModal = openEditWordModal;

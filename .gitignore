@@ -3,6 +3,7 @@ HELP.md
 .env.*
 !.env.example
 .gradle
+nippo_rule
 build/
 !gradle/wrapper/gradle-wrapper.jar
 !**/src/main/**/build/

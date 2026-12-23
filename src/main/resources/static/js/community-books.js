@@ -3,7 +3,10 @@ const communityBooksUi = {
   activeAuthorId: null,
   activeAuthorName: "",
   activeAuthorData: null,
-  returnView: "library"
+  returnView: "library",
+  detailEntries: [],
+  detailFilter: "",
+  detailVisibleLimit: 60
 };
 
 function showCommunityBooksSubView(view) {
@@ -190,6 +193,10 @@ async function openCommunityBook(bookId, triggerBtn = null) {
           : "← Danh sách sổ từ công khai";
       }
 
+      communityBooksUi.detailEntries = safeEntries;
+      communityBooksUi.detailFilter = "";
+      communityBooksUi.detailVisibleLimit = 60;
+
       $("#community-book-content").innerHTML = `
         <header class="community-detail-heading">
           <div class="community-detail-top">
@@ -214,21 +221,24 @@ async function openCommunityBook(bookId, triggerBtn = null) {
               </span>
             </button>
             <div class="community-detail-stats">
-              <span class="community-stat-chip">言 ${safeEntries.length} từ vựng</span>
+              <span class="community-stat-chip">言 ${safeEntries.length.toLocaleString("vi-VN")} từ vựng</span>
               <span class="community-stat-chip is-usage" data-usage-badge="${book.id}">${usageCount} lượt dùng</span>
             </div>
           </div>
+          ${safeEntries.length > 20 ? `
+          <div style="margin-top:12px">
+            <input type="search" id="community-detail-search" class="book-filter-input" placeholder="Tìm nhanh trong ${safeEntries.length.toLocaleString("vi-VN")} từ của sổ này..." style="width:100%;max-width:420px;padding:9px 12px;border-radius:10px;border:1px solid #d9d6cc">
+          </div>` : ""}
         </header>
-        <div class="community-entry-list">${safeEntries.length ? safeEntries.map((entry) => `
-          <article class="community-entry">
-            <div class="community-entry-head">
-              <strong lang="ja">${escapeHtml(entry.japanese)}</strong>
-              ${entry.reading ? `<span class="word-reading" lang="ja">${escapeHtml(entry.reading)}</span>` : ""}
-            </div>
-            ${entry.hanViet ? `<span class="word-hanviet-pill">漢 ${escapeHtml(entry.hanViet)}</span>` : ""}
-            <p>${escapeHtml(entry.vietnamese || "Chưa có nghĩa tiếng Việt.")}</p>
-            ${entry.example ? `<small lang="ja"><span class="example-tag">例</span> ${escapeHtml(entry.example)}</small>` : ""}
-          </article>`).join("") : `<p class="book-list-empty">Sổ từ này chưa có từ vựng.</p>`}</div>`;
+        <div class="community-entry-list" id="community-detail-entry-list"></div>
+        <div id="community-detail-load-more" style="margin-top:14px;text-align:center"></div>`;
+
+      renderCommunityDetailEntriesSlice();
+      $("#community-detail-search")?.addEventListener("input", (ev) => {
+        communityBooksUi.detailFilter = ev.target.value.trim().toLowerCase();
+        communityBooksUi.detailVisibleLimit = 60;
+        renderCommunityDetailEntriesSlice();
+      });
 
       showCommunityBooksSubView("detail");
       $("#community-book-detail")?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -236,6 +246,39 @@ async function openCommunityBook(bookId, triggerBtn = null) {
       toast(error.message, "error");
     }
   });
+}
+
+function renderCommunityDetailEntriesSlice() {
+  const listEl = $("#community-detail-entry-list");
+  const moreEl = $("#community-detail-load-more");
+  if (!listEl) return;
+
+  const q = communityBooksUi.detailFilter || "";
+  const all = communityBooksUi.detailEntries || [];
+  const filtered = q
+    ? all.filter((entry) => `${entry.japanese || ""} ${entry.reading || ""} ${entry.hanViet || ""} ${entry.vietnamese || ""}`.toLowerCase().includes(q))
+    : all;
+
+  const shown = filtered.slice(0, communityBooksUi.detailVisibleLimit);
+  listEl.innerHTML = shown.length ? shown.map((entry) => `
+    <article class="community-entry">
+      <div class="community-entry-head">
+        <strong lang="ja">${escapeHtml(entry.japanese)}</strong>
+        ${entry.reading ? `<span class="word-reading" lang="ja">${escapeHtml(entry.reading)}</span>` : ""}
+      </div>
+      ${entry.hanViet ? `<span class="word-hanviet-pill">漢 ${escapeHtml(entry.hanViet)}</span>` : ""}
+      <p>${escapeHtml(entry.vietnamese || "Chưa có nghĩa tiếng Việt.")}</p>
+      ${entry.example ? `<small lang="ja"><span class="example-tag">例</span> ${escapeHtml(entry.example)}</small>` : ""}
+    </article>`).join("") : `<p class="book-list-empty">${all.length ? "Không tìm thấy từ nào khớp từ khóa." : "Sổ từ này chưa có từ vựng."}</p>`;
+
+  if (moreEl) {
+    const remaining = filtered.length - shown.length;
+    if (remaining > 0) {
+      moreEl.innerHTML = `<button type="button" class="button button-outline button-small" data-community-load-more>Xem thêm ${Math.min(100, remaining)} từ (còn ${remaining.toLocaleString("vi-VN")} từ)</button>`;
+    } else {
+      moreEl.innerHTML = "";
+    }
+  }
 }
 
 function goBackFromCommunityBookDetail() {
@@ -300,6 +343,11 @@ function handleCommunityBooksClick(event) {
   const openBtn = event.target.closest("[data-community-book]");
   if (openBtn) {
     openCommunityBook(openBtn.dataset.communityBook, openBtn);
+    return;
+  }
+  if (event.target.closest("[data-community-load-more]")) {
+    communityBooksUi.detailVisibleLimit += 100;
+    renderCommunityDetailEntriesSlice();
   }
 }
 

@@ -3,8 +3,80 @@ const nippoState = {
   currentMonth: new Date().getMonth() + 1,
   selectedDate: toLocalIsoDate(new Date()),
   monthReports: new Map(),
-  currentExists: false
+  currentExists: false,
+  teachers: [],
+  teacherId: "katsumata",
+  aiConfigured: false,
+  aiModel: "command-a-plus-05-2026",
+  hasNextDayPlan: true,
+  savedProfile: {
+    companyName: "",
+    reporterName: "",
+    studentCode: "",
+    teacherId: "katsumata"
+  }
 };
+
+const NIPPO_PROFILE_STORAGE_KEY = "kotoba_nippo_user_profile_v1";
+const NIPPO_CUSTOM_PRESETS_KEY = "kotoba_nippo_custom_presets_v1";
+
+const FALLBACK_NIPPO_TEACHERS = [
+  {
+    id: "katsumata",
+    labelJa: "勝俣 先生",
+    readingJa: "かつまた",
+    romaji: "Katsumata",
+    displayTitleJa: "勝俣 先生（かつまた・Katsumata）",
+    shortRuleVi: "Đủ 7 bước logic (Việc chính → Người giao → Mục đích → Mục tiêu số → Kết quả % → Nguyên nhân/Điểm tốt → Hành động tiếp theo).",
+    hasRuleFile: true
+  },
+  {
+    id: "shiho",
+    labelJa: "志保 先生",
+    readingJa: "しほ",
+    romaji: "Shiho",
+    displayTitleJa: "志保 先生（しほ・Shiho）",
+    shortRuleVi: "Gắn rõ việc làm với mục đích, nêu phản ứng/thay đổi của người học và hướng cải thiện cụ thể buổi tới.",
+    hasRuleFile: true
+  },
+  {
+    id: "itoga",
+    labelJa: "糸賀 先生",
+    readingJa: "いとが",
+    romaji: "Itoga",
+    displayTitleJa: "糸賀 先生（いとが・Itoga）",
+    shortRuleVi: "Rõ phân bổ thời gian, mức độ hoàn thành so với kế hoạch và đầu mối báo cáo・trao đổi (報連相).",
+    hasRuleFile: true
+  },
+  {
+    id: "izokami",
+    labelJa: "磯上 先生",
+    readingJa: "いぞかみ",
+    romaji: "Izokami",
+    displayTitleJa: "磯上 先生（いぞかみ・Izokami）",
+    shortRuleVi: "Đối chiếu mục tiêu định lượng ↔ kết quả thực tế, phân tích nguyên nhân cụ thể và kế hoạch hành động tiếp theo.",
+    hasRuleFile: true
+  },
+  {
+    id: "kubota",
+    labelJa: "久保田 先生",
+    readingJa: "くぼた",
+    romaji: "Kubota",
+    displayTitleJa: "久保田 先生（くぼた・Kubota）",
+    shortRuleVi: "Bố cục 4 phần gọn gàng (Nội dung ・ Thành quả ・ Vấn đề ・ Việc ngày mai), chú trọng phối hợp tại hiện trường.",
+    hasRuleFile: true
+  }
+];
+
+const DEFAULT_NIPPO_RECURRING_TASKS = [
+  { id: "day-tts", vi: "Dạy TTS", ja: "実習生への日本語指導（Dạy TTS）" },
+  { id: "canh-test-tong", vi: "Canh test tổng", ja: "総合テストの試験監督（Canh test tổng）" },
+  { id: "tan-lop-ks", vi: "Tan lớp KS", ja: "エンジニアクラスの終礼・片付け対応（Tan lớp KS）" },
+  { id: "ho-tro-pv", vi: "Hỗ trợ PV", ja: "面接サポート対応（Hỗ trợ PV）" },
+  { id: "giup-thay-co-sim", vi: "Giúp thầy cô SIM/ngân hàng", ja: "日本人講師のSIM・銀行手続きサポート（Giúp thầy cô SIM/ngân hàng）" },
+  { id: "ho-tro-lau-5", vi: "Hỗ trợ lầu 5", ja: "5階フロアの業務サポート（Hỗ trợ lầu 5）" },
+  { id: "ho-tro-chi-hieu", vi: "Hỗ trợ chị Hiếu", ja: "ヒエウさんの業務サポート（Hỗ trợ chị Hiếu）" }
+];
 
 function toLocalIsoDate(date) {
   const y = date.getFullYear();
@@ -17,53 +89,216 @@ function monthKeyFromState() {
   return `${nippoState.currentYear}-${String(nippoState.currentMonth).padStart(2, "0")}`;
 }
 
-const NIPPO_TEMPLATE_META = {
-  "engineer-team": {
-    hint: "Phù hợp gửi Leader/PM hằng ngày: liệt kê đầu việc, tiến độ %, vấn đề cần báo cáo và kế hoạch ngày mai.",
-    issuesLabel: "Vấn đề / Cần trao đổi (課題・相談事項)",
-    planLabel: "Kế hoạch ngày mai (翌営業日の予定)"
-  },
-  "sensei-training": {
-    hint: "Phù hợp gửi Sensei / Giáo viên hướng dẫn: nhấn mạnh điều đã học, nhận thức mới và điểm muốn hỏi.",
-    issuesLabel: "Điều đã hiểu & Câu hỏi gửi Sensei (気づき・質問)",
-    planLabel: "Mục tiêu buổi học / thực tập tới (次回の目標)"
-  },
-  "kpt-retro": {
-    hint: "Khung KPT (Keep / Problem / Try) rất phổ biến ở các team Agile & startup Nhật.",
-    issuesLabel: "Problem — Khó khăn / điểm cần cải thiện",
-    planLabel: "Try — Hành động cải thiện sẽ thử ngày mai"
-  },
-  "ywt-mentor": {
-    hint: "Khung YWT (やったこと・わかったこと・つぎにやること) gọn nhẹ cho thực tập sinh và nhân viên mới.",
-    issuesLabel: "W (わかったこと) — Bài học rút ra hôm nay",
-    planLabel: "T (つぎにやること) — Việc tiếp theo sẽ làm"
-  },
-  "client-formal": {
-    hint: "Mẫu trang trọng với kính ngữ chuẩn mực (いつも大変お世話になっております) để gửi khách hàng hoặc cấp trên.",
-    issuesLabel: "Vấn đề & Tình trạng xử lý (課題および対応状況)",
-    planLabel: "Dự kiến công việc ngày mai (翌営業日の予定)"
+function loadLocalNippoProfile() {
+  try {
+    const raw = localStorage.getItem(NIPPO_PROFILE_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
   }
-};
-
-function updateNippoTemplateMeta() {
-  const style = $("#nippo-template-style")?.value || "engineer-team";
-  const meta = NIPPO_TEMPLATE_META[style] || NIPPO_TEMPLATE_META["engineer-team"];
-  if ($("#nippo-template-hint")) $("#nippo-template-hint").textContent = meta.hint;
-  if ($("#nippo-issues-label")) $("#nippo-issues-label").textContent = meta.issuesLabel;
-  if ($("#nippo-next-plan-label")) $("#nippo-next-plan-label").textContent = meta.planLabel;
 }
 
-const NIPPO_CUSTOM_PRESETS_KEY = "kotoba_nippo_custom_presets_v1";
+function saveLocalNippoProfile(profile) {
+  try {
+    localStorage.setItem(NIPPO_PROFILE_STORAGE_KEY, JSON.stringify(profile || {}));
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
-const DEFAULT_NIPPO_RECURRING_TASKS = [
-  { id: "day-tts", vi: "Dạy TTS", ja: "実習生への日本語指導（Dạy TTS）" },
-  { id: "canh-test-tong", vi: "Canh test tổng", ja: "総合テストの試験監督（Canh test tổng）" },
-  { id: "tan-lop-ks", vi: "Tan lớp KS", ja: "エンジニアクラスの終礼・片付け対応（Tan lớp KS）" },
-  { id: "ho-tro-pv", vi: "Hỗ trợ PV", ja: "面接サポート対応（Hỗ trợ PV）" },
-  { id: "giup-thay-co-sim", vi: "Giúp đỡ thầy cô về SIM/ngân hàng", ja: "日本人講師のSIM・銀行手続きサポート（Giúp thầy cô SIM/ngân hàng）" },
-  { id: "ho-tro-lau-5", vi: "Hỗ trợ lầu 5", ja: "5階フロアの業務サポート（Hỗ trợ lầu 5）" },
-  { id: "ho-tro-chi-hieu", vi: "Hỗ trợ chị Hiếu", ja: "ヒエウさんの業務サポート（Hỗ trợ chị Hiếu）" }
-];
+function persistNippoInputsLocally() {
+  const current = {
+    companyName: $("#nippo-company-name")?.value.trim() || "",
+    reporterName: $("#nippo-reporter-name")?.value.trim() || "",
+    studentCode: $("#nippo-student-code")?.value.trim() || "",
+    teacherId: nippoState.teacherId || "katsumata"
+  };
+  nippoState.savedProfile = current;
+  saveLocalNippoProfile(current);
+}
+
+function getTeachersList() {
+  return nippoState.teachers.length ? nippoState.teachers : FALLBACK_NIPPO_TEACHERS;
+}
+
+function findTeacherById(teacherId) {
+  return getTeachersList().find((t) => t.id === teacherId) || getTeachersList()[0];
+}
+
+function renderTeacherSelector() {
+  const chipsContainer = $("#nippo-teacher-chips");
+  const selectEl = $("#nippo-teacher-select");
+  const list = getTeachersList();
+
+  if (selectEl) {
+    selectEl.innerHTML = list.map((t) =>
+      `<option value="${escapeHtml(t.id)}">${escapeHtml(t.displayTitleJa || t.labelJa)}</option>`
+    ).join("");
+    selectEl.value = nippoState.teacherId;
+  }
+
+  if (chipsContainer) {
+    chipsContainer.innerHTML = list.map((t) => {
+      const active = t.id === nippoState.teacherId;
+      return `
+        <button type="button"
+                class="nippo-teacher-chip ${active ? "is-active" : ""}"
+                data-nippo-teacher="${escapeHtml(t.id)}"
+                role="radio"
+                aria-checked="${active ? "true" : "false"}">
+          <strong lang="ja">${escapeHtml(t.labelJa)}</strong>
+          <small lang="ja">${escapeHtml(t.readingJa)} · ${escapeHtml(t.romaji)}</small>
+        </button>`;
+    }).join("");
+  }
+
+  updateTeacherBrief();
+}
+
+function updateTeacherBrief() {
+  const teacher = findTeacherById(nippoState.teacherId);
+  if (!teacher) return;
+  if ($("#nippo-template-hint")) {
+    $("#nippo-template-hint").textContent = teacher.shortRuleVi || "";
+  }
+  const badge = $("#nippo-teacher-rule-badge");
+  if (badge) {
+    badge.textContent = teacher.hasRuleFile ? `Đã nạp rule · ${teacher.labelJa}` : `Chưa có file rule · ${teacher.labelJa}`;
+    badge.classList.toggle("is-ready", Boolean(teacher.hasRuleFile));
+  }
+  const aiBtn = $("#nippo-export-ai");
+  if (aiBtn && aiBtn.dataset.loadingActive !== "1") {
+    aiBtn.textContent = `✦ Viết Nippo cho ${teacher.labelJa} (Cohere)`;
+  }
+  updateNippoCompactSummaries();
+}
+
+function isNippoSectionOpen(key) {
+  const btn = document.querySelector(`[data-nippo-toggle="${key}"]`);
+  return btn ? btn.getAttribute("aria-expanded") === "true" : true;
+}
+
+function setNippoSectionOpen(key, open) {
+  const isOpen = Boolean(open);
+  const btn = document.querySelector(`[data-nippo-toggle="${key}"]`);
+  const body = document.querySelector(`[data-nippo-body="${key}"]`);
+  if (btn) btn.setAttribute("aria-expanded", String(isOpen));
+  if (body) body.hidden = !isOpen;
+}
+
+function updateNippoCompactSummaries() {
+  const teacher = findTeacherById(nippoState.teacherId);
+  const taskRows = [...($("#nippo-task-list")?.querySelectorAll(".nippo-task-row") || [])];
+  const filledCount = taskRows.filter((r) => r.querySelector("[data-task-field='task']")?.value.trim()).length;
+  const createSummary = $("#nippo-create-summary");
+  if (createSummary) {
+    const countLabel = filledCount ? `${filledCount} công việc` : "Chưa nhập việc";
+    createSummary.textContent = `${teacher?.labelJa || "勝俣 先生"} · ${countLabel}`;
+  }
+
+  const company = $("#nippo-company-name")?.value.trim() || "";
+  const reporter = $("#nippo-reporter-name")?.value.trim() || "";
+  const code = $("#nippo-student-code")?.value.trim() || "";
+  const profileSummary = $("#nippo-profile-summary");
+  if (profileSummary) {
+    if (company || reporter) {
+      const parts = [company, reporter, code].filter(Boolean);
+      profileSummary.textContent = `${parts.join(" · ")} (chạm để sửa)`;
+    } else {
+      profileSummary.textContent = "Nhập tên công ty & họ tên tiếng Nhật";
+    }
+  }
+}
+
+function selectNippoTeacher(teacherId, shouldPersist = true) {
+  const valid = getTeachersList().find((t) => t.id === teacherId);
+  if (!valid) return;
+  nippoState.teacherId = valid.id;
+  if ($("#nippo-teacher-select")) $("#nippo-teacher-select").value = valid.id;
+  renderTeacherSelector();
+  if (shouldPersist) persistNippoInputsLocally();
+}
+
+function renderNippoAiStatusBadge() {
+  const chip = $("#nippo-ai-badge");
+  const textEl = $("#nippo-ai-badge-text");
+  if (!chip || !textEl) return;
+  chip.classList.toggle("is-online", Boolean(nippoState.aiConfigured));
+  textEl.textContent = nippoState.aiConfigured
+    ? `Cohere sẵn sàng (${nippoState.aiModel})`
+    : "Chưa cài AI_API_KEY (vẫn dùng được Mẫu nhanh)";
+}
+
+async function loadNippoTeachers(force = false) {
+  if (!state.authenticated) return;
+  if (nippoState.teachers.length && !force) return;
+  try {
+    const data = await api("/api/nippo/teachers");
+    if (Array.isArray(data?.teachers) && data.teachers.length) {
+      nippoState.teachers = data.teachers;
+    }
+    nippoState.aiConfigured = Boolean(data?.aiConfigured);
+    nippoState.aiModel = data?.aiModel || "command-a-plus-05-2026";
+
+    const localProf = loadLocalNippoProfile();
+    const serverProf = data?.profile || {};
+    nippoState.savedProfile = {
+      companyName: serverProf.companyName || localProf.companyName || "",
+      reporterName: serverProf.reporterName || localProf.reporterName || "",
+      studentCode: serverProf.studentCode || localProf.studentCode || "",
+      teacherId: serverProf.teacherId || localProf.teacherId || "katsumata"
+    };
+    nippoState.teacherId = findTeacherById(nippoState.savedProfile.teacherId).id;
+    renderTeacherSelector();
+    renderNippoAiStatusBadge();
+  } catch {
+    renderTeacherSelector();
+    renderNippoAiStatusBadge();
+  }
+}
+
+async function openSelectedTeacherRuleModal() {
+  const teacherId = nippoState.teacherId || "katsumata";
+  const modal = $("#nippo-rule-modal");
+  if (!modal) return;
+  const titleEl = $("#nippo-rule-modal-title");
+  const metaEl = $("#nippo-rule-files-meta");
+  const ruleTextEl = $("#nippo-rule-modal-text");
+  const sampleWrapEl = $("#nippo-sample-modal-wrap");
+  const sampleTextEl = $("#nippo-sample-modal-text");
+
+  const teacher = findTeacherById(teacherId);
+  if (titleEl) titleEl.textContent = `Quy tắc của ${teacher?.displayTitleJa || teacherId}`;
+  if (metaEl) metaEl.textContent = "Đang tải nội dung file quy tắc…";
+  if (ruleTextEl) ruleTextEl.textContent = "";
+  if (sampleWrapEl) sampleWrapEl.hidden = true;
+  modal.hidden = false;
+
+  try {
+    const detail = await api(`/api/nippo/teachers/${encodeURIComponent(teacherId)}/rule`);
+    const files = Array.isArray(detail.fileNames) && detail.fileNames.length
+      ? `Thư mục: nippo_rule/${detail.id}/ (${detail.fileNames.join(", ")})`
+      : `Thư mục: nippo_rule/${detail.id}/ (chưa có file .txt)`;
+    if (metaEl) metaEl.textContent = files;
+    if (ruleTextEl) {
+      ruleTextEl.textContent = detail.ruleText || "Chưa có nội dung file *_rule.txt trong thư mục giáo viên này.";
+    }
+    if (detail.sampleText && sampleWrapEl && sampleTextEl) {
+      sampleTextEl.textContent = detail.sampleText;
+      sampleWrapEl.hidden = false;
+    } else if (sampleWrapEl) {
+      sampleWrapEl.hidden = true;
+    }
+  } catch (error) {
+    if (metaEl) metaEl.textContent = error.message || "Không tải được file quy tắc.";
+  }
+}
+
+function hideTeacherRuleModal() {
+  const modal = $("#nippo-rule-modal");
+  if (modal) modal.hidden = true;
+}
 
 function loadCustomNippoPresets() {
   try {
@@ -114,9 +349,108 @@ function renderNippoRecurringChips() {
         <button type="button" class="nippo-preset-chip ${active ? "is-active" : ""}" data-nippo-preset-id="${escapeHtml(preset.id)}">
           <span>${active ? "✓" : "＋"}</span> ${escapeHtml(preset.vi)}
         </button>
-        ${preset.custom ? `<button type="button" class="nippo-preset-del" data-del-nippo-preset="${escapeHtml(preset.id)}" title="Xóa mẫu này">×</button>` : ""}
+        ${preset.custom ? `<button type="button" class="nippo-preset-del" data-del-nippo-preset="${escapeHtml(preset.id)}" title="Xóa nút này">×</button>` : ""}
       </span>`;
   }).join("");
+}
+
+function stripDatesAndTimesNippo(text) {
+  return String(text || "")
+    .replace(/\b\d{1,2}\s*[:：]\s*\d{2}\b/g, " ")
+    .replace(/(?:ngày|date)\s*\d{1,2}\/\d{1,2}(?:\/\d{2,4})?/gi, " ")
+    .replace(/\b20\d{2}年\d{1,2}月\d{1,2}日\b/g, " ");
+}
+
+function extractPrimaryNippoMetric(text) {
+  const clean = stripDatesAndTimesNippo(text);
+  const unitMatch = clean.match(/(\d+(?:[.,]\d+)?)\s*(?:câu|bài|em|bạn|học viên|tts|người|điểm|mục|hồ sơ|case|file|phần|khách|lần|trang|問|名|人|点|件|枚|個|ページ|課|%)/iu);
+  if (unitMatch) {
+    return parseFloat(unitMatch[1].replace(",", "."));
+  }
+  const nums = clean.match(/(?<!\d)\d+(?:[.,]\d+)?(?!\d)/g) || [];
+  for (const token of nums) {
+    const val = parseFloat(token.replace(",", "."));
+    if (Number.isFinite(val) && val >= 0 && val < 10000) return val;
+  }
+  return null;
+}
+
+function computeTaskAchievementPercent(goal, actual) {
+  const cleanGoal = stripDatesAndTimesNippo(goal).trim();
+  const cleanActual = stripDatesAndTimesNippo(actual).trim();
+  if (!cleanGoal && !cleanActual) return "";
+
+  const ratioMatch = cleanActual.match(/(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)/);
+  if (ratioMatch) {
+    const num = parseFloat(ratioMatch[1].replace(",", "."));
+    const den = parseFloat(ratioMatch[2].replace(",", "."));
+    if (den > 0 && num >= 0 && num <= den * 2) {
+      return `${Math.min(100, Math.max(0, Math.round((num * 100) / den)))}%`;
+    }
+  }
+
+  const pctMatch = cleanActual.match(/(\d{1,3}(?:[.,]\d+)?)\s*[%％]/);
+  if (pctMatch) {
+    const val = parseFloat(pctMatch[1].replace(",", "."));
+    if (val >= 0 && val <= 200) {
+      return `${Math.min(100, Math.max(0, Math.round(val)))}%`;
+    }
+  }
+
+  const goalNum = extractPrimaryNippoMetric(cleanGoal);
+  const actualNum = extractPrimaryNippoMetric(cleanActual);
+  if (goalNum != null && actualNum != null && goalNum > 0 && actualNum >= 0) {
+    return `${Math.min(100, Math.max(0, Math.round((actualNum * 100) / goalNum)))}%`;
+  }
+
+  const lower = cleanActual.toLowerCase();
+  if (["chưa làm", "chưa hoàn thành", "hủy", "bị hoãn", "未完了", "中止"].some((kw) => lower.includes(kw))) {
+    return "0%";
+  }
+  if (["hoàn thành", "hoàn tất", "xong hết", "đạt hết", "đầy đủ", "tất cả", "完了", "達成", "問題なし", "順調"].some((kw) => lower.includes(kw))) {
+    return "100%";
+  }
+  return "";
+}
+
+function updateTaskRowAutoProgress(row) {
+  if (!row) return;
+  const badge = row.querySelector("[data-auto-pct]");
+  if (!badge) return;
+  const goal = row.querySelector("[data-task-field='goal']")?.value || "";
+  const note = row.querySelector("[data-task-field='note']")?.value || "";
+  const pct = computeTaskAchievementPercent(goal, note) || row.dataset.savedProgress || "";
+
+  badge.classList.remove("is-full", "is-partial", "is-zero");
+  if (!pct) {
+    badge.textContent = "Tự tính từ KQ";
+    return;
+  }
+  const numeric = parseInt(pct, 10);
+  if (numeric >= 100) {
+    badge.textContent = `${pct} · Đạt đủ`;
+    badge.classList.add("is-full");
+  } else if (numeric > 0) {
+    badge.textContent = `${pct} · Tự tính`;
+    badge.classList.add("is-partial");
+  } else {
+    badge.textContent = `${pct} · Chưa đạt`;
+    badge.classList.add("is-zero");
+  }
+}
+
+function setNippoHasNextDayPlan(enabled) {
+  nippoState.hasNextDayPlan = Boolean(enabled);
+  document.querySelectorAll("[data-next-plan-choice]").forEach((btn) => {
+    const isYes = btn.dataset.nextPlanChoice === "yes";
+    const active = isYes === nippoState.hasNextDayPlan;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  });
+  const textarea = $("#nippo-next-plan");
+  const noNote = $("#nippo-no-plan-note");
+  if (textarea) textarea.hidden = !nippoState.hasNextDayPlan;
+  if (noNote) noNote.hidden = nippoState.hasNextDayPlan;
 }
 
 function toggleNippoRecurringPreset(presetId) {
@@ -133,8 +467,9 @@ function toggleNippoRecurringPreset(presetId) {
 
   if (existingRow) {
     if (rows.length <= 1) {
-      existingRow.querySelectorAll("input").forEach((inp) => { inp.value = ""; });
-      existingRow.querySelector("[data-task-field='progress']").value = "100%";
+      existingRow.querySelectorAll("input, textarea").forEach((inp) => { inp.value = ""; });
+      delete existingRow.dataset.savedProgress;
+      updateTaskRowAutoProgress(existingRow);
     } else {
       existingRow.remove();
     }
@@ -146,13 +481,12 @@ function toggleNippoRecurringPreset(presetId) {
   const blankRow = rows.find((row) => !row.querySelector("[data-task-field='task']")?.value.trim());
   if (blankRow) {
     blankRow.querySelector("[data-task-field='task']").value = label;
-    if (!blankRow.querySelector("[data-task-field='progress']").value.trim()) {
-      blankRow.querySelector("[data-task-field='progress']").value = "100%";
-    }
+    updateTaskRowAutoProgress(blankRow);
   } else {
-    appendNippoTaskRow({ timeSlot: "", task: label, progress: "100%", note: "" });
+    appendNippoTaskRow({ timeSlot: "", task: label, assigner: "", goal: "", note: "" });
   }
   renderNippoRecurringChips();
+  updateNippoCompactSummaries();
 }
 
 async function copyYesterdayNippoTasks() {
@@ -172,15 +506,51 @@ async function copyYesterdayNippoTasks() {
     list.innerHTML = "";
     prevTasks.forEach((task) => appendNippoTaskRow(task));
     renderNippoRecurringChips();
-    toast(`Đã sao chép ${prevTasks.length} đầu việc từ ngày ${prevIso}.`, "success");
+    updateNippoCompactSummaries();
+    toast(`Đã sao chép ${prevTasks.length} công việc từ ngày ${prevIso}.`, "success");
   } catch (error) {
     toast(error.message, "error");
   }
 }
 
 function bindNippoEvents() {
+  renderTeacherSelector();
   renderNippoRecurringChips();
-  $("#nippo-template-style")?.addEventListener("change", updateNippoTemplateMeta);
+
+  $("#view-nippo")?.addEventListener("click", (event) => {
+    const toggleBtn = event.target.closest("[data-nippo-toggle]");
+    if (!toggleBtn) return;
+    const key = toggleBtn.dataset.nippoToggle;
+    if (key) {
+      setNippoSectionOpen(key, !isNippoSectionOpen(key));
+    }
+  });
+
+  $("#nippo-teacher-chips")?.addEventListener("click", (event) => {
+    const chip = event.target.closest("[data-nippo-teacher]");
+    if (chip) selectNippoTeacher(chip.dataset.nippoTeacher);
+  });
+  $("#nippo-teacher-select")?.addEventListener("change", (event) => {
+    selectNippoTeacher(event.target.value);
+  });
+  $("#nippo-view-rule-btn")?.addEventListener("click", openSelectedTeacherRuleModal);
+  $("#nippo-rule-modal-close")?.addEventListener("click", hideTeacherRuleModal);
+  $("#nippo-rule-modal")?.addEventListener("click", (event) => {
+    if (event.target === $("#nippo-rule-modal")) hideTeacherRuleModal();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !$("#nippo-rule-modal")?.hidden) hideTeacherRuleModal();
+  });
+
+  ["#nippo-company-name", "#nippo-reporter-name", "#nippo-student-code"].forEach((sel) => {
+    $(sel)?.addEventListener("input", updateNippoCompactSummaries);
+    $(sel)?.addEventListener("change", () => {
+      persistNippoInputsLocally();
+      updateNippoCompactSummaries();
+    });
+    $(sel)?.addEventListener("blur", persistNippoInputsLocally);
+  });
+
   $("#nippo-preset-jp-toggle")?.addEventListener("change", renderNippoRecurringChips);
   $("#nippo-recurring-chips")?.addEventListener("click", (event) => {
     const delBtn = event.target.closest("[data-del-nippo-preset]");
@@ -193,22 +563,35 @@ function bindNippoEvents() {
     const chip = event.target.closest("[data-nippo-preset-id]");
     if (chip) toggleNippoRecurringPreset(chip.dataset.nippoPresetId);
   });
+
   $("#nippo-add-custom-preset")?.addEventListener("click", () => {
     const input = $("#nippo-custom-preset-input");
     const val = input?.value.trim();
     if (!val) return toast("Hãy nhập tên công việc lặp lại muốn lưu.", "error");
     const custom = loadCustomNippoPresets();
     if (custom.some((p) => p.vi.toLowerCase() === val.toLowerCase()) || DEFAULT_NIPPO_RECURRING_TASKS.some((p) => p.vi.toLowerCase() === val.toLowerCase())) {
-      return toast("Công việc này đã có trong danh sách mẫu nhanh.", "info");
+      return toast("Công việc này đã có trong danh sách nút nhanh.", "info");
     }
     custom.push({ id: `custom-${Date.now()}`, vi: val, ja: val, custom: true });
     saveCustomNippoPresets(custom);
     input.value = "";
     renderNippoRecurringChips();
-    toast(`Đã lưu "${val}" vào danh sách việc lặp lại.`, "success");
+    toast(`Đã lưu "${val}" vào nút chọn nhanh.`, "success");
   });
+
   $("#nippo-copy-yesterday")?.addEventListener("click", copyYesterdayNippoTasks);
-  $("#nippo-task-list")?.addEventListener("input", renderNippoRecurringChips);
+  $("#nippo-task-list")?.addEventListener("input", (event) => {
+    renderNippoRecurringChips();
+    updateNippoCompactSummaries();
+    const row = event.target.closest(".nippo-task-row");
+    if (row) {
+      delete row.dataset.savedProgress;
+      updateTaskRowAutoProgress(row);
+    }
+  });
+  document.querySelectorAll("[data-next-plan-choice]").forEach((btn) => {
+    btn.addEventListener("click", () => setNippoHasNextDayPlan(btn.dataset.nextPlanChoice === "yes"));
+  });
   $("#nippo-prev-month")?.addEventListener("click", () => shiftNippoMonth(-1));
   $("#nippo-next-month")?.addEventListener("click", () => shiftNippoMonth(1));
   $("#nippo-today-btn")?.addEventListener("click", () => {
@@ -235,7 +618,8 @@ function bindNippoEvents() {
   });
 
   $("#nippo-add-task")?.addEventListener("click", () => {
-    appendNippoTaskRow({ timeSlot: "", task: "", progress: "100%", note: "" });
+    appendNippoTaskRow({ timeSlot: "", task: "", assigner: "", goal: "", note: "" });
+    updateNippoCompactSummaries();
   });
 
   $("#nippo-task-list")?.addEventListener("click", (event) => {
@@ -243,13 +627,16 @@ function bindNippoEvents() {
     if (!removeBtn) return;
     const rows = $("#nippo-task-list").querySelectorAll(".nippo-task-row");
     if (rows.length <= 1) {
-      rows[0].querySelectorAll("input").forEach((inp) => { inp.value = ""; });
-      rows[0].querySelector("[data-task-field='progress']").value = "100%";
+      rows[0].querySelectorAll("input, textarea").forEach((inp) => { inp.value = ""; });
+      delete rows[0].dataset.savedProgress;
+      updateTaskRowAutoProgress(rows[0]);
       renderNippoRecurringChips();
+      updateNippoCompactSummaries();
       return;
     }
     removeBtn.closest(".nippo-task-row")?.remove();
     renderNippoRecurringChips();
+    updateNippoCompactSummaries();
   });
 
   $("#nippo-save-draft")?.addEventListener("click", () => saveOrExportNippo(false, false));
@@ -261,18 +648,30 @@ function bindNippoEvents() {
     const text = $("#nippo-output-text")?.value || "";
     if (!text) return toast("Chưa có nội dung Nippo để sao chép.", "error");
     navigator.clipboard?.writeText(text)
-      .then(() => toast("Đã sao chép Nippo!", "success"))
+      .then(() => toast("Đã sao chép bản Nippo tiếng Nhật!", "success"))
+      .catch(() => toast("Không thể sao chép.", "error"));
+  });
+
+  $("#nippo-copy-all-btn")?.addEventListener("click", () => {
+    const jp = $("#nippo-output-text")?.value || "";
+    const vi = $("#nippo-output-translation")?.dataset.rawText || "";
+    if (!jp) return toast("Chưa có nội dung Nippo để sao chép.", "error");
+    const combined = vi ? `${jp}\n\n---\nBản dịch tiếng Việt đối chiếu:\n${vi}` : jp;
+    navigator.clipboard?.writeText(combined)
+      .then(() => toast("Đã sao chép cả bản Nhật và bản dịch Việt!", "success"))
       .catch(() => toast("Không thể sao chép.", "error"));
   });
 
   $("#nippo-download-btn")?.addEventListener("click", () => {
-    const text = $("#nippo-output-text")?.value || "";
-    if (!text) return toast("Chưa có nội dung Nippo để tải.", "error");
-    const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+    const jp = $("#nippo-output-text")?.value || "";
+    const vi = $("#nippo-output-translation")?.dataset.rawText || "";
+    if (!jp) return toast("Chưa có nội dung Nippo để tải.", "error");
+    const content = vi ? `${jp}\n\n---\nBản dịch tiếng Việt đối chiếu:\n${vi}` : jp;
+    const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `nippo-${nippoState.selectedDate}.txt`;
+    link.download = `nippo-${nippoState.selectedDate}-${nippoState.teacherId}.txt`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -289,8 +688,9 @@ function shiftNippoMonth(delta) {
 
 async function loadNippoMonth() {
   if (!state.authenticated) return;
-  setBoxLoading($("#nippo-calendar-grid"), true);
+  setBoxLoading($("#nippo-cal-grid"), true);
   try {
+    await loadNippoTeachers();
     const monthStr = monthKeyFromState();
     const data = await api(`/api/nippo?month=${encodeURIComponent(monthStr)}`);
     nippoState.monthReports = new Map();
@@ -302,7 +702,7 @@ async function loadNippoMonth() {
   } catch (error) {
     toast(error.message, "error");
   } finally {
-    setBoxLoading($("#nippo-calendar-grid"), false);
+    setBoxLoading($("#nippo-cal-grid"), false);
   }
 }
 
@@ -316,7 +716,7 @@ function renderNippoCalendar() {
   $("#nippo-month-total").textContent = reports.length;
 
   const firstOfMonth = new Date(year, month - 1, 1);
-  const startOffset = (firstOfMonth.getDay() + 6) % 7; // Monday = 0
+  const startOffset = (firstOfMonth.getDay() + 6) % 7;
   const gridStart = new Date(year, month - 1, 1 - startOffset);
   const todayIso = toLocalIsoDate(new Date());
 
@@ -359,22 +759,28 @@ async function loadNippoDate(dateIso) {
     const statusPill = $("#nippo-day-status");
     statusPill.classList.remove("is-exported", "is-draft");
     if (!data.exists) {
-      statusPill.textContent = "Chưa tạo";
+      statusPill.textContent = "Chưa viết";
     } else if (data.generatedNippo) {
-      statusPill.textContent = "Đã xuất Nippo";
+      statusPill.textContent = "Đã viết xong";
       statusPill.classList.add("is-exported");
     } else {
-      statusPill.textContent = "Bản nháp";
+      statusPill.textContent = "Đang nháp";
       statusPill.classList.add("is-draft");
     }
 
-    $("#nippo-reporter-name").value = data.reporterName || state.name || "";
+    const prof = nippoState.savedProfile || {};
+    const localProf = loadLocalNippoProfile();
+
+    $("#nippo-company-name").value = data.companyName || prof.companyName || localProf.companyName || "";
+    $("#nippo-reporter-name").value = data.reporterName || prof.reporterName || localProf.reporterName || state.name || "";
+    $("#nippo-student-code").value = data.studentCode || prof.studentCode || localProf.studentCode || "";
     $("#nippo-project-name").value = data.projectName || "";
-    $("#nippo-work-location").value = data.workLocation || "リモート";
-    if ($("#nippo-template-style")) {
-      $("#nippo-template-style").value = data.templateStyle || "engineer-team";
-      updateNippoTemplateMeta();
-    }
+    $("#nippo-work-location").value = data.workLocation || "出社";
+
+    const chosenTeacher = data.teacherId || prof.teacherId || localProf.teacherId || "katsumata";
+    selectNippoTeacher(findTeacherById(chosenTeacher).id, false);
+
+    setNippoHasNextDayPlan(data.hasNextDayPlan !== false);
     $("#nippo-next-plan").value = data.nextDayPlan || "";
     $("#nippo-issues").value = data.issuesAndThoughts || "";
     $("#nippo-delete-btn").hidden = !data.exists;
@@ -383,26 +789,42 @@ async function loadNippoDate(dateIso) {
     taskList.innerHTML = "";
     const tasks = Array.isArray(data.tasks) && data.tasks.length
       ? data.tasks
-      : [{ timeSlot: "09:00-12:00", task: "", progress: "100%", note: "" }];
+      : [{ timeSlot: "09:00～12:00", task: "", assigner: "", goal: "", note: "" }];
     tasks.forEach((task) => appendNippoTaskRow(task));
     renderNippoRecurringChips();
 
+    const hasProfileComplete = Boolean($("#nippo-company-name").value.trim() && $("#nippo-reporter-name").value.trim());
+    setNippoSectionOpen("profile", !hasProfileComplete);
+    setNippoSectionOpen("recurring", false);
+
+    renderNippoHints([]);
     const outputCard = $("#nippo-output-card");
+    const transDrawer = $("#nippo-translation-drawer");
     if (data.generatedNippo) {
       $("#nippo-output-text").value = data.generatedNippo;
       $("#nippo-output-meta").textContent = `Đã lưu cho ngày ${dateIso}`;
       const transBox = $("#nippo-output-translation");
       if (data.generatedTranslation) {
-        transBox.innerHTML = `<strong>Tóm tắt tiếng Việt:</strong>\n${escapeHtml(data.generatedTranslation)}`;
+        transBox.dataset.rawText = data.generatedTranslation;
+        transBox.innerHTML = `<strong>Bản dịch tiếng Việt đối chiếu:</strong>\n${escapeHtml(data.generatedTranslation)}`;
         transBox.hidden = false;
+        if (transDrawer) transDrawer.hidden = false;
+        setNippoSectionOpen("translation", false);
       } else {
+        transBox.dataset.rawText = "";
         transBox.hidden = true;
+        if (transDrawer) transDrawer.hidden = true;
       }
       outputCard.hidden = false;
+      setNippoSectionOpen("viewer", true);
+      setNippoSectionOpen("create", false);
     } else {
       $("#nippo-output-text").value = "";
       outputCard.hidden = true;
+      if (transDrawer) transDrawer.hidden = true;
+      setNippoSectionOpen("create", true);
     }
+    updateNippoCompactSummaries();
   } catch (error) {
     toast(error.message, "error");
   }
@@ -413,40 +835,98 @@ function appendNippoTaskRow(task = {}) {
   if (!container) return;
   const row = document.createElement("div");
   row.className = "nippo-task-row";
+  if (task.progress) {
+    row.dataset.savedProgress = task.progress;
+  }
   row.innerHTML = `
-    <input type="text" data-task-field="timeSlot" maxlength="40" placeholder="09:00-12:00" value="${escapeHtml(task.timeSlot || "")}" aria-label="Khung giờ">
-    <input type="text" data-task-field="task" maxlength="300" placeholder="Nội dung công việc đã làm..." value="${escapeHtml(task.task || "")}" aria-label="Nội dung công việc">
-    <input type="text" data-task-field="progress" maxlength="20" placeholder="100%" value="${escapeHtml(task.progress || "100%")}" aria-label="Tiến độ">
-    <input type="text" data-task-field="note" maxlength="400" placeholder="Ghi chú (nếu có)" value="${escapeHtml(task.note || "")}" aria-label="Ghi chú">
-    <button type="button" class="nippo-task-remove" data-remove-nippo-task title="Xóa dòng">×</button>
+    <div class="nippo-task-top">
+      <label class="nippo-mini-field">
+        <span>Khung giờ</span>
+        <input type="text" data-task-field="timeSlot" maxlength="40" placeholder="09:00～12:00" value="${escapeHtml(task.timeSlot || "")}">
+      </label>
+      <label class="nippo-mini-field is-task-name">
+        <span>Tên công việc đã làm</span>
+        <input type="text" data-task-field="task" maxlength="300" placeholder="VD: Dạy thực tập sinh / Hỗ trợ PV..." value="${escapeHtml(task.task || "")}">
+      </label>
+      <label class="nippo-mini-field">
+        <span>Người giao việc <small>(nếu có)</small></span>
+        <input type="text" data-task-field="assigner" maxlength="80" placeholder="VD: 勝俣先生 / chị Hiếu" value="${escapeHtml(task.assigner || "")}">
+      </label>
+      <div class="nippo-auto-pct-box">
+        <span>Tỷ lệ đạt (tự tính)</span>
+        <strong class="nippo-auto-pct-badge" data-auto-pct>Tự tính từ KQ</strong>
+      </div>
+      <button type="button" class="nippo-task-remove" data-remove-nippo-task title="Xóa công việc này" aria-label="Xóa công việc này">×</button>
+    </div>
+    <div class="nippo-task-bottom">
+      <label class="nippo-mini-field">
+        <span>Mục tiêu ban đầu <small>(ghi số lượng để hệ thống tự tính %)</small></span>
+        <input type="text" data-task-field="goal" maxlength="300" placeholder="VD: Học viên trả lời được 15 câu / Hoàn thành 5 hồ sơ" value="${escapeHtml(task.goal || "")}">
+      </label>
+      <label class="nippo-mini-field">
+        <span>Kết quả thực tế &amp; chi tiết / lỗi sai cần chú ý</span>
+        <textarea rows="2" data-task-field="note" maxlength="800" placeholder="VD: Đạt 12/15 câu (hoặc 12 câu), 3 em còn chậm phần nghe...">${escapeHtml(task.note || "")}</textarea>
+      </label>
+    </div>
   `;
   container.appendChild(row);
+  updateTaskRowAutoProgress(row);
+}
+
+function renderNippoHints(hints) {
+  const box = $("#nippo-hints-box");
+  const list = $("#nippo-hints-list");
+  if (!box || !list) return;
+  const items = Array.isArray(hints) ? hints.filter((h) => String(h || "").trim()) : [];
+  if (!items.length) {
+    box.hidden = true;
+    list.innerHTML = "";
+    return;
+  }
+  list.innerHTML = items.map((item) => `<li>${escapeHtml(item)}</li>`).join("");
+  box.hidden = false;
 }
 
 function readNippoFormPayload(useAi) {
-  const tasks = [...$("#nippo-task-list").querySelectorAll(".nippo-task-row")].map((row) => ({
-    timeSlot: row.querySelector("[data-task-field='timeSlot']").value.trim(),
-    task: row.querySelector("[data-task-field='task']").value.trim(),
-    progress: row.querySelector("[data-task-field='progress']").value.trim(),
-    note: row.querySelector("[data-task-field='note']").value.trim()
-  })).filter((item) => item.task || item.timeSlot || item.note);
+  const tasks = [...$("#nippo-task-list").querySelectorAll(".nippo-task-row")].map((row) => {
+    const goal = row.querySelector("[data-task-field='goal']")?.value.trim() || "";
+    const note = row.querySelector("[data-task-field='note']")?.value.trim() || "";
+    return {
+      timeSlot: row.querySelector("[data-task-field='timeSlot']").value.trim(),
+      task: row.querySelector("[data-task-field='task']").value.trim(),
+      assigner: row.querySelector("[data-task-field='assigner']")?.value.trim() || "",
+      goal,
+      note,
+      progress: computeTaskAchievementPercent(goal, note) || row.dataset.savedProgress || ""
+    };
+  }).filter((item) => item.task || item.timeSlot || item.note || item.assigner || item.goal);
 
   return {
-    reporterName: $("#nippo-reporter-name").value.trim(),
-    projectName: $("#nippo-project-name").value.trim(),
-    workLocation: $("#nippo-work-location").value,
-    templateStyle: $("#nippo-template-style")?.value || "engineer-team",
+    teacherId: nippoState.teacherId || "katsumata",
+    companyName: $("#nippo-company-name")?.value.trim() || "",
+    reporterName: $("#nippo-reporter-name")?.value.trim() || "",
+    studentCode: $("#nippo-student-code")?.value.trim() || "",
+    projectName: $("#nippo-project-name")?.value.trim() || "",
+    workLocation: $("#nippo-work-location")?.value || "出社",
     tasks,
-    nextDayPlan: $("#nippo-next-plan").value.trim(),
-    issuesAndThoughts: $("#nippo-issues").value.trim(),
+    hasNextDayPlan: nippoState.hasNextDayPlan,
+    nextDayPlan: nippoState.hasNextDayPlan ? ($("#nippo-next-plan")?.value.trim() || "") : "",
+    issuesAndThoughts: $("#nippo-issues")?.value.trim() || "",
     useAi
   };
 }
 
 async function saveOrExportNippo(exportNow, useAi) {
+  persistNippoInputsLocally();
   const payload = readNippoFormPayload(useAi);
+
+  if (exportNow && !payload.reporterName) {
+    toast("Vui lòng nhập Họ tên bằng tiếng Nhật (氏名) ở Bước 1.", "error");
+    $("#nippo-reporter-name")?.focus();
+    return;
+  }
   if (exportNow && !payload.tasks.length) {
-    toast("Hãy nhập ít nhất 1 công việc trước khi xuất Nippo.", "error");
+    toast("Hãy thêm ít nhất 1 công việc ở Bước 2 trước khi tạo Nippo.", "error");
     return;
   }
   if (payload.tasks.some((t) => !t.task)) {
@@ -457,7 +937,10 @@ async function saveOrExportNippo(exportNow, useAi) {
   const targetBtn = exportNow
     ? (useAi ? $("#nippo-export-ai") : $("#nippo-export-template"))
     : $("#nippo-save-draft");
-  const loadingText = exportNow ? (useAi ? "OpenAI đang xuất Nippo…" : "Đang xuất Nippo…") : "Đang lưu…";
+  const teacher = findTeacherById(payload.teacherId);
+  const loadingText = exportNow
+    ? (useAi ? `Cohere đang viết theo rule ${teacher?.labelJa || ""}…` : "Đang xuất Nippo…")
+    : "Đang lưu nháp…";
 
   await withButtonLoading(targetBtn, loadingText, async () => {
     try {
@@ -479,16 +962,17 @@ async function saveOrExportNippo(exportNow, useAi) {
       await loadNippoDate(nippoState.selectedDate);
 
       if (exportNow) {
+        renderNippoHints(result.missingHints || []);
         $("#nippo-output-meta").textContent = `${result.provider || "Mẫu chuẩn"} · ${result.date}`;
-        $("#nippo-output-card").scrollIntoView({ behavior: "smooth", block: "nearest" });
+        $("#nippo-output-card")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
         window.refreshDashboardStats?.({ triggerCelebration: true });
-        toast("Đã xuất và lưu Nippo vào lịch!", "success");
+        toast("Đã tạo và lưu Nippo thành công!", "success");
       } else {
         window.refreshDashboardStats?.({ triggerCelebration: true });
         toast("Đã lưu bản nháp Nippo.", "success");
       }
     } catch (error) {
-      toast(error.message, "error");
+      toast(error.message, "error", 5200);
     }
   });
 }

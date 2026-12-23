@@ -47,7 +47,8 @@ public class InterviewController extends ApiControllerSupport {
         requireUser(request);
         return Map.of(
                 "configured", openAiService.isConfigured(),
-                "openAiConfigured", openAiService.isOpenAiConfigured(),
+                "cohereConfigured", openAiService.isConfigured(),
+                "provider", "Cohere",
                 "defaultModel", openAiService.getDefaultModel()
         );
     }

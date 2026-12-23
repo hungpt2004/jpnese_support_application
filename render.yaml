@@ -26,8 +26,10 @@ services:
         sync: false
       - key: AI_API_KEY
         sync: false
-      - key: OPENAI_API_KEY
-        sync: false
+      - key: AI_BASE_URL
+        value: https://api.cohere.ai/compatibility/v1
+      - key: AI_MODEL
+        value: command-a-plus-05-2026
       - key: CLOUDINARY_CLOUD_NAME
         sync: false
       - key: CLOUDINARY_API_KEY

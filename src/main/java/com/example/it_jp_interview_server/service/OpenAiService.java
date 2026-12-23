@@ -1,10 +1,13 @@
 package com.example.it_jp_interview_server.service;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import tools.jackson.core.json.JsonReadFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -22,33 +25,54 @@ import java.util.Set;
 
 @Service
 public class OpenAiService {
+    private static final Logger log = LoggerFactory.getLogger(OpenAiService.class);
+    private static final ObjectMapper LENIENT_JSON_MAPPER = JsonMapper.builder()
+            .enable(JsonReadFeature.ALLOW_UNESCAPED_CONTROL_CHARS)
+            .enable(JsonReadFeature.ALLOW_SINGLE_QUOTES)
+            .enable(JsonReadFeature.ALLOW_TRAILING_COMMA)
+            .enable(JsonReadFeature.ALLOW_UNQUOTED_PROPERTY_NAMES)
+            .build();
     private static final Set<String> ALLOWED_MODELS = Set.of(
-            "gpt-4o-mini",
-            "gpt-4o",
-            "gpt-4.1-mini",
-            "gpt-4.1"
+            "command-a-plus-05-2026",
+            "command-a-03-2025",
+            "command-r-plus-08-2024",
+            "command-r-08-2024"
     );
 
     private final ObjectMapper objectMapper;
     private final AiAnalysisService aiAnalysisService;
-    private final HttpClient httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+    private final HttpClient httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build();
     private final String apiKey;
     private final String baseUrl;
     private final String defaultModel;
 
     @Autowired
+    public OpenAiService(ObjectMapper objectMapper, AiAnalysisService aiAnalysisService) {
+        this(
+                objectMapper,
+                aiAnalysisService,
+                "",
+                aiAnalysisService != null ? aiAnalysisService.getBaseUrl() : "https://api.cohere.ai/compatibility/v1",
+                aiAnalysisService != null ? aiAnalysisService.getModel() : "command-a-plus-05-2026"
+        );
+    }
+
     public OpenAiService(
             ObjectMapper objectMapper,
             AiAnalysisService aiAnalysisService,
-            @Value("${app.openai.api-key:}") String apiKey,
-            @Value("${app.openai.base-url:https://api.openai.com/v1}") String baseUrl,
-            @Value("${app.openai.model:gpt-4o-mini}") String defaultModel
+            String apiKey,
+            String baseUrl,
+            String defaultModel
     ) {
         this.objectMapper = objectMapper;
         this.aiAnalysisService = aiAnalysisService;
         this.apiKey = apiKey == null ? "" : apiKey.trim();
-        this.baseUrl = (baseUrl == null || baseUrl.isBlank()) ? "https://api.openai.com/v1" : baseUrl.trim();
-        this.defaultModel = (defaultModel == null || defaultModel.isBlank()) ? "gpt-4o-mini" : defaultModel.trim();
+        this.baseUrl = (baseUrl == null || baseUrl.isBlank())
+                ? "https://api.cohere.ai/compatibility/v1"
+                : baseUrl.trim();
+        this.defaultModel = (defaultModel == null || defaultModel.isBlank())
+                ? "command-a-plus-05-2026"
+                : defaultModel.trim();
     }
 
     public boolean isConfigured() {
@@ -56,10 +80,13 @@ public class OpenAiService {
     }
 
     public boolean isOpenAiConfigured() {
-        return !apiKey.isBlank();
+        return isConfigured();
     }
 
     public String getDefaultModel() {
+        if (aiAnalysisService != null && aiAnalysisService.getModel() != null && !aiAnalysisService.getModel().isBlank()) {
+            return aiAnalysisService.getModel();
+        }
         return defaultModel;
     }
 
@@ -75,20 +102,6 @@ public class OpenAiService {
         String style = normalizeTone(tone);
         String safeExperience = experience == null ? "" : experience.trim();
 
-        if (apiKey.isBlank()) {
-            if (aiAnalysisService != null && aiAnalysisService.isConfigured()) {
-                Map<String, String> fallback = aiAnalysisService.generateInterviewAnswer(question, category, safeExperience);
-                Map<String, Object> response = new LinkedHashMap<>(fallback);
-                response.putIfAbsent("answerReading", "");
-                response.putIfAbsent("followUpQuestion", "");
-                response.putIfAbsent("keyPhrases", List.of());
-                response.put("provider", "Fallback AI");
-                return response;
-            }
-            throw new IllegalStateException("OpenAI API chưa được cấu hình. Hãy thiết lập biến môi trường OPENAI_API_KEY.");
-        }
-
-        String effectiveModel = resolveModel(requestedModel);
         String lengthInstruction = switch (style) {
             case "concise" -> "Độ dài câu tiếng Nhật khoảng 80-120 ký tự (trả lời nhanh ~30 giây).";
             case "detailed" -> "Độ dài câu tiếng Nhật khoảng 180-260 ký tự (trả lời đầy đủ ~60 giây theo cấu trúc STAR).";
@@ -115,8 +128,8 @@ public class OpenAiService {
                 "style", style
         ));
 
-        String raw = completeJson(effectiveModel, systemPrompt, userPrompt, 1200);
-        JsonNode data = parseJsonObject(raw);
+        ExecutionResult execution = completeWithProvider(requestedModel, systemPrompt, userPrompt, 1200);
+        JsonNode data = parseJsonObject(execution.content());
 
         String answerJapanese = data.path("answerJapanese").asString("");
         String answerVietnamese = data.path("answerVietnamese").asString("");
@@ -124,7 +137,7 @@ public class OpenAiService {
         String handling = data.path("handling").asString("");
         String story = data.path("story").asString("");
         if (answerJapanese.isBlank() || answerVietnamese.isBlank() || reason.isBlank() || handling.isBlank() || story.isBlank()) {
-            throw new IllegalStateException("OpenAI trả về câu trả lời thiếu nội dung. Vui lòng thử lại.");
+            throw new IllegalStateException("Cohere AI trả về câu trả lời thiếu nội dung. Vui lòng thử lại.");
         }
 
         Map<String, Object> result = new LinkedHashMap<>();
@@ -137,7 +150,7 @@ public class OpenAiService {
         result.put("followUpQuestion", data.path("followUpQuestion").asString(""));
         result.put("keyPhrases", extractKeyPhrases(data.path("keyPhrases")));
         result.put("sampleExperience", String.valueOf(safeExperience.isBlank()));
-        result.put("provider", "OpenAI (" + effectiveModel + ")");
+        result.put("provider", execution.provider());
         return result;
     }
 
@@ -289,9 +302,158 @@ public class OpenAiService {
         return result;
     }
 
+    public Map<String, Object> generateNippoByRule(
+            NippoRuleService.TeacherRuleBundle teacherRule,
+            LocalDate date,
+            String companyName,
+            String reporterName,
+            String studentCode,
+            String projectName,
+            String workLocation,
+            List<Map<String, String>> tasks,
+            String nextDayPlan,
+            String issuesAndThoughts,
+            String requestedModel
+    ) throws Exception {
+        return generateNippoByRule(
+                teacherRule, date, companyName, reporterName, studentCode,
+                projectName, workLocation, tasks, true, nextDayPlan, issuesAndThoughts, requestedModel
+        );
+    }
+
+    public Map<String, Object> generateNippoByRule(
+            NippoRuleService.TeacherRuleBundle teacherRule,
+            LocalDate date,
+            String companyName,
+            String reporterName,
+            String studentCode,
+            String projectName,
+            String workLocation,
+            List<Map<String, String>> tasks,
+            boolean hasNextDayPlan,
+            String nextDayPlan,
+            String issuesAndThoughts,
+            String requestedModel
+    ) throws Exception {
+        String jpWeekday = date.getDayOfWeek().getDisplayName(TextStyle.SHORT, Locale.JAPANESE);
+        String dateJa = String.format("%d年%02d月%02d日",
+                date.getYear(), date.getMonthValue(), date.getDayOfMonth());
+        String dateJaWithWeekday = dateJa + "（" + jpWeekday + "）";
+        boolean hasTomorrowPlanSection = teacherRule.sampleText().contains("予定")
+                || java.util.regex.Pattern.compile("(?m)^(?:\\d+\\.|■)\\s*.*予定")
+                        .matcher(teacherRule.ruleText()).find();
+
+        StringBuilder systemPrompt = new StringBuilder();
+        systemPrompt.append("Bạn là biên tập viên chuyên viết báo cáo công việc cuối ngày (日報 - Nippo) bằng tiếng Nhật cho nhân sự tại Nhật Bản.\n");
+        systemPrompt.append("Nhiệm vụ: Chuyển dữ liệu JSON đầu vào thành bản 日報 tiếng Nhật chuẩn xác, gọn ghẽ và GIỐNG HỆT cấu trúc, văn phong trong BÀI MẪU của giáo viên phụ trách dưới đây.\n\n");
+
+        systemPrompt.append("=== GIÁO VIÊN PHỤ TRÁCH ===\n");
+        systemPrompt.append(teacherRule.labelJa()).append(" (").append(teacherRule.readingJa()).append(" / ").append(teacherRule.romaji()).append(")\n\n");
+
+        if (!teacherRule.ruleText().isBlank()) {
+            systemPrompt.append("=== QUY TẮC CỦA GIÁO VIÊN ===\n");
+            systemPrompt.append(teacherRule.ruleText()).append("\n\n");
+        }
+        if (!teacherRule.sampleText().isBlank()) {
+            systemPrompt.append("=== BÀI MẪU THAM KHẢO CHUẨN (BÁM SÁT ĐÚNG BỐ CỤC NÀY) ===\n");
+            systemPrompt.append(teacherRule.sampleText()).append("\n\n");
+        }
+
+        systemPrompt.append("=== NGUYÊN TẮC BẮT BUỘC ===\n");
+        systemPrompt.append("1. ĐÚNG BỐ CỤC BÀI MẪU: Giữ chính xác từng dòng tiêu đề, dòng trống, định dạng ngày ('dateJa' nếu bài mẫu không ghi thứ; 'dateJaWithWeekday' nếu bài mẫu có thứ), tên các mục (ví dụ đúng như bài mẫu, không tự thêm số thứ tự hay '宛先：'/'勤務形態：' nếu bài mẫu không có), cột bảng hoặc gạch đầu dòng và điểm kết thúc của bài mẫu. TUYỆT ĐỐI không thêm mục thừa hay lời lan man.\n");
+        systemPrompt.append("2. THÔNG TIN CÁ NHÂN: Dùng đúng 'companyName' (nếu rỗng ghi '（未入力）') và 'reporterName'. CHỈ in dòng mã số ('学生番号：' hoặc '番号：') nếu 'studentCode' khác rỗng.\n");
+        systemPrompt.append("3. TIẾNG NHẬT THUẦN TỰ NHIÊN: Dùng thể です・ます súc tích như bài mẫu. Tuyệt đối KHÔNG dùng ký hiệu markdown **in đậm** trong nippoJapanese, KHÔNG ghép nhãn khô cứng (như '担当：...；目的：...；目標：...') trong ô 詳細 (phải viết câu です・ます tự nhiên), KHÔNG để sót chữ tiếng Việt (chuyển tên riêng tiếng Việt sang Katakana + danh xưng Nhật như 'cô Nhài' -> 'ニャイ先生', chỉnh 'bài 28' -> '第28課', '[ながら」' -> '「〜ながら」').\n");
+        systemPrompt.append("4. KHÔNG BỊA SỐ LIỆU & TỰ TÍNH % ĐẠT: Giữ trung thực khung giờ, tên người giao, mục tiêu và kết quả thực tế; đối chiếu 'goal' với 'note' (hoặc dùng 'progress' đã tính) để ghi đúng 達成率〇〇％. Tuyệt đối không bịa con số tiêu chuẩn hay sự kiện không có trong đầu vào.\n");
+        if (!hasTomorrowPlanSection && !hasNextDayPlan) {
+            systemPrompt.append("5. DỰ KIẾN NGÀY MAI: Bài mẫu của giáo viên này KHÔNG có mục dự kiến ngày mai và 'hasNextDayPlan' là false -> TUYỆT ĐỐI KHÔNG tự thêm mục '翌営業日の予定' hoặc câu '特になし' vào cuối nippoJapanese.\n");
+        } else if (!hasNextDayPlan) {
+            systemPrompt.append("5. DỰ KIẾN NGÀY MAI: 'hasNextDayPlan' là false -> Ở đúng mục dự kiến ngày mai có sẵn trong bài mẫu chỉ ghi ngắn gọn '・特になし', tuyệt đối không bịa công việc cho ngày mai.\n");
+        } else {
+            systemPrompt.append("5. DỰ KIẾN NGÀY MAI: Dịch tự nhiên 'nextDayPlan' và đặt vào đúng mục dự kiến ngày mai (nếu bài mẫu không có mục riêng thì bổ sung gọn 1 dòng/mục '翌営業日の予定' ở cuối).\n");
+        }
+        systemPrompt.append("6. ĐẦU RA JSON DUY NHẤT: Chỉ trả về DUY NHẤT 1 JSON object hợp lệ (không thêm suy luận nháp, không bọc markdown) gồm đúng 3 trường:\n");
+        systemPrompt.append("- \"nippoJapanese\" (string): CHỈ văn bản 日報 tiếng Nhật sạch đẹp theo đúng bài mẫu (KHÔNG chèn dòng '---' hay bản dịch tiếng Việt).\n");
+        systemPrompt.append("- \"summaryVietnamese\" (string): Bản dịch/tóm tắt tiếng Việt ngắn gọn, sát nghĩa theo mạch 7 bước (làm rõ Mục đích, Mục tiêu, Kết quả/Lý do, Lần tới) để người viết đối chiếu nhanh.\n");
+        systemPrompt.append("- \"missingHints\" (array of strings): Tối đa 3 gợi ý thật ngắn bằng tiếng Việt nếu đầu vào thật sự thiếu ý bắt buộc theo quy tắc giáo viên (hoặc [] nếu đã đầy đủ). Không từ chối xuất bài.\n");
+
+        Map<String, Object> userPayload = new LinkedHashMap<>();
+        userPayload.put("date", date.toString());
+        userPayload.put("dateJa", dateJa);
+        userPayload.put("dateJaWithWeekday", dateJaWithWeekday);
+        userPayload.put("teacherId", teacherRule.id());
+        userPayload.put("teacherLabelJa", teacherRule.labelJa());
+        userPayload.put("companyName", safe(companyName, 150));
+        userPayload.put("reporterName", safe(reporterName, 100));
+        String cleanStudentCode = safe(studentCode, 60);
+        if (!cleanStudentCode.isBlank()) {
+            userPayload.put("studentCode", cleanStudentCode);
+        }
+        String cleanProjectName = safe(projectName, 150);
+        if (!cleanProjectName.isBlank()) {
+            userPayload.put("projectName", cleanProjectName);
+            userPayload.put("workLocation", safe(workLocation, 60));
+        }
+        userPayload.put("tasks", tasks);
+        String cleanIssues = safe(issuesAndThoughts, 2000);
+        if (!cleanIssues.isBlank()) {
+            userPayload.put("issuesAndThoughts", cleanIssues);
+        }
+        userPayload.put("hasNextDayPlan", hasNextDayPlan);
+        if (hasNextDayPlan && nextDayPlan != null && !nextDayPlan.isBlank()) {
+            userPayload.put("nextDayPlan", safe(nextDayPlan, 2000));
+        }
+
+        ExecutionResult execution = completeWithProvider(requestedModel, systemPrompt.toString(), objectMapper.writeValueAsString(userPayload), 3600);
+        JsonNode json = tryParseJsonObject(execution.content());
+        String nippoJapanese;
+        String summaryVietnamese = "";
+        List<String> hints = new ArrayList<>();
+
+        if (json != null && !json.path("nippoJapanese").asString("").isBlank()) {
+            nippoJapanese = cleanGeneratedNippo(json.path("nippoJapanese").asString(""));
+            summaryVietnamese = json.path("summaryVietnamese").asString("").trim();
+            JsonNode hintsNode = json.path("missingHints");
+            if (hintsNode.isArray()) {
+                for (JsonNode node : hintsNode) {
+                    String text = node.asString("").trim();
+                    if (!text.isBlank() && hints.size() < 5) {
+                        hints.add(text);
+                    }
+                }
+            }
+        } else {
+            // Resilient plain-text rescue if the LLM returned formatted Japanese Nippo without wrapping JSON
+            String rawText = execution.content() == null ? "" : execution.content().trim()
+                    .replaceFirst("(?s)^```(?:markdown|text|jp|ja)?\\s*", "")
+                    .replaceFirst("\\s*```$", "").trim();
+            if (rawText.contains("日報") || rawText.contains("業務内容") || rawText.contains("会社名")) {
+                String[] parts = rawText.split("(?m)^\\s*---\\s*$\\n?", 2);
+                nippoJapanese = cleanGeneratedNippo(parts[0]);
+                summaryVietnamese = parts.length > 1
+                        ? parts[1].replaceFirst("(?i)^#+\\s*Bản dịch[^\\n]*\\n?", "").trim()
+                        : "";
+            } else {
+                log.warn("Cohere returned non-JSON Nippo content (preview={})", safe(rawText, 180));
+                throw new IllegalStateException("Cohere AI chưa trả về đúng định dạng Nippo. Vui lòng thử lại.");
+            }
+        }
+
+        if (nippoJapanese.isBlank()) {
+            throw new IllegalStateException("Cohere AI chưa trả về được nội dung Nippo tiếng Nhật. Vui lòng thử lại.");
+        }
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("nippoJapanese", nippoJapanese);
+        result.put("summaryVietnamese", summaryVietnamese);
+        result.put("missingHints", hints);
+        result.put("provider", execution.provider() + " · " + teacherRule.labelJa());
+        result.put("teacherLabelJa", teacherRule.labelJa());
+        return result;
+    }
+
     public List<Map<String, String>> enrichVocabulary(List<Map<String, String>> entries) throws Exception {
         if (!isConfigured()) {
-            throw new IllegalStateException("AI chưa được cấu hình. Hãy thiết lập OPENAI_API_KEY hoặc AI_API_KEY.");
+            throw new IllegalStateException("Cohere AI chưa được cấu hình. Hãy thiết lập AI_API_KEY.");
         }
         if (entries == null || entries.isEmpty() || entries.size() > 20) {
             throw new IllegalArgumentException("Cần gửi từ 1 đến 20 mục từ vựng cần bổ sung.");
@@ -530,22 +692,22 @@ public class OpenAiService {
 
     private ExecutionResult completeWithProvider(String requestedModel, String systemPrompt, String userPrompt, int maxTokens)
             throws Exception {
-        if (!apiKey.isBlank()) {
-            String effectiveModel = resolveModel(requestedModel);
-            String content = completeJson(effectiveModel, systemPrompt, userPrompt, maxTokens);
-            return new ExecutionResult(content, "OpenAI (" + effectiveModel + ")");
-        }
+        String effectiveModel = resolveModel(requestedModel);
         if (aiAnalysisService != null && aiAnalysisService.isConfigured()) {
-            String content = aiAnalysisService.completeJsonPrompt(systemPrompt, userPrompt, maxTokens);
-            return new ExecutionResult(content, "Fallback AI");
+            String content = aiAnalysisService.completeJsonPrompt(effectiveModel, systemPrompt, userPrompt, maxTokens);
+            return new ExecutionResult(content, "Cohere (" + effectiveModel + ")");
         }
-        throw new IllegalStateException("OpenAI API chưa được cấu hình. Hãy thiết lập biến môi trường OPENAI_API_KEY.");
+        if (!apiKey.isBlank()) {
+            String content = completeJson(effectiveModel, systemPrompt, userPrompt, maxTokens);
+            return new ExecutionResult(content, "Cohere (" + effectiveModel + ")");
+        }
+        throw new IllegalStateException("Cohere AI chưa được cấu hình. Hãy thiết lập biến môi trường AI_API_KEY.");
     }
 
     private String completeJson(String model, String systemPrompt, String userPrompt, int maxTokens) throws Exception {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("model", model);
-        body.put("temperature", 0.4);
+        body.put("temperature", 0.35);
         body.put("max_tokens", maxTokens);
         body.put("response_format", Map.of("type", "json_object"));
         body.put("messages", List.of(
@@ -564,31 +726,143 @@ public class OpenAiService {
         HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
         if (response.statusCode() < 200 || response.statusCode() >= 300) {
             String message = switch (response.statusCode()) {
-                case 401, 403 -> "OpenAI từ chối API key. Hãy kiểm tra lại OPENAI_API_KEY.";
-                case 404 -> "Không tìm thấy model hoặc endpoint OpenAI. Hãy kiểm tra OPENAI_MODEL và OPENAI_BASE_URL.";
-                case 429 -> "OpenAI đang quá tải hoặc vượt giới hạn quota. Vui lòng thử lại sau.";
-                default -> "OpenAI trả về lỗi HTTP " + response.statusCode() + ".";
+                case 401, 403 -> "Cohere từ chối API key. Hãy kiểm tra lại AI_API_KEY.";
+                case 404 -> "Không tìm thấy model hoặc endpoint Cohere. Hãy kiểm tra AI_MODEL và AI_BASE_URL.";
+                case 429 -> "Cohere đang quá tải hoặc vượt giới hạn quota. Vui lòng thử lại sau.";
+                default -> "Cohere trả về lỗi HTTP " + response.statusCode() + ".";
             };
             throw new IllegalStateException(message);
         }
 
         JsonNode content = objectMapper.readTree(response.body()).path("choices").path(0).path("message").path("content");
+        if (content.isArray()) {
+            StringBuilder text = new StringBuilder();
+            for (JsonNode part : content) {
+                if (part.path("text").isString()) {
+                    text.append(part.path("text").asString());
+                }
+            }
+            if (!text.isEmpty()) return text.toString();
+        }
         if (!content.isString() || content.asString().isBlank()) {
-            throw new IllegalStateException("OpenAI trả về kết quả không hợp lệ.");
+            throw new IllegalStateException("Cohere trả về kết quả không hợp lệ.");
         }
         return content.asString();
     }
 
-    private JsonNode parseJsonObject(String raw) throws Exception {
-        String content = raw.trim()
-                .replaceFirst("(?s)^```(?:json)?\\s*", "")
-                .replaceFirst("\\s*```$", "");
-        int first = content.indexOf('{');
-        int last = content.lastIndexOf('}');
-        if (first < 0 || last <= first) {
-            throw new IllegalStateException("AI không trả về JSON hợp lệ.");
+    private JsonNode parseJsonObject(String raw) {
+        JsonNode parsed = tryParseJsonObject(raw);
+        if (parsed != null) {
+            return parsed;
         }
-        return objectMapper.readTree(content.substring(first, last + 1));
+        log.warn("Failed to parse JSON object from Cohere response (preview={})", safe(raw, 180));
+        throw new IllegalStateException("Cohere AI không trả về JSON hợp lệ. Vui lòng thử lại.");
+    }
+
+    private JsonNode tryParseJsonObject(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String content = raw.trim();
+        String unfenced = content
+                .replaceFirst("(?s)^```(?:json)?\\s*", "")
+                .replaceFirst("\\s*```$", "")
+                .trim();
+
+        JsonNode direct = tryParseSingleCandidate(unfenced);
+        if (direct != null) {
+            return direct;
+        }
+
+        // Extract every balanced top-level {...} block cleanly, ignoring braces inside quoted strings
+        List<String> candidates = extractBalancedJsonObjects(content);
+        for (int i = candidates.size() - 1; i >= 0; i--) {
+            JsonNode candidate = tryParseSingleCandidate(candidates.get(i));
+            if (candidate != null && !candidate.isEmpty()) {
+                return candidate;
+            }
+        }
+
+        // Last resort: naive outer brace span with lenient parser
+        int first = unfenced.indexOf('{');
+        int last = unfenced.lastIndexOf('}');
+        if (first >= 0 && last > first) {
+            return tryParseSingleCandidate(unfenced.substring(first, last + 1));
+        }
+        return null;
+    }
+
+    private static String cleanGeneratedNippo(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "";
+        }
+        String cleaned = raw.replace("\r\n", "\n").trim()
+                .replaceFirst("(?s)^```(?:markdown|text|jp|ja)?\\s*", "")
+                .replaceFirst("\\s*```$", "")
+                .trim();
+        // Strip any accidentally appended bilingual divider section from rule templates
+        cleaned = cleaned.replaceFirst("(?s)\\n+---\\s*\\n+###.*$", "").trim();
+        // Remove accidental Markdown bold wrappers (e.g. **目的**) inside Japanese prose
+        cleaned = cleaned.replaceAll("\\*\\*(?=[^\\s*])([^\\n*]+?)\\*\\*", "$1");
+        return cleaned.trim();
+    }
+
+    private JsonNode tryParseSingleCandidate(String candidate) {
+        if (candidate == null || candidate.isBlank() || !candidate.trim().startsWith("{")) {
+            return null;
+        }
+        try {
+            JsonNode node = objectMapper.readTree(candidate);
+            return node != null && node.isObject() ? node : null;
+        } catch (Exception strictEx) {
+            try {
+                JsonNode node = LENIENT_JSON_MAPPER.readTree(candidate);
+                return node != null && node.isObject() ? node : null;
+            } catch (Exception ignoredLenient) {
+                return null;
+            }
+        }
+    }
+
+    private static List<String> extractBalancedJsonObjects(String text) {
+        List<String> results = new ArrayList<>();
+        int depth = 0;
+        int start = -1;
+        boolean inString = false;
+        boolean escaped = false;
+
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (inString) {
+                if (escaped) {
+                    escaped = false;
+                } else if (c == '\\') {
+                    escaped = true;
+                } else if (c == '"') {
+                    inString = false;
+                }
+                continue;
+            }
+            if (c == '"') {
+                inString = true;
+            } else if (c == '{') {
+                if (depth == 0) {
+                    start = i;
+                }
+                depth++;
+            } else if (c == '}') {
+                if (depth > 0) {
+                    depth--;
+                    if (depth == 0 && start >= 0) {
+                        results.add(text.substring(start, i + 1));
+                        start = -1;
+                    }
+                }
+            }
+        }
+        // Handle truncated trailing JSON by closing unmatched braces? No — keep valid objects; also sort by length desc
+        results.sort(java.util.Comparator.comparingInt(String::length));
+        return results;
     }
 
     private List<Map<String, String>> extractKeyPhrases(JsonNode arrayNode) {
@@ -609,11 +883,12 @@ public class OpenAiService {
     }
 
     private String resolveModel(String requestedModel) {
+        String configuredDefault = getDefaultModel();
         if (requestedModel == null || requestedModel.isBlank()) {
-            return defaultModel;
+            return configuredDefault;
         }
         String candidate = requestedModel.trim();
-        return ALLOWED_MODELS.contains(candidate) ? candidate : defaultModel;
+        return ALLOWED_MODELS.contains(candidate) ? candidate : configuredDefault;
     }
 
     private static String normalizeLevel(String targetLevel) {

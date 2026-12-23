@@ -2,6 +2,7 @@ package com.example.it_jp_interview_server.repository;
 
 import com.example.it_jp_interview_server.model.VocabularyEntry;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -19,6 +20,12 @@ public interface VocabularyEntryRepository extends JpaRepository<VocabularyEntry
     Optional<VocabularyEntry> findByIdAndUserId(Long id, Long userId);
 
     boolean existsByUserIdAndJapaneseIgnoreCase(Long userId, String japanese);
+
+    boolean existsByUserIdAndJapaneseIgnoreCaseAndIdNot(Long userId, String japanese, Long id);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update VocabularyEntry entry set entry.setName = :newName where entry.userId = :userId and lower(entry.setName) = lower(:oldName)")
+    int renameSetEntries(@Param("userId") Long userId, @Param("oldName") String oldName, @Param("newName") String newName);
 
     long countByUserId(Long userId);
 

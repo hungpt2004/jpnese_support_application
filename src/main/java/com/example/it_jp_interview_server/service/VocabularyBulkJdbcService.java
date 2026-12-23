@@ -1,0 +1,138 @@
+package com.example.it_jp_interview_server.service;
+
+import com.example.it_jp_interview_server.model.VocabularyEntry;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.stereotype.Service;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+
+@Service
+public class VocabularyBulkJdbcService {
+    private static final int MULTI_ROW_CHUNK_SIZE = 300;
+    private static final String SELECT_COLUMNS =
+            "SELECT id, japanese, set_name, reading, vietnamese, example, han_viet, "
+                    + "starred, srs_interval_days, srs_ease_factor, srs_reps, srs_lapses, srs_due_at, "
+                    + "mastery_status, created_at FROM vocabulary_entries ";
+
+    private static final RowMapper<VocabularyRowDto> VOCAB_ROW_MAPPER = VocabularyBulkJdbcService::mapVocabularyRow;
+
+    private final JdbcTemplate jdbcTemplate;
+
+    public VocabularyBulkJdbcService(JdbcTemplate jdbcTemplate) {
+        this.jdbcTemplate = jdbcTemplate;
+    }
+
+    public record VocabularyRowDto(
+            Long id,
+            String japanese,
+            String setName,
+            String reading,
+            String vietnamese,
+            String example,
+            String hanViet,
+            boolean starred,
+            int srsIntervalDays,
+            double srsEaseFactor,
+            int srsReps,
+            int srsLapses,
+            Instant srsDueAt,
+            String masteryStatus,
+            Instant createdAt
+    ) {
+    }
+
+    /**
+     * Inserts large batches of vocabulary entries using multi-row SQL INSERT chunks.
+     * Bypasses Hibernate's IDENTITY batching limitation so 1,000-2,000 rows execute in 4-7 round-trips instead of 1,000-2,000.
+     */
+    public int bulkInsertEntries(List<VocabularyEntry> entries) {
+        if (entries == null || entries.isEmpty()) {
+            return 0;
+        }
+        int totalInserted = 0;
+        Instant baseTime = Instant.now();
+
+        for (int start = 0; start < entries.size(); start += MULTI_ROW_CHUNK_SIZE) {
+            int end = Math.min(entries.size(), start + MULTI_ROW_CHUNK_SIZE);
+            List<VocabularyEntry> chunk = entries.subList(start, end);
+
+            StringBuilder sql = new StringBuilder(
+                    "INSERT INTO vocabulary_entries ("
+                            + "user_id, japanese, set_name, reading, vietnamese, example, han_viet, "
+                            + "starred, srs_interval_days, srs_ease_factor, srs_reps, srs_lapses, srs_due_at, "
+                            + "mastery_status, created_at) VALUES "
+            );
+            List<Object> params = new ArrayList<>(chunk.size() * 15);
+            String placeholder = "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+
+            for (int i = 0; i < chunk.size(); i++) {
+                if (i > 0) sql.append(',');
+                sql.append(placeholder);
+                VocabularyEntry e = chunk.get(i);
+                Instant created = e.getCreatedAt() != null
+                        ? e.getCreatedAt()
+                        : baseTime.plusMillis(start + i);
+
+                params.add(e.getUserId());
+                params.add(e.getJapanese());
+                params.add(e.getSetName());
+                params.add(e.getReading());
+                params.add(e.getVietnamese());
+                params.add(e.getExample());
+                params.add(e.getHanViet());
+                params.add(e.isStarred());
+                params.add(e.getSrsIntervalDays());
+                params.add(e.getSrsEaseFactor());
+                params.add(e.getSrsReps());
+                params.add(e.getSrsLapses());
+                params.add(e.getSrsDueAt() != null ? Timestamp.from(e.getSrsDueAt()) : null);
+                params.add(e.getMasteryStatus());
+                params.add(Timestamp.from(created));
+            }
+
+            totalInserted += jdbcTemplate.update(sql.toString(), params.toArray());
+        }
+
+        return totalInserted;
+    }
+
+    public List<VocabularyRowDto> findAllFastByUserId(Long userId) {
+        String sql = SELECT_COLUMNS + "WHERE user_id = ? ORDER BY created_at DESC, id DESC";
+        return jdbcTemplate.query(sql, VOCAB_ROW_MAPPER, userId);
+    }
+
+    public List<VocabularyRowDto> findSetFastByUserIdAndSetNameIgnoreCase(Long userId, String setName) {
+        String sql = SELECT_COLUMNS + "WHERE user_id = ? AND LOWER(set_name) = LOWER(?) ORDER BY created_at DESC, id DESC";
+        return jdbcTemplate.query(sql, VOCAB_ROW_MAPPER, userId, setName == null ? "" : setName.trim());
+    }
+
+    private static VocabularyRowDto mapVocabularyRow(ResultSet rs, int rowNum) throws SQLException {
+        Timestamp dueTs = rs.getTimestamp("srs_due_at");
+        Timestamp createdTs = rs.getTimestamp("created_at");
+        String status = VocabularyEntry.normalizeMasteryStatus(rs.getString("mastery_status"));
+        double ease = rs.getDouble("srs_ease_factor");
+        return new VocabularyRowDto(
+                rs.getLong("id"),
+                rs.getString("japanese"),
+                rs.getString("set_name"),
+                rs.getString("reading"),
+                rs.getString("vietnamese"),
+                rs.getString("example"),
+                rs.getString("han_viet"),
+                rs.getBoolean("starred"),
+                rs.getInt("srs_interval_days"),
+                ease <= 0 ? 2.5 : ease,
+                rs.getInt("srs_reps"),
+                rs.getInt("srs_lapses"),
+                dueTs != null ? dueTs.toInstant() : null,
+                status != null ? status : VocabularyEntry.MASTERY_UNLEARNED,
+                createdTs != null ? createdTs.toInstant() : Instant.now()
+        );
+    }
+}

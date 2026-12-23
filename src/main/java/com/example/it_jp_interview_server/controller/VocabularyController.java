@@ -5,6 +5,7 @@ import com.example.it_jp_interview_server.model.VocabularyEntry;
 import com.example.it_jp_interview_server.repository.VocabularyEntryRepository;
 import com.example.it_jp_interview_server.service.SessionUserService;
 import com.example.it_jp_interview_server.service.VocabularyBookService;
+import com.example.it_jp_interview_server.service.VocabularyBulkJdbcService;
 import com.example.it_jp_interview_server.service.VocabularyImportService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
@@ -18,6 +19,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -38,23 +40,26 @@ public class VocabularyController extends ApiControllerSupport {
     private final VocabularyEntryRepository vocabularyRepository;
     private final VocabularyImportService importService;
     private final VocabularyBookService bookService;
+    private final VocabularyBulkJdbcService bulkJdbcService;
 
     public VocabularyController(
             SessionUserService sessionUserService,
             VocabularyEntryRepository vocabularyRepository,
             VocabularyImportService importService,
-            VocabularyBookService bookService) {
+            VocabularyBookService bookService,
+            VocabularyBulkJdbcService bulkJdbcService) {
         super(sessionUserService);
         this.vocabularyRepository = vocabularyRepository;
         this.importService = importService;
         this.bookService = bookService;
+        this.bulkJdbcService = bulkJdbcService;
     }
 
     @GetMapping("/api/vocabulary")
     @Transactional(readOnly = true)
-    public List<VocabularyEntry> vocabulary(HttpServletRequest request) {
+    public List<VocabularyBulkJdbcService.VocabularyRowDto> vocabulary(HttpServletRequest request) {
         AppUser user = requireUser(request);
-        return vocabularyRepository.findAllByUserIdOrderByCreatedAtDesc(user.getId());
+        return bulkJdbcService.findAllFastByUserId(user.getId());
     }
 
     @PostMapping("/api/vocabulary")
@@ -81,6 +86,62 @@ public class VocabularyController extends ApiControllerSupport {
         if (!hanViet.isBlank()) entry.setHanViet(hanViet);
         entry = vocabularyRepository.save(entry);
         return ResponseEntity.ok(entry);
+    }
+
+    @PutMapping("/api/vocabulary/{id}")
+    @Transactional
+    public ResponseEntity<?> updateVocabulary(
+            @PathVariable Long id,
+            @RequestBody Map<String, Object> body,
+            HttpServletRequest request) {
+        Long userId = requireUser(request).getId();
+        VocabularyEntry entry = vocabularyRepository.findByIdAndUserId(id, userId).orElse(null);
+        if (entry == null) {
+            return error(HttpStatus.NOT_FOUND, "Không tìm thấy từ vựng.");
+        }
+        if (body == null) {
+            return error(HttpStatus.BAD_REQUEST, "Dữ liệu cập nhật từ vựng không hợp lệ.");
+        }
+
+        String japanese = body.containsKey("japanese")
+                ? VocabularyImportService.normalizeJapanese(bodyString(body, "japanese"))
+                : entry.getJapanese();
+        if (japanese.isBlank() || japanese.length() > 200) {
+            return error(HttpStatus.BAD_REQUEST, "Từ tiếng Nhật không được để trống và tối đa 200 ký tự.");
+        }
+        if (vocabularyRepository.existsByUserIdAndJapaneseIgnoreCaseAndIdNot(userId, japanese, id)) {
+            return error(HttpStatus.CONFLICT, "Từ này đã có trong sổ từ của bạn.");
+        }
+        entry.setJapanese(japanese);
+
+        if (body.containsKey("reading")) {
+            entry.setReading(limit(bodyString(body, "reading"), 200));
+        }
+        if (body.containsKey("hanViet")) {
+            String hv = limit(bodyString(body, "hanViet"), 200);
+            entry.setHanViet(hv.isBlank() ? null : hv);
+        }
+        if (body.containsKey("vietnamese")) {
+            entry.setVietnamese(limit(bodyString(body, "vietnamese"), 500));
+        }
+        if (body.containsKey("example")) {
+            entry.setExample(limit(bodyString(body, "example"), 600));
+        }
+        if (body.containsKey("setName")) {
+            String requestedSet = limit(bodyString(body, "setName"), 100);
+            if (!requestedSet.isBlank()) {
+                bookService.ensureBook(userId, requestedSet);
+                entry.setSetName(requestedSet);
+            }
+        }
+
+        entry = vocabularyRepository.save(entry);
+        return ResponseEntity.ok(entry);
+    }
+
+    private static String bodyString(Map<String, Object> body, String key) {
+        Object val = body.get(key);
+        return val == null ? "" : String.valueOf(val);
     }
 
     @DeleteMapping("/api/vocabulary/{id}")
@@ -302,22 +363,27 @@ public class VocabularyController extends ApiControllerSupport {
             }
             toSave.add(entity);
         }
-        List<VocabularyEntry> savedEntries = new ArrayList<>(toSave.size());
-        for (int start = 0; start < toSave.size(); start += 500) {
-            List<VocabularyEntry> chunk = toSave.subList(start, Math.min(toSave.size(), start + 500));
-            savedEntries.addAll(vocabularyRepository.saveAll(chunk));
+        boolean compact = Boolean.TRUE.equals(body.compact());
+        int importedCount;
+        List<VocabularyEntry> returnedEntries;
+        if (!compact && toSave.size() <= 50) {
+            returnedEntries = vocabularyRepository.saveAll(toSave);
+            importedCount = returnedEntries.size();
+        } else {
+            importedCount = bulkJdbcService.bulkInsertEntries(toSave);
+            returnedEntries = compact ? List.of() : toSave;
         }
-        if (!savedEntries.isEmpty()) bookService.ensureBook(userId, setName);
+        if (importedCount > 0) bookService.ensureBook(userId, setName);
         return ResponseEntity.ok(Map.of(
-                "imported", savedEntries.size(),
+                "imported", importedCount,
                 "duplicatesSkipped", duplicatesSkipped,
-                "entries", savedEntries
+                "entries", returnedEntries
         ));
     }
 
     public record VocabularyImportEntry(String japanese, String reading, String hanViet, String vietnamese, String example) {
     }
 
-    public record VocabularyImportCommitRequest(String setName, List<VocabularyImportEntry> entries) {
+    public record VocabularyImportCommitRequest(String setName, List<VocabularyImportEntry> entries, Boolean compact) {
     }
 }

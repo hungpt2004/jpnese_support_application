@@ -1,7 +1,11 @@
 package com.example.it_jp_interview_server.service;
 
+import tools.jackson.core.json.JsonReadFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -19,11 +23,18 @@ import java.util.concurrent.ConcurrentMap;
 
 @Service
 public class AiAnalysisService {
+    private static final Logger log = LoggerFactory.getLogger(AiAnalysisService.class);
+    private static final ObjectMapper LENIENT_JSON_MAPPER = JsonMapper.builder()
+            .enable(JsonReadFeature.ALLOW_UNESCAPED_CONTROL_CHARS)
+            .enable(JsonReadFeature.ALLOW_SINGLE_QUOTES)
+            .enable(JsonReadFeature.ALLOW_TRAILING_COMMA)
+            .enable(JsonReadFeature.ALLOW_UNQUOTED_PROPERTY_NAMES)
+            .build();
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build();
-    private final String apiKey;
-    private final String baseUrl;
-    private final String model;
+    private volatile String apiKey;
+    private volatile String baseUrl;
+    private volatile String model;
     private final ConcurrentMap<String, ActiveChatRequest> activeChatRequests = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, PendingChatCancellation> pendingChatCancellations = new ConcurrentHashMap<>();
 
@@ -33,13 +44,35 @@ public class AiAnalysisService {
     public AiAnalysisService(
             ObjectMapper objectMapper,
             @Value("${app.ai.api-key:}") String apiKey,
-            @Value("${app.ai.base-url:https://api.openai.com/v1}") String baseUrl,
-            @Value("${app.ai.model:gpt-4o-mini}") String model
+            @Value("${app.ai.base-url:https://api.cohere.ai/compatibility/v1}") String baseUrl,
+            @Value("${app.ai.model:command-a-plus-05-2026}") String model
     ) {
         this.objectMapper = objectMapper;
-        this.apiKey = apiKey;
-        this.baseUrl = baseUrl;
-        this.model = model;
+        this.apiKey = apiKey == null ? "" : apiKey.trim();
+        this.baseUrl = (baseUrl == null || baseUrl.isBlank()) ? "https://api.cohere.ai/compatibility/v1" : baseUrl.trim();
+        this.model = (model == null || model.isBlank()) ? "command-a-plus-05-2026" : model.trim();
+    }
+
+    public String getModel() {
+        return model;
+    }
+
+    public String getBaseUrl() {
+        return baseUrl;
+    }
+
+    public void setApiKeyForTesting(String apiKey) {
+        this.apiKey = apiKey == null ? "" : apiKey.trim();
+    }
+
+    public void setBaseUrlForTesting(String baseUrl) {
+        this.baseUrl = (baseUrl == null || baseUrl.isBlank())
+                ? "https://api.cohere.ai/compatibility/v1"
+                : baseUrl.trim();
+    }
+
+    public void setModelForTesting(String model) {
+        this.model = (model == null || model.isBlank()) ? "command-a-plus-05-2026" : model.trim();
     }
 
     public List<Map<String, String>> analyze(List<String> terms) throws Exception {
@@ -311,25 +344,46 @@ public class AiAnalysisService {
     }
 
     public String completeJsonPrompt(String systemPrompt, String userPrompt, int maxTokens) throws Exception {
+        return completeJsonPrompt(null, systemPrompt, userPrompt, maxTokens);
+    }
+
+    public String completeJsonPrompt(String modelOverride, String systemPrompt, String userPrompt, int maxTokens) throws Exception {
         if (apiKey.isBlank()) {
-            throw new IllegalStateException("AI chưa được cấu hình. Hãy thiết lập AI_API_KEY.");
+            throw new IllegalStateException("Cohere AI chưa được cấu hình. Hãy thiết lập AI_API_KEY.");
         }
-        return complete(systemPrompt, userPrompt, maxTokens);
+        String targetModel = (modelOverride == null || modelOverride.isBlank()) ? model : modelOverride.trim();
+        return completeMessagesWithModel(targetModel, List.of(
+                Map.of("role", "system", "content", systemPrompt),
+                Map.of("role", "user", "content", userPrompt)
+        ), maxTokens, true);
     }
 
     private String complete(String systemPrompt, String userPrompt, int maxTokens) throws Exception {
-        return completeMessages(List.of(
+        return completeMessagesWithModel(model, List.of(
                 Map.of("role", "system", "content", systemPrompt),
                 Map.of("role", "user", "content", userPrompt)
-        ), maxTokens);
+        ), maxTokens, true);
     }
 
     private String completeMessages(List<Map<String, Object>> messages, int maxTokens) throws Exception {
-        String payload = objectMapper.writeValueAsString(Map.of(
-                "model", model,
-                "max_tokens", maxTokens,
-                "messages", messages
-        ));
+        return completeMessagesWithModel(model, messages, maxTokens, false);
+    }
+
+    private String completeMessagesWithModel(
+            String targetModel,
+            List<Map<String, Object>> messages,
+            int maxTokens,
+            boolean jsonMode
+    ) throws Exception {
+        Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("model", targetModel);
+        body.put("temperature", jsonMode ? 0.2 : 0.45);
+        body.put("max_tokens", maxTokens);
+        body.put("messages", messages);
+        if (jsonMode) {
+            body.put("response_format", Map.of("type", "json_object"));
+        }
+        String payload = objectMapper.writeValueAsString(body);
         HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl.replaceAll("/+$", "") + "/chat/completions"))
                 .timeout(Duration.ofSeconds(25))
                 .header("Authorization", "Bearer " + apiKey)
@@ -382,6 +436,15 @@ public class AiAnalysisService {
         String content = response.trim()
                 .replaceFirst("(?s)^```(?:json)?\\s*", "")
                 .replaceFirst("\\s*```$", "");
+        try {
+            return objectMapper.readTree(content);
+        } catch (Exception ignored) {
+            try {
+                return LENIENT_JSON_MAPPER.readTree(content);
+            } catch (Exception ignoredLenient) {
+                // Scan balanced objects/arrays next
+            }
+        }
         int objectStart = content.indexOf('{');
         int arrayStart = content.indexOf('[');
         if (objectStart < 0 && arrayStart < 0) {
@@ -393,10 +456,16 @@ public class AiAnalysisService {
         if (end <= start) {
             throw new IllegalStateException("AI không trả về JSON hợp lệ.");
         }
+        String candidate = content.substring(start, end + 1);
         try {
-            return objectMapper.readTree(content.substring(start, end + 1));
-        } catch (Exception ex) {
-            throw new IllegalStateException("AI trả về JSON không hợp lệ. Vui lòng thử lại.", ex);
+            return objectMapper.readTree(candidate);
+        } catch (Exception strictEx) {
+            try {
+                return LENIENT_JSON_MAPPER.readTree(candidate);
+            } catch (Exception lenientEx) {
+                log.warn("Failed to parse flexible JSON from Cohere: {}", lenientEx.getMessage());
+                throw new IllegalStateException("AI trả về JSON không hợp lệ. Vui lòng thử lại.", lenientEx);
+            }
         }
     }
 

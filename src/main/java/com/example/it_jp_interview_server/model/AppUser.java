@@ -37,6 +37,18 @@ public class AppUser {
     @Column(length = 128)
     private String googleSub;
 
+    @Column(length = 150)
+    private String nippoCompanyName;
+
+    @Column(length = 100)
+    private String nippoJapaneseName;
+
+    @Column(length = 60)
+    private String nippoStudentCode;
+
+    @Column(length = 60)
+    private String nippoTeacherId;
+
     protected AppUser() {
     }
 
@@ -88,5 +100,37 @@ public class AppUser {
 
     public void setGoogleSub(String googleSub) {
         this.googleSub = googleSub;
+    }
+
+    public String getNippoCompanyName() {
+        return nippoCompanyName;
+    }
+
+    public void setNippoCompanyName(String nippoCompanyName) {
+        this.nippoCompanyName = nippoCompanyName;
+    }
+
+    public String getNippoJapaneseName() {
+        return nippoJapaneseName;
+    }
+
+    public void setNippoJapaneseName(String nippoJapaneseName) {
+        this.nippoJapaneseName = nippoJapaneseName;
+    }
+
+    public String getNippoStudentCode() {
+        return nippoStudentCode;
+    }
+
+    public void setNippoStudentCode(String nippoStudentCode) {
+        this.nippoStudentCode = nippoStudentCode;
+    }
+
+    public String getNippoTeacherId() {
+        return nippoTeacherId;
+    }
+
+    public void setNippoTeacherId(String nippoTeacherId) {
+        this.nippoTeacherId = nippoTeacherId;
     }
 }

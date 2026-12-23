@@ -225,9 +225,9 @@ function generateTemplateMail() {
 async function generateMailWithAi(event) {
   event.preventDefault();
   const btn = $("#mail-ai-btn");
-  toast("OpenAI đang soạn mail chuẩn văn phong Nhật…", "info", 0);
+  toast("Cohere AI đang soạn mail chuẩn văn phong Nhật…", "info", 0);
 
-  await withButtonLoading(btn, "OpenAI đang soạn mail…", async () => {
+  await withButtonLoading(btn, "Cohere AI đang soạn mail…", async () => {
     try {
       const scenarioSelect = $("#mail-scenario");
       const scenarioLabel = scenarioSelect?.options[scenarioSelect.selectedIndex]?.text || "";
@@ -246,7 +246,7 @@ async function generateMailWithAi(event) {
         })
       });
       renderMailResult(result);
-      toast("OpenAI đã soạn xong email tiếng Nhật!", "success");
+      toast("Cohere AI đã soạn xong email tiếng Nhật!", "success");
     } catch (error) {
       toast(error.message, "error");
     }

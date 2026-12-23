@@ -32,6 +32,18 @@ public class NippoController extends ApiControllerSupport {
         this.nippoService = nippoService;
     }
 
+    @GetMapping("/api/nippo/teachers")
+    public ResponseEntity<?> listTeachers(HttpServletRequest request) {
+        AppUser user = requireUser(request);
+        return ResponseEntity.ok(nippoService.listTeachers(user));
+    }
+
+    @GetMapping("/api/nippo/teachers/{teacherId}/rule")
+    public ResponseEntity<?> getTeacherRule(@PathVariable String teacherId, HttpServletRequest request) {
+        requireUser(request);
+        return ResponseEntity.ok(nippoService.getTeacherRuleDetail(teacherId));
+    }
+
     @GetMapping("/api/nippo")
     public ResponseEntity<?> listMonth(
             @RequestParam(required = false) String month,

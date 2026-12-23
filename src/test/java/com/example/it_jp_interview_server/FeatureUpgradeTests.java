@@ -147,7 +147,7 @@ class FeatureUpgradeTests {
         try {
             String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
             AiAnalysisService fallback = new AiAnalysisService(objectMapper, "", "https://api.cohere.ai/compatibility/v1", "command-a-plus-05-2026");
-            OpenAiService openAi = new OpenAiService(objectMapper, fallback, "sk-test-key", baseUrl, "gpt-4o-mini");
+            OpenAiService cohereFacade = new OpenAiService(objectMapper, fallback, "cohere-test-key", baseUrl, "command-a-plus-05-2026");
 
             nextJson.set("""
                     {
@@ -162,13 +162,12 @@ class FeatureUpgradeTests {
                     }
                     """);
 
-            Map<String, Object> answer = openAi.generateInterviewAnswer(
-                    "障害が発生したときどう調査しますか", "開発", "Tôi từng tối ưu API thanh toán.", "N2", "standard", "gpt-4o-mini");
-            assertEquals("Bearer sk-test-key", lastAuth.get());
+            Map<String, Object> answer = cohereFacade.generateInterviewAnswer(
+                    "障害が発生したときどう調査しますか", "開発", "Tôi từng tối ưu API thanh toán.", "N2", "standard", "command-a-plus-05-2026");
+            assertEquals("Bearer cohere-test-key", lastAuth.get());
             JsonNode sent = objectMapper.readTree(lastBody.get());
-            assertEquals("gpt-4o-mini", sent.path("model").asString());
-            assertEquals("json_object", sent.path("response_format").path("type").asString());
-            assertTrue(String.valueOf(answer.get("provider")).contains("OpenAI"));
+            assertEquals("command-a-plus-05-2026", sent.path("model").asString());
+            assertTrue(String.valueOf(answer.get("provider")).contains("Cohere"));
             assertEquals("false", answer.get("sampleExperience"));
             assertTrue(((List<?>) answer.get("keyPhrases")).size() == 1);
 
@@ -183,7 +182,7 @@ class FeatureUpgradeTests {
                       "naturalVersionVi": "Sau khi kiểm tra log, tôi phân tách nguyên nhân và xử lý nhanh chóng."
                     }
                     """);
-            Map<String, Object> evaluation = openAi.evaluateInterviewAnswer(
+            Map<String, Object> evaluation = cohereFacade.evaluateInterviewAnswer(
                     "障害調査", "開発", "ログを見て直しました", "N2", "");
             assertEquals(88, evaluation.get("score"));
             assertTrue(String.valueOf(evaluation.get("naturalVersionJa")).contains("いたしました"));
@@ -197,7 +196,7 @@ class FeatureUpgradeTests {
                       "keyPhrases": [{"ja": "お誘い", "reading": "おさそい", "vi": "lời mời"}]
                     }
                     """);
-            Map<String, Object> mail = openAi.generateJapaneseMail(
+            Map<String, Object> mail = cohereFacade.generateJapaneseMail(
                     "invite", "lunch", "polite", "田中", "", "ミン", "", "金曜日12:00", "Đi ăn ramen", "");
             assertTrue(String.valueOf(mail.get("subject")).contains("ランチ"));
 
@@ -212,7 +211,7 @@ class FeatureUpgradeTests {
                       ]
                     }
                     """);
-            List<Map<String, String>> enriched = openAi.enrichVocabulary(List.of(
+            List<Map<String, String>> enriched = cohereFacade.enrichVocabulary(List.of(
                     Map.of("japanese", "改善", "reading", "", "vietnamese", "", "example", "")
             ));
             assertEquals(1, enriched.size());
@@ -307,7 +306,8 @@ class FeatureUpgradeTests {
 
         mockMvc.perform(get("/api/interview/ai-status").session(session))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.defaultModel").value("gpt-4o-mini"));
+                .andExpect(jsonPath("$.defaultModel").value("command-a-plus-05-2026"))
+                .andExpect(jsonPath("$.provider").value("Cohere"));
 
         mockMvc.perform(post("/api/interview/evaluate")
                         .session(session)

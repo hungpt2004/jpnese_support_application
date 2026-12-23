@@ -146,12 +146,10 @@ async function loadInterviewAiStatus() {
     const status = await api("/api/interview/ai-status");
     const badge = $("#interview-ai-badge");
     if (!badge) return;
-    if (status.openAiConfigured) {
-      badge.textContent = `✦ OpenAI (${status.defaultModel || "gpt-4o-mini"})`;
-    } else if (status.configured) {
-      badge.textContent = "✦ AI Ready";
+    if (status.cohereConfigured || status.configured) {
+      badge.textContent = `✦ Cohere (${status.defaultModel || "command-a-plus-05-2026"})`;
     } else {
-      badge.textContent = "⚠ Chưa cấu hình AI";
+      badge.textContent = "⚠ Chưa cấu hình AI_API_KEY";
     }
   } catch {
     // Ignore status probe error when unauthenticated
@@ -359,7 +357,7 @@ async function generateInterviewAnswer(event) {
   const button = formElement.querySelector("button[type='submit']");
   const output = formElement.querySelector("[data-answer-result]");
   const experience = new FormData(formElement).get("experience").toString().trim();
-  const model = $("#interview-ai-model")?.value || "gpt-4o-mini";
+  const model = $("#interview-ai-model")?.value || "command-a-plus-05-2026";
   const level = $("#interview-ai-level")?.value || "N2";
   const tone = $("#interview-ai-tone")?.value || "standard";
 
@@ -420,7 +418,7 @@ async function evaluateUserInterviewAnswer(event) {
   const userAnswer = new FormData(formElement).get("userAnswer").toString().trim();
   if (!userAnswer) return;
 
-  const model = $("#interview-ai-model")?.value || "gpt-4o-mini";
+  const model = $("#interview-ai-model")?.value || "command-a-plus-05-2026";
   const level = $("#interview-ai-level")?.value || "N2";
 
   output.hidden = true;

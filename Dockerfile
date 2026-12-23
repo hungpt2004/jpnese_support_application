@@ -7,7 +7,8 @@ COPY gradlew settings.gradle build.gradle ./
 COPY gradle ./gradle
 RUN sed -i 's/\r$//' gradlew && chmod +x gradlew && ./gradlew --no-daemon dependencies || true
 
-# Copy source and build executable fat JAR
+# Copy source, rule files, and build executable fat JAR
+COPY nippo_rule ./nippo_rule
 COPY src ./src
 RUN ./gradlew --no-daemon bootJar -x test
 
@@ -19,6 +20,7 @@ RUN command -v curl >/dev/null 2>&1 || (apt-get update && apt-get install -y --n
     && useradd --system --gid kotoba kotoba
 
 COPY --from=build --chown=kotoba:kotoba /workspace/build/libs/app.jar /app/app.jar
+COPY --from=build --chown=kotoba:kotoba /workspace/nippo_rule /app/nippo_rule
 
 USER kotoba
 ENV PORT=8080

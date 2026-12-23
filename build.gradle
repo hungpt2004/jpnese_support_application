@@ -44,6 +44,12 @@ generateJava {
     generateClient = true
 }
 
+tasks.named('processResources') {
+    from('nippo_rule') {
+        into('nippo_rule')
+    }
+}
+
 tasks.named('test') {
     useJUnitPlatform()
 }

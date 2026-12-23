@@ -252,6 +252,7 @@
               <div class="fc-face-top">
                 <span class="card-hint">NHẤN ĐỂ LẬT · KÉO ĐỂ ĐÁNH DẤU</span>
                 <div class="fc-top-actions">
+                  <button type="button" class="fc-edit-card-btn" data-fc-edit-card aria-label="Sửa card từ vựng" title="Sửa nghĩa, Hán Việt, ví dụ">✎</button>
                   <button type="button" class="fc-star-btn" id="fc-star-btn-front" data-fc-star aria-label="Đánh dấu từ khó" aria-pressed="false" title="Đánh dấu ★ Từ khó">☆</button>
                   <button type="button" class="fc-speak-btn" data-fc-speak aria-label="Nghe phát âm tiếng Nhật" title="Nghe phát âm">🔊</button>
                 </div>
@@ -267,6 +268,7 @@
               <div class="fc-face-top">
                 <span class="card-hint">NHẤN ĐỂ XEM TỪ</span>
                 <div class="fc-top-actions">
+                  <button type="button" class="fc-edit-card-btn" data-fc-edit-card aria-label="Sửa card từ vựng" title="Sửa nghĩa, Hán Việt, ví dụ">✎</button>
                   <button type="button" class="fc-star-btn" id="fc-star-btn-back" data-fc-star aria-label="Đánh dấu từ khó" aria-pressed="false" title="Đánh dấu ★ Từ khó">☆</button>
                   <button type="button" class="fc-speak-btn" data-fc-speak aria-label="Nghe phát âm tiếng Nhật" title="Nghe phát âm">🔊</button>
                 </div>
@@ -827,4 +829,70 @@
   <div class="study-studio-panel" id="study-studio-panel" hidden></div>
 
   <div class="rewards-panel" id="rewards-panel" hidden></div>
+
+  <!-- Modal: Edit Vocabulary Book -->
+  <div class="modal-backdrop" id="vocab-book-edit-modal" hidden>
+    <section class="auth-modal vocab-edit-modal" role="dialog" aria-modal="true" aria-labelledby="vocab-book-edit-title">
+      <button type="button" class="modal-close" id="vocab-book-edit-close" aria-label="Đóng">×</button>
+      <p class="eyebrow">CẬP NHẬT SỔ TỪ</p>
+      <h2 id="vocab-book-edit-title">Sửa tên &amp; mô tả sổ từ</h2>
+      <form id="vocab-book-edit-form" class="stack-form" style="margin-top:14px">
+        <input type="hidden" id="edit-book-id">
+        <label>Tên sổ từ <span>*</span>
+          <input type="text" id="edit-book-name" required maxlength="100" placeholder="VD: JLPT N2 · Ngành IT">
+        </label>
+        <label>Mô tả ngắn (tùy chọn)
+          <textarea id="edit-book-description" rows="2" maxlength="500" placeholder="Ghi chú chủ đề hoặc mục tiêu của sổ từ này…"></textarea>
+        </label>
+        <div class="vocab-edit-modal-actions">
+          <button type="button" class="button button-outline" id="vocab-book-edit-cancel">Hủy</button>
+          <button type="submit" class="button button-primary" id="vocab-book-edit-save">✓ Lưu tên sổ</button>
+        </div>
+      </form>
+    </section>
+  </div>
+
+  <!-- Modal: Edit Vocabulary Card -->
+  <div class="modal-backdrop" id="vocab-entry-edit-modal" hidden>
+    <section class="auth-modal vocab-edit-modal" role="dialog" aria-modal="true" aria-labelledby="vocab-entry-edit-title">
+      <button type="button" class="modal-close" id="vocab-entry-edit-close" aria-label="Đóng">×</button>
+      <p class="eyebrow">CHỈNH SỬA CARD TỪ VỰNG</p>
+      <h2 id="vocab-entry-edit-title">Sửa &amp; bổ sung thông tin từ</h2>
+      <form id="vocab-entry-edit-form" class="stack-form" style="margin-top:12px">
+        <input type="hidden" id="edit-word-id">
+        <div class="vocab-edit-grid">
+          <label>Từ tiếng Nhật <span>*</span>
+            <input type="text" id="edit-word-japanese" required maxlength="200" placeholder="VD: 要件定義">
+          </label>
+          <label>Cách đọc (Hiragana / Katakana)
+            <input type="text" id="edit-word-reading" maxlength="200" placeholder="ようけんていぎ">
+          </label>
+        </div>
+        <div class="vocab-edit-grid">
+          <label>Âm / Nghĩa Hán Việt
+            <div class="hanviet-input-row">
+              <input type="text" id="edit-word-hanviet" maxlength="200" placeholder="YÊU KIỆN ĐỊNH NGHĨA">
+              <button type="button" class="button button-outline button-small" id="edit-word-hv-suggest" title="Tự gợi ý âm Hán Việt từ Kanji">漢 Gợi ý</button>
+            </div>
+          </label>
+          <label>Thuộc sổ từ
+            <select id="edit-word-set" aria-label="Chọn sổ từ cho card này"></select>
+          </label>
+        </div>
+        <label>Nghĩa tiếng Việt
+          <textarea id="edit-word-vietnamese" rows="2" maxlength="500" placeholder="Bổ sung hoặc chỉnh sửa nghĩa tiếng Việt…"></textarea>
+        </label>
+        <label>Câu ví dụ tiếng Nhật
+          <textarea id="edit-word-example" rows="2" maxlength="600" placeholder="VD: プロジェクトの要件を定義します。"></textarea>
+        </label>
+        <div class="vocab-edit-modal-actions">
+          <button type="button" class="button button-outline button-small" id="edit-word-ai-fill" title="Dùng AI bổ sung cách đọc, Hán Việt, nghĩa và ví dụ còn thiếu">✦ AI bổ sung</button>
+          <div class="vocab-edit-right-btns">
+            <button type="button" class="button button-outline" id="edit-word-cancel">Hủy</button>
+            <button type="submit" class="button button-primary" id="edit-word-save">✓ Lưu card</button>
+          </div>
+        </div>
+      </form>
+    </section>
+  </div>
 </section>

@@ -14,7 +14,8 @@ import java.util.Locale;
 @Entity
 @Table(name = "vocabulary_entries", indexes = {
         @Index(name = "idx_vocab_user_created", columnList = "user_id,created_at"),
-        @Index(name = "idx_vocab_user_set_mastery", columnList = "user_id,set_name,mastery_status")
+        @Index(name = "idx_vocab_user_set_mastery", columnList = "user_id,set_name,mastery_status"),
+        @Index(name = "idx_vocab_user_japanese", columnList = "user_id,japanese")
 })
 public class VocabularyEntry {
     public static final String MASTERY_UNLEARNED = "UNLEARNED";
@@ -89,24 +90,52 @@ public class VocabularyEntry {
         return id;
     }
 
+    public Long getUserId() {
+        return userId;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
     public String getJapanese() {
         return japanese;
+    }
+
+    public void setJapanese(String japanese) {
+        this.japanese = japanese;
     }
 
     public String getSetName() {
         return setName;
     }
 
+    public void setSetName(String setName) {
+        this.setName = setName;
+    }
+
     public String getReading() {
         return reading;
+    }
+
+    public void setReading(String reading) {
+        this.reading = reading;
     }
 
     public String getVietnamese() {
         return vietnamese;
     }
 
+    public void setVietnamese(String vietnamese) {
+        this.vietnamese = vietnamese;
+    }
+
     public String getExample() {
         return example;
+    }
+
+    public void setExample(String example) {
+        this.example = example;
     }
 
     public String getMasteryStatus() {
