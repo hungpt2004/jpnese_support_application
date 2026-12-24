@@ -3324,7 +3324,7 @@ textarea,
         scroll-behavior: auto
     }
 
-    *,
+    *:not(.ui-spinner):not(.ui-spinner-lg):not(.spinner-arc):not(.kotoba-keep-spin),
     *::before,
     *::after {
         animation-duration: .01ms !important;

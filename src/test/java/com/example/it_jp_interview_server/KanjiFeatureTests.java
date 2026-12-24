@@ -343,11 +343,29 @@ class KanjiFeatureTests {
                 .andExpect(status().isOk())
                 .andExpect(content().string(Matchers.containsString("commitKanjiFlashcardSwipe")))
                 .andExpect(content().string(Matchers.containsString("startKanjiQuestionTimer")))
-                .andExpect(content().string(Matchers.containsString("startKanjiTest")));
+                .andExpect(content().string(Matchers.containsString("startKanjiTest")))
+                .andExpect(content().string(Matchers.containsString("preloadKanjiCatalog")))
+                .andExpect(content().string(Matchers.containsString("preloadKanjiWorkspace")));
+
+        mockMvc.perform(get("/js/app-core.js").session(session))
+                .andExpect(status().isOk())
+                .andExpect(content().string(Matchers.containsString("preloadKanjiCatalog")))
+                .andExpect(content().string(Matchers.containsString("preloadKanjiWorkspace")))
+                .andExpect(content().string(Matchers.containsString("yieldAnimationFrame")));
+
+        mockMvc.perform(get("/index.html").session(session))
+                .andExpect(status().isOk())
+                .andExpect(content().string(Matchers.containsString("@keyframes kotobaSpin")))
+                .andExpect(content().string(Matchers.containsString("will-change:transform")));
+
+        mockMvc.perform(get("/styles.css").session(session))
+                .andExpect(status().isOk())
+                .andExpect(content().string(Matchers.containsString("*:not(.ui-spinner)")));
 
         mockMvc.perform(get("/css/enhancements.css").session(session))
                 .andExpect(status().isOk())
                 .andExpect(content().string(Matchers.containsString(".kanji-square-card.is-mastered")))
-                .andExpect(content().string(Matchers.containsString(".kt-underline")));
+                .andExpect(content().string(Matchers.containsString(".kt-underline")))
+                .andExpect(content().string(Matchers.containsString(".is-container-loading:not(.file-dropzone)::after")));
     }
 }

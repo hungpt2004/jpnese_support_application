@@ -9,9 +9,18 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700;800&family=Noto+Sans+JP:wght@400;500;600;700;800&family=Noto+Serif+JP:wght@600;700&display=swap">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
-  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=20261224-2">
-  <link rel="stylesheet" href="/styles.css?v=20261224-2">
-  <link rel="stylesheet" href="/css/enhancements.css?v=20261224-2">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=20261224-3">
+  <style>
+    @keyframes kotobaSpin{0%{transform:rotate(0deg) translateZ(0)}100%{transform:rotate(360deg) translateZ(0)}}
+    .app-boot-loader{position:fixed;inset:0;z-index:9998;display:grid;place-items:center;background:#f7f5f0;transition:opacity .24s ease,visibility .24s ease}
+    .app-boot-loader[hidden]{display:none!important}
+    .app-boot-card{display:grid;justify-items:center;gap:8px;padding:26px 34px;border-radius:16px;background:#fff;border:1px solid #e4dfd4;box-shadow:0 16px 38px rgba(20,40,68,.08);text-align:center}
+    .app-boot-mark{width:44px;height:44px;border-radius:11px;display:grid;place-items:center;background:#1e3a5f;color:#fff;font-size:22px;font-weight:700}
+    .ui-spinner{display:inline-block;width:15px;height:15px;flex-shrink:0;border-radius:50%;border:2px solid rgba(30,58,95,.2);border-top-color:currentColor;border-right-color:currentColor;will-change:transform;transform:translateZ(0);animation:kotobaSpin .72s linear infinite!important;animation-iteration-count:infinite!important}
+    .ui-spinner-lg{width:24px;height:24px;border-width:2.5px;color:#1e3a5f}
+  </style>
+  <link rel="stylesheet" href="/styles.css?v=20261224-3">
+  <link rel="stylesheet" href="/css/enhancements.css?v=20261224-3">
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -145,29 +154,29 @@
   <div id="shared-ui-root"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" defer></script>
-  <script src="/js/realtime-client.js?v=20261224-2" defer></script>
-  <script src="/js/app-core.js?v=20261224-2" defer></script>
-  <script src="/js/celebrations.js?v=20261224-2" defer></script>
-  <script src="/js/notifications.js?v=20261224-2" defer></script>
-  <script src="/js/vocabulary.js?v=20261224-2" defer></script>
-  <script src="/js/kanji.js?v=20261224-2" defer></script>
-  <script src="/js/quizlet-anki-studio.js?v=20261224-2" defer></script>
-  <script src="/js/rewards.js?v=20261224-2" defer></script>
-  <script src="/js/rank-profile.js?v=20261224-2" defer></script>
-  <script src="/js/vocab-games.js?v=20261224-2" defer></script>
-  <script src="/js/community-books.js?v=20261224-2" defer></script>
-  <script src="/js/community.js?v=20261224-2" defer></script>
-  <script src="/js/dictionary.js?v=20261224-2" defer></script>
-  <script src="/js/ai-tutor.js?v=20261224-2" defer></script>
-  <script src="/js/ai-conversations.js?v=20261224-2" defer></script>
-  <script src="/js/study-rooms.js?v=20261224-2" defer></script>
-  <script src="/js/kaiwa.js?v=20261224-2" defer></script>
-  <script src="/js/mail-composer.js?v=20261224-2" defer></script>
-  <script src="/js/nippo.js?v=20261224-2" defer></script>
-  <script src="/js/translation.js?v=20261224-2" defer></script>
-  <script src="/js/interview.js?v=20261224-2" defer></script>
-  <script src="/js/profile-auth.js?v=20261224-2" defer></script>
-  <script src="/js/bootstrap.js?v=20261224-2" defer></script>
+  <script src="/js/realtime-client.js?v=20261224-3" defer></script>
+  <script src="/js/app-core.js?v=20261224-3" defer></script>
+  <script src="/js/celebrations.js?v=20261224-3" defer></script>
+  <script src="/js/notifications.js?v=20261224-3" defer></script>
+  <script src="/js/vocabulary.js?v=20261224-3" defer></script>
+  <script src="/js/kanji.js?v=20261224-3" defer></script>
+  <script src="/js/quizlet-anki-studio.js?v=20261224-3" defer></script>
+  <script src="/js/rewards.js?v=20261224-3" defer></script>
+  <script src="/js/rank-profile.js?v=20261224-3" defer></script>
+  <script src="/js/vocab-games.js?v=20261224-3" defer></script>
+  <script src="/js/community-books.js?v=20261224-3" defer></script>
+  <script src="/js/community.js?v=20261224-3" defer></script>
+  <script src="/js/dictionary.js?v=20261224-3" defer></script>
+  <script src="/js/ai-tutor.js?v=20261224-3" defer></script>
+  <script src="/js/ai-conversations.js?v=20261224-3" defer></script>
+  <script src="/js/study-rooms.js?v=20261224-3" defer></script>
+  <script src="/js/kaiwa.js?v=20261224-3" defer></script>
+  <script src="/js/mail-composer.js?v=20261224-3" defer></script>
+  <script src="/js/nippo.js?v=20261224-3" defer></script>
+  <script src="/js/translation.js?v=20261224-3" defer></script>
+  <script src="/js/interview.js?v=20261224-3" defer></script>
+  <script src="/js/profile-auth.js?v=20261224-3" defer></script>
+  <script src="/js/bootstrap.js?v=20261224-3" defer></script>
 
 </body>
 </html>

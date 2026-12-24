@@ -11840,13 +11840,14 @@ textarea::placeholder {
    UNIFIED API LOADING SYSTEM (TOP BAR + BOOT SPLASH + BUTTONS + BOXES)
    ================================================================ */
 @keyframes kotobaSpin {
-  to { transform: rotate(360deg); }
+  0% { transform: rotate(0deg) translateZ(0); }
+  100% { transform: rotate(360deg) translateZ(0); }
 }
 
 @keyframes kotobaProgressSlide {
-  0% { transform: translateX(-65%) scaleX(0.35); }
-  50% { transform: translateX(15%) scaleX(0.65); }
-  100% { transform: translateX(115%) scaleX(0.35); }
+  0% { transform: translate3d(-65%, 0, 0) scaleX(0.35); }
+  50% { transform: translate3d(15%, 0, 0) scaleX(0.65); }
+  100% { transform: translate3d(115%, 0, 0) scaleX(0.35); }
 }
 
 .global-api-progress {
@@ -11876,7 +11877,10 @@ textarea::placeholder {
 }
 
 .global-api-progress.is-active > i {
-  animation: kotobaProgressSlide 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform;
+  transform: translateZ(0);
+  animation: kotobaProgressSlide 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite !important;
+  animation-iteration-count: infinite !important;
 }
 
 .global-api-progress.is-done {
@@ -11948,20 +11952,25 @@ textarea::placeholder {
 
 .ui-spinner {
   display: inline-block;
-  width: 14px;
-  height: 14px;
+  width: 15px;
+  height: 15px;
   flex-shrink: 0;
   border-radius: 50%;
   border: 2px solid rgba(30, 58, 95, 0.2);
   border-top-color: currentColor;
   border-right-color: currentColor;
-  animation: kotobaSpin 0.68s linear infinite;
+  will-change: transform;
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  contain: layout style;
+  animation: kotobaSpin 0.72s linear infinite !important;
+  animation-iteration-count: infinite !important;
   vertical-align: middle;
 }
 
 .ui-spinner-lg {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   border-width: 2.5px;
   color: #1e3a5f;
 }
@@ -11987,6 +11996,50 @@ button.button-primary.is-loading .ui-spinner {
   pointer-events: none;
   opacity: 0.68;
   transition: opacity 0.16s ease;
+}
+
+.is-container-loading:not(.file-dropzone)::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 24px;
+  height: 24px;
+  margin: -12px 0 0 -12px;
+  border-radius: 50%;
+  border: 2.5px solid rgba(30, 58, 95, 0.2);
+  border-top-color: #1e3a5f;
+  border-right-color: #1e3a5f;
+  will-change: transform;
+  transform: translateZ(0);
+  pointer-events: none;
+  z-index: 12;
+  animation: kotobaSpin 0.72s linear infinite !important;
+  animation-iteration-count: infinite !important;
+}
+
+/* Keep functional loading spinners smoothly rotating even when OS reduced-motion is enabled */
+@media (prefers-reduced-motion: reduce) {
+  .ui-spinner,
+  .ui-spinner-lg,
+  .is-container-loading:not(.file-dropzone)::after {
+    animation-name: kotobaSpin !important;
+    animation-duration: 1.05s !important;
+    animation-timing-function: linear !important;
+    animation-iteration-count: infinite !important;
+  }
+
+  .global-api-progress.is-active > i {
+    animation-name: kotobaProgressSlide !important;
+    animation-duration: 1.5s !important;
+    animation-iteration-count: infinite !important;
+  }
+
+  .kaiwa-spinner-svg .spinner-arc {
+    animation-name: kaiwa-ring-spin !important;
+    animation-duration: 1.4s !important;
+    animation-iteration-count: infinite !important;
+  }
 }
 
 .inline-loading-box {

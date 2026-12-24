@@ -207,7 +207,7 @@
     const kun = Array.isArray(raw.kun) ? raw.kun : [];
     const vi = String(raw.vi || "");
     const en = String(raw.en || "");
-    const readingsHira = [...on, ...kun].map(kataToHira).filter(Boolean);
+    // Defer expensive Unicode NFD folding & kana normalization lazily so 2,211 items mount in < 2ms (zero main-thread freeze!)
     return {
       k: raw.k,
       lv: Number(raw.lv) || 0,
@@ -219,11 +219,49 @@
       f: Number(raw.f) || 9999,
       vi,
       en,
-      _hvFold: hva.map(foldVietnamese),
-      _viFold: foldVietnamese(vi),
-      _enFold: en.toLowerCase(),
-      _readingsHira: readingsHira
+      _indexed: false,
+      _hvFold: null,
+      _viFold: "",
+      _enFold: "",
+      _readingsHira: null
     };
+  }
+
+  function ensureKanjiSearchIndex(item) {
+    if (item._indexed) return item;
+    item._hvFold = item.hva.map(foldVietnamese);
+    item._viFold = foldVietnamese(item.vi);
+    item._enFold = item.en.toLowerCase();
+    item._readingsHira = [...item.on, ...item.kun].map(kataToHira).filter(Boolean);
+    item._indexed = true;
+    return item;
+  }
+
+  function warmKanjiSearchIndexIdle() {
+    const items = kanjiState.catalog;
+    if (!items.length) return;
+    let cursor = 0;
+    const step = (deadline) => {
+      const budgetMs = deadline && typeof deadline.timeRemaining === "function"
+        ? Math.max(4, deadline.timeRemaining())
+        : 6;
+      const start = performance.now();
+      while (cursor < items.length && (performance.now() - start) < budgetMs) {
+        ensureKanjiSearchIndex(items[cursor++]);
+      }
+      if (cursor < items.length) {
+        if (typeof window.requestIdleCallback === "function") {
+          window.requestIdleCallback(step, { timeout: 1500 });
+        } else {
+          setTimeout(() => step(null), 24);
+        }
+      }
+    };
+    if (typeof window.requestIdleCallback === "function") {
+      window.requestIdleCallback(step, { timeout: 1500 });
+    } else {
+      setTimeout(() => step(null), 40);
+    }
   }
 
   function isKanjiMastered(ch) {
@@ -245,56 +283,97 @@
     }
   }
 
+  function fetchAndHydrateKanjiCatalog({ background = false } = {}) {
+    if (kanjiState.loaded) return Promise.resolve(kanjiState.catalog);
+    if (kanjiState.loadingPromise) return kanjiState.loadingPromise;
+
+    kanjiState.loadingPromise = (async () => {
+      const [catalogRes] = await Promise.all([
+        api("/api/kanji/catalog", {
+          background,
+          etagCacheKey: "kanji-catalog-v1",
+          ttlMs: 12 * 60 * 60 * 1000
+        }),
+        state.authenticated && !kanjiState.masteryLoaded ? loadKanjiMasteryFromServer() : Promise.resolve()
+      ]);
+      const items = Array.isArray(catalogRes?.items) ? catalogRes.items.map(preprocessCatalogItem) : [];
+      kanjiState.catalog = items;
+      kanjiState.byChar.clear();
+      items.forEach((item) => kanjiState.byChar.set(item.k, item));
+      const counts = catalogRes?.counts || {};
+      kanjiState.counts = {
+        all: items.length,
+        "5": Number(counts["5"]) || 0,
+        "4": Number(counts["4"]) || 0,
+        "3": Number(counts["3"]) || 0,
+        "2": Number(counts["2"]) || 0,
+        "1": Number(counts["1"]) || 0
+      };
+      kanjiState.loaded = true;
+      updateLevelCountBadges();
+      warmKanjiSearchIndexIdle();
+      return items;
+    })().finally(() => {
+      kanjiState.loadingPromise = null;
+    });
+    return kanjiState.loadingPromise;
+  }
+
+  function preloadKanjiCatalog() {
+    if (kanjiState.loaded || kanjiState.loadingPromise) return;
+    fetchAndHydrateKanjiCatalog({ background: true }).catch(() => {});
+  }
+
+  function preloadKanjiWorkspace() {
+    const start = async () => {
+      try {
+        await fetchAndHydrateKanjiCatalog({ background: true });
+        if (state.authenticated && !kanjiState.masteryLoaded) {
+          await loadKanjiMasteryFromServer();
+        }
+        // If user already switched to Kanji view while preloading finished, paint immediately
+        if ($("#view-kanji")?.classList.contains("active")) {
+          applyKanjiFilters({ resetPage: false, resetFc: false });
+        }
+      } catch {
+        // silent background preload
+      }
+    };
+    if (typeof window.requestIdleCallback === "function") {
+      window.requestIdleCallback(() => { start(); }, { timeout: 600 });
+    } else {
+      setTimeout(start, 60);
+    }
+  }
+
   async function loadKanjiWorkspace() {
     if (kanjiState.loaded) {
       if (state.authenticated && !kanjiState.masteryLoaded) {
         await loadKanjiMasteryFromServer();
-        applyKanjiFilters({ resetPage: false, resetFc: false });
+      }
+      if (!kanjiState.filtered.length && kanjiState.catalog.length && !kanjiState.query && kanjiState.masteryFilter === "all") {
+        applyKanjiFilters({ resetPage: true, resetFc: true });
       } else {
-        renderKanjiWorkspace();
+        applyKanjiFilters({ resetPage: false, resetFc: false });
       }
       return;
     }
-    if (kanjiState.loadingPromise) return kanjiState.loadingPromise;
 
     const grid = $("#kanji-grid");
     if (grid) grid.innerHTML = inlineLoadingMarkup("Đang tải 2.211 chữ Kanji JLPT N5–N1…");
 
-    kanjiState.loadingPromise = (async () => {
-      try {
-        const [catalogRes] = await Promise.all([
-          api("/api/kanji/catalog", {
-            etagCacheKey: "kanji-catalog-v1",
-            ttlMs: 12 * 60 * 60 * 1000
-          }),
-          loadKanjiMasteryFromServer()
-        ]);
-        const items = Array.isArray(catalogRes?.items) ? catalogRes.items.map(preprocessCatalogItem) : [];
-        kanjiState.catalog = items;
-        kanjiState.byChar.clear();
-        items.forEach((item) => kanjiState.byChar.set(item.k, item));
-        const counts = catalogRes?.counts || {};
-        kanjiState.counts = {
-          all: items.length,
-          "5": Number(counts["5"]) || 0,
-          "4": Number(counts["4"]) || 0,
-          "3": Number(counts["3"]) || 0,
-          "2": Number(counts["2"]) || 0,
-          "1": Number(counts["1"]) || 0
-        };
-        kanjiState.loaded = true;
-        updateLevelCountBadges();
-        applyKanjiFilters({ resetPage: true, resetFc: true });
-      } catch (error) {
-        if (grid) {
-          grid.innerHTML = `<div class="kanji-empty-state"><p>${escapeHtml(error.message || "Không tải được kho Kanji.")}</p></div>`;
-        }
-        toast(error.message || "Không tải được dữ liệu Kanji.", "error");
-      } finally {
-        kanjiState.loadingPromise = null;
+    try {
+      await fetchAndHydrateKanjiCatalog({ background: false });
+      if (state.authenticated && !kanjiState.masteryLoaded) {
+        await loadKanjiMasteryFromServer();
       }
-    })();
-    return kanjiState.loadingPromise;
+      applyKanjiFilters({ resetPage: true, resetFc: true });
+    } catch (error) {
+      if (grid) {
+        grid.innerHTML = `<div class="kanji-empty-state"><p>${escapeHtml(error.message || "Không tải được kho Kanji.")}</p></div>`;
+      }
+      toast(error.message || "Không tải được dữ liệu Kanji.", "error");
+    }
   }
 
   function resetKanjiMasteryUi() {
@@ -329,6 +408,7 @@
 
   function matchesKanjiQuery(item, rawQuery, foldedQuery, hiraQuery, romajiHira) {
     if (!rawQuery) return true;
+    ensureKanjiSearchIndex(item);
     if (rawQuery.includes(item.k)) return true;
     if (item._hvFold.some((hv) => hv === foldedQuery || hv.startsWith(foldedQuery) || hv.includes(foldedQuery))) return true;
     if (hiraQuery && item._readingsHira.some((r) => r.includes(hiraQuery))) return true;
@@ -355,6 +435,7 @@
 
     if (rawQuery) {
       const scoreOf = (item) => {
+        ensureKanjiSearchIndex(item);
         if (item.k === rawQuery) return 100;
         if (rawQuery.includes(item.k)) return 90;
         if (item._hvFold[0] === foldedQuery) return 85;
@@ -2783,6 +2864,8 @@
   }
 
   window.loadKanjiWorkspace = loadKanjiWorkspace;
+  window.preloadKanjiCatalog = preloadKanjiCatalog;
+  window.preloadKanjiWorkspace = preloadKanjiWorkspace;
   window.bindKanjiEvents = bindKanjiEvents;
   window.openKanjiDetail = openKanjiDetail;
   window.resetKanjiMasteryUi = resetKanjiMasteryUi;

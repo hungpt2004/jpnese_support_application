@@ -249,7 +249,7 @@ async function loadPageFragments() {
   const pageNames = ["home", "ai-tutor", "study-rooms", "kaiwa", "vocabulary", "kanji", "translation", "community", "interview", "mail", "nippo", "conversation", "keigo"];
   const resources = ["landing", "shared-ui", ...pageNames];
   const fragments = await Promise.all(resources.map(async (name) => {
-    const response = await fetch(`/pages/${name}.html?v=20261224-2`, { credentials: "same-origin" });
+    const response = await fetch(`/pages/${name}.html?v=20261224-3`, { credentials: "same-origin" });
     if (!response.ok) throw new Error(`Không thể tải giao diện ${name} (${response.status}).`);
     return [name, await response.text()];
   }));
@@ -361,6 +361,7 @@ function setAuthenticated(session) {
     if (typeof loadNotifications === "function") loadNotifications(true);
     if (typeof setFloatingAiWidgetVisibility === "function") setFloatingAiWidgetVisibility(true);
     if (typeof loadAiChatQuota === "function") loadAiChatQuota();
+    if (typeof preloadKanjiWorkspace === "function") preloadKanjiWorkspace();
   }
   else {
     state.email = "";
@@ -391,11 +392,18 @@ function setAuthenticated(session) {
   }
 }
 
+function yieldAnimationFrame() {
+  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+}
+
 async function init() {
-  // Fetch session & question catalog in parallel with HTML fragments to eliminate startup waterfall
+  // Fetch session & preload Kanji catalog in parallel with HTML fragments so opening Kanji is instant!
   const sessionPromise = api("/api/session").catch((error) => ({ __error: error }));
+  if (typeof preloadKanjiCatalog === "function") preloadKanjiCatalog();
   try {
     await loadPageFragments();
+    // Yield 1 frame after mounting all HTML fragments so the boot spinner keeps rotating at 60fps without stutter
+    await yieldAnimationFrame();
     $("#today-label").textContent = new Intl.DateTimeFormat("vi-VN", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
     initScrollReveal();
     $("#profile-button").addEventListener("click", () => state.authenticated ? window.openProfileModal?.() : showAuth());
@@ -408,6 +416,7 @@ async function init() {
       toast(error.message);
     }
     bindEvents();
+    await yieldAnimationFrame();
   } finally {
     hideAppBootLoader();
   }
