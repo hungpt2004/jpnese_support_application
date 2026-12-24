@@ -1,8 +1,12 @@
 package com.example.it_jp_interview_server.controller;
 
 import com.example.it_jp_interview_server.model.AppUser;
+import com.example.it_jp_interview_server.model.FlashcardProgress;
 import com.example.it_jp_interview_server.model.VocabularyEntry;
+import com.example.it_jp_interview_server.repository.FlashcardProgressRepository;
 import com.example.it_jp_interview_server.repository.VocabularyEntryRepository;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import com.example.it_jp_interview_server.service.OpenAiService;
 import com.example.it_jp_interview_server.service.RewardService;
 import com.example.it_jp_interview_server.service.SessionUserService;
@@ -46,6 +50,8 @@ public class VocabularyController extends ApiControllerSupport {
     private final VocabularyBulkJdbcService bulkJdbcService;
     private final RewardService rewardService;
     private final OpenAiService openAiService;
+    private final FlashcardProgressRepository flashcardProgressRepository;
+    private final ObjectMapper objectMapper;
 
     public VocabularyController(
             SessionUserService sessionUserService,
@@ -54,7 +60,9 @@ public class VocabularyController extends ApiControllerSupport {
             VocabularyBookService bookService,
             VocabularyBulkJdbcService bulkJdbcService,
             RewardService rewardService,
-            OpenAiService openAiService) {
+            OpenAiService openAiService,
+            FlashcardProgressRepository flashcardProgressRepository,
+            ObjectMapper objectMapper) {
         super(sessionUserService);
         this.vocabularyRepository = vocabularyRepository;
         this.importService = importService;
@@ -62,6 +70,8 @@ public class VocabularyController extends ApiControllerSupport {
         this.bulkJdbcService = bulkJdbcService;
         this.rewardService = rewardService;
         this.openAiService = openAiService;
+        this.flashcardProgressRepository = flashcardProgressRepository;
+        this.objectMapper = objectMapper;
     }
 
     @GetMapping("/api/vocabulary")
@@ -545,6 +555,119 @@ public class VocabularyController extends ApiControllerSupport {
                 "duplicatesSkipped", duplicatesSkipped,
                 "entries", returnedEntries
         ));
+    }
+
+    @GetMapping("/api/vocabulary/flashcard-progress")
+    @Transactional(readOnly = true)
+    public ResponseEntity<?> listFlashcardProgress(HttpServletRequest request) {
+        Long userId = requireUser(request).getId();
+        List<FlashcardProgress> rows = flashcardProgressRepository.findAllByUserIdOrderByUpdatedAtDesc(userId);
+        Map<String, Map<String, Object>> byBook = new LinkedHashMap<>();
+        for (FlashcardProgress row : rows) {
+            byBook.put(row.getBookKey(), toFlashcardProgressMap(row));
+        }
+        return ResponseEntity.ok(Map.of("progressByBook", byBook));
+    }
+
+    @PostMapping("/api/vocabulary/flashcard-progress")
+    @Transactional
+    public ResponseEntity<?> saveFlashcardProgress(
+            @RequestBody Map<String, Object> body,
+            HttpServletRequest request) {
+        Long userId = requireUser(request).getId();
+        if (body == null) {
+            return error(HttpStatus.BAD_REQUEST, "Dữ liệu tiến trình flashcard không hợp lệ.");
+        }
+        String rawBook = bodyString(body, "bookKey").trim();
+        String bookKey = limit(rawBook.isEmpty() ? "__ALL__" : rawBook, 120);
+        String filterMode = normalizeFlashcardFilter(bodyString(body, "filterMode"));
+        int currentIndex = Math.max(0, bodyInt(body, "currentIndex", 0));
+        int totalCards = Math.max(0, bodyInt(body, "totalCards", 0));
+        Long currentEntryId = bodyLong(body, "currentEntryId");
+        boolean completed = Boolean.TRUE.equals(body.get("completed"));
+
+        String orderIdsJson = null;
+        if (body.get("orderIds") instanceof List<?> rawOrder && !rawOrder.isEmpty() && rawOrder.size() <= 2500) {
+            List<String> cleanIds = new ArrayList<>(rawOrder.size());
+            for (Object item : rawOrder) {
+                if (item != null) {
+                    String s = String.valueOf(item).trim();
+                    if (!s.isBlank() && s.length() <= 32) cleanIds.add(s);
+                }
+            }
+            if (!cleanIds.isEmpty()) {
+                try {
+                    orderIdsJson = objectMapper.writeValueAsString(cleanIds);
+                } catch (Exception ignored) {
+                    orderIdsJson = null;
+                }
+            }
+        }
+
+        FlashcardProgress progress = flashcardProgressRepository.findByUserIdAndBookKeyIgnoreCase(userId, bookKey)
+                .orElseGet(() -> new FlashcardProgress(userId, bookKey));
+        progress.setBookKey(bookKey);
+        progress.updateState(filterMode, currentIndex, currentEntryId, totalCards, orderIdsJson, completed);
+        progress = flashcardProgressRepository.save(progress);
+        return ResponseEntity.ok(toFlashcardProgressMap(progress));
+    }
+
+    @DeleteMapping("/api/vocabulary/flashcard-progress")
+    @Transactional
+    public ResponseEntity<?> clearFlashcardProgress(
+            @RequestParam(defaultValue = "__ALL__") String bookKey,
+            HttpServletRequest request) {
+        Long userId = requireUser(request).getId();
+        String normalized = limit((bookKey == null || bookKey.isBlank()) ? "__ALL__" : bookKey.trim(), 120);
+        flashcardProgressRepository.deleteByUserIdAndBookKeyIgnoreCase(userId, normalized);
+        return ResponseEntity.ok(Map.of("cleared", true, "bookKey", normalized));
+    }
+
+    private Map<String, Object> toFlashcardProgressMap(FlashcardProgress row) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("bookKey", row.getBookKey());
+        map.put("filterMode", row.getFilterMode());
+        map.put("currentIndex", row.getCurrentIndex());
+        map.put("currentEntryId", row.getCurrentEntryId());
+        map.put("totalCards", row.getTotalCards());
+        map.put("completed", row.isCompleted());
+        map.put("updatedAt", row.getUpdatedAt() == null ? "" : row.getUpdatedAt().toString());
+        List<String> orderIds = List.of();
+        if (row.getOrderIdsJson() != null && !row.getOrderIdsJson().isBlank()) {
+            try {
+                orderIds = objectMapper.readValue(row.getOrderIdsJson(), new TypeReference<>() {});
+            } catch (Exception ignored) {
+                orderIds = List.of();
+            }
+        }
+        map.put("orderIds", orderIds);
+        return map;
+    }
+
+    private static String normalizeFlashcardFilter(String raw) {
+        if (raw == null) return "all";
+        return switch (raw.trim().toLowerCase(Locale.ROOT)) {
+            case "all", "unlearned", "starred", "due", "weak" -> raw.trim().toLowerCase(Locale.ROOT);
+            default -> "all";
+        };
+    }
+
+    private static int bodyInt(Map<String, Object> body, String key, int fallback) {
+        Object val = body.get(key);
+        if (val instanceof Number n) return n.intValue();
+        if (val instanceof String s && !s.isBlank()) {
+            try { return Integer.parseInt(s.trim()); } catch (NumberFormatException ignored) {}
+        }
+        return fallback;
+    }
+
+    private static Long bodyLong(Map<String, Object> body, String key) {
+        Object val = body.get(key);
+        if (val instanceof Number n) return n.longValue();
+        if (val instanceof String s && !s.isBlank()) {
+            try { return Long.parseLong(s.trim()); } catch (NumberFormatException ignored) {}
+        }
+        return null;
     }
 
     public record VocabularyImportEntry(String japanese, String reading, String hanViet, String vietnamese, String example) {

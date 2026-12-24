@@ -32,6 +32,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -538,5 +539,133 @@ class VocabularyEditTests {
         } finally {
             mockCohere.stop(0);
         }
+    }
+
+    @Test
+    void flashcardProgressPersistsAcrossLogoutRenameAndResetWithEnlargedHanVietUi() throws Exception {
+        String email = "fc-progress-" + System.nanoTime() + "@example.com";
+        String password = "Password123!";
+        MvcResult reg = mockMvc.perform(post("/api/auth/register")
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"email\":\"" + email + "\",\"name\":\"Learner FC\",\"password\":\"" + password + "\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        MockHttpSession session1 = (MockHttpSession) reg.getRequest().getSession(false);
+        String csrf1 = (String) session1.getAttribute("csrfToken");
+
+        // Create book and add 3 vocabulary words
+        MvcResult bookRes = mockMvc.perform(post("/api/vocabulary/books")
+                        .session(session1)
+                        .header("X-CSRF-TOKEN", csrf1)
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"name\":\"SOUMATOME N2\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        long bookId = objectMapper.readTree(bookRes.getResponse().getContentAsString()).path("id").asLong();
+
+        List<Long> wordIds = new ArrayList<>();
+        for (String[] w : List.of(
+                new String[]{"感染", "かんせん", "CẢM NHIỄM", "lây nhiễm"},
+                new String[]{"改善", "かいぜん", "CẢI THIỆN", "cải tiến"},
+                new String[]{"仕様", "しよう", "SĨ DẠNG", "đặc tả"})) {
+            MvcResult wr = mockMvc.perform(post("/api/vocabulary")
+                            .session(session1)
+                            .header("X-CSRF-TOKEN", csrf1)
+                            .contentType(APPLICATION_JSON)
+                            .content("{\"setName\":\"SOUMATOME N2\",\"japanese\":\"" + w[0] + "\",\"reading\":\"" + w[1]
+                                    + "\",\"hanViet\":\"" + w[2] + "\",\"vietnamese\":\"" + w[3] + "\"}"))
+                    .andExpect(status().isOk())
+                    .andReturn();
+            wordIds.add(objectMapper.readTree(wr.getResponse().getContentAsString()).path("id").asLong());
+        }
+
+        // Save mid-study progress at card index 2 (card #3) with shuffled order
+        String saveBody = objectMapper.writeValueAsString(Map.of(
+                "bookKey", "SOUMATOME N2",
+                "filterMode", "unlearned",
+                "currentIndex", 2,
+                "currentEntryId", wordIds.get(2),
+                "totalCards", 3,
+                "orderIds", List.of(String.valueOf(wordIds.get(0)), String.valueOf(wordIds.get(1)), String.valueOf(wordIds.get(2))),
+                "completed", false
+        ));
+        mockMvc.perform(post("/api/vocabulary/flashcard-progress")
+                        .session(session1)
+                        .header("X-CSRF-TOKEN", csrf1)
+                        .contentType(APPLICATION_JSON)
+                        .content(saveBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.bookKey").value("SOUMATOME N2"))
+                .andExpect(jsonPath("$.filterMode").value("unlearned"))
+                .andExpect(jsonPath("$.currentIndex").value(2))
+                .andExpect(jsonPath("$.currentEntryId").value(wordIds.get(2)))
+                .andExpect(jsonPath("$.completed").value(false));
+
+        // Simulate logout / session expiry by starting a fresh login session
+        mockMvc.perform(post("/api/auth/logout")
+                        .session(session1)
+                        .header("X-CSRF-TOKEN", csrf1))
+                .andExpect(status().isOk());
+
+        MvcResult relogin = mockMvc.perform(post("/api/auth/login")
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"email\":\"" + email + "\",\"password\":\"" + password + "\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        MockHttpSession session2 = (MockHttpSession) relogin.getRequest().getSession(false);
+        String csrf2 = (String) session2.getAttribute("csrfToken");
+
+        // Progress must survive logout/session expiry intact
+        mockMvc.perform(get("/api/vocabulary/flashcard-progress").session(session2))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.progressByBook['SOUMATOME N2'].currentIndex").value(2))
+                .andExpect(jsonPath("$.progressByBook['SOUMATOME N2'].currentEntryId").value(wordIds.get(2)))
+                .andExpect(jsonPath("$.progressByBook['SOUMATOME N2'].filterMode").value("unlearned"))
+                .andExpect(jsonPath("$.progressByBook['SOUMATOME N2'].orderIds.length()").value(3));
+
+        // Renaming the book migrates flashcard progress key cleanly
+        mockMvc.perform(put("/api/vocabulary/books/" + bookId)
+                        .session(session2)
+                        .header("X-CSRF-TOKEN", csrf2)
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"name\":\"SOUMATOME N2 Mới\"}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/vocabulary/flashcard-progress").session(session2))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.progressByBook['SOUMATOME N2 Mới'].currentIndex").value(2))
+                .andExpect(jsonPath("$.progressByBook['SOUMATOME N2']").doesNotExist());
+
+        // Reset progress ("Học lại từ đầu") clears the saved state
+        mockMvc.perform(delete("/api/vocabulary/flashcard-progress")
+                        .param("bookKey", "SOUMATOME N2 Mới")
+                        .session(session2)
+                        .header("X-CSRF-TOKEN", csrf2))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cleared").value(true));
+
+        mockMvc.perform(get("/api/vocabulary/flashcard-progress").session(session2))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.progressByBook['SOUMATOME N2 Mới']").doesNotExist());
+
+        // Verify frontend markup, JS handlers, and enlarged Han-Viet CSS are served
+        mockMvc.perform(get("/pages/vocabulary.html").session(session2))
+                .andExpect(status().isOk())
+                .andExpect(content().string(Matchers.containsString("fc-resume-banner")))
+                .andExpect(content().string(Matchers.containsString("fc-resume-continue-btn")))
+                .andExpect(content().string(Matchers.containsString("fc-resume-restart-btn")))
+                .andExpect(content().string(Matchers.containsString("card-restart-btn")));
+
+        mockMvc.perform(get("/js/vocabulary.js").session(session2))
+                .andExpect(status().isOk())
+                .andExpect(content().string(Matchers.containsString("resumeFlashcardFromSavedProgress")))
+                .andExpect(content().string(Matchers.containsString("restartFlashcardFromBeginning")))
+                .andExpect(content().string(Matchers.containsString("scheduleSaveFlashcardProgress")))
+                .andExpect(content().string(Matchers.containsString("flushFlashcardProgressKeepalive")));
+
+        mockMvc.perform(get("/css/enhancements.css").session(session2))
+                .andExpect(status().isOk())
+                .andExpect(content().string(Matchers.containsString(".fc-resume-banner")))
+                .andExpect(content().string(Matchers.containsString(".fc-face.fc-back .fc-hanviet-badge")));
     }
 }

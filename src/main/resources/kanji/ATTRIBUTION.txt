@@ -1,0 +1,11 @@
+Kanji & Compound Vocabulary Data Attributions
+=============================================
+1. KANJIDIC2 & JMdict (EDRDG): Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
+   https://www.edrdg.org/edrdg/licence.html
+2. JLPT Kanji & Vietnamese Glosses (compiled from meiiie/hoc-tieng-nhat & Tanos JLPT list):
+   CC BY-SA 4.0 / CC BY
+3. Jōyō Kanji frequency metadata (davidluzgouveia/kanji-data): MIT / KANJIDIC2
+4. KanjiVG stroke order SVG data (Ulrich Apel): Creative Commons Attribution-ShareAlike 3.0 (CC BY-SA 3.0)
+   https://kanjivg.tagaini.net/
+5. KanjiCanvas offline handwriting fallback (Dominik Klein & Seth Clydesdale): MIT License
+   https://github.com/asdfjkl/kanjicanvas

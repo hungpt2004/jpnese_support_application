@@ -413,6 +413,9 @@ public class ExternalHttpFetchService {
         if (host.endsWith("googleapis.com")) {
             return new HostPolicy(4, 100L, false);
         }
+        if (host.endsWith("jsdelivr.net")) {
+            return new HostPolicy(4, 50L, false);
+        }
         return new HostPolicy(2, 250L, true);
     }
 

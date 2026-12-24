@@ -292,6 +292,45 @@ public class RewardService {
     }
 
     @Transactional
+    public Map<String, Object> awardKanjiTestPoints(Long userId, int correctCount, int totalCount, int maxStreak) {
+        UserRewardWallet wallet = getOrCreateWallet(userId);
+        LocalDate today = LocalDate.now(zoneId);
+        int dailyEarnedBefore = eventRepository.sumPointsForDay(userId, today);
+        int remainingDaily = Math.max(0, DAILY_POINT_CAP - dailyEarnedBefore);
+
+        int safeCorrect = Math.max(0, Math.min(correctCount, Math.max(0, totalCount)));
+        int basePoints = safeCorrect * 6;
+        int streakBonus = maxStreak >= 8 ? 15 : maxStreak >= 5 ? 8 : maxStreak >= 3 ? 4 : 0;
+        int accuracyBonus = 0;
+        if (totalCount >= 5) {
+            double pct = (safeCorrect * 100.0) / totalCount;
+            if (pct >= 100.0) accuracyBonus = 25;
+            else if (pct >= 80.0) accuracyBonus = 12;
+        }
+        int rawTotal = Math.min(180, basePoints + streakBonus + accuracyBonus);
+        int awarded = Math.min(rawTotal, remainingDaily);
+
+        if (awarded > 0) {
+            wallet.addPoints(awarded, safeCorrect > 0);
+            walletRepository.save(wallet);
+            String reason = limitString(
+                    "Kiểm tra Kanji (" + safeCorrect + "/" + totalCount + " đúng · Chuỗi " + maxStreak + ")",
+                    180
+            );
+            eventRepository.save(new RewardPointEvent(userId, null, "kanji-test", awarded, reason, today));
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("pointsEarned", awarded);
+        out.put("pointsBalance", wallet.getPointsBalance());
+        out.put("totalPointsEarned", wallet.getTotalPointsEarned());
+        out.put("dailyEarned", dailyEarnedBefore + awarded);
+        out.put("dailyCap", DAILY_POINT_CAP);
+        out.put("rank", rankFor(wallet.getTotalPointsEarned()));
+        return out;
+    }
+
+    @Transactional
     public Map<String, Object> redeemReward(Long userId, String rewardCode) {
         String code = rewardCode == null ? "" : rewardCode.trim();
         GiftItem gift = CATALOG_BY_CODE.get(code);

@@ -1,0 +1,479 @@
+<section class="view" id="view-kanji">
+  <div class="page-heading kanji-page-head">
+    <div>
+      <p class="eyebrow"><span class="eyebrow-line"></span> 漢字学習 · JLPT N5–N1</p>
+      <h1>Học Kanji <span class="heading-accent">漢字</span></h1>
+    </div>
+    <div class="kanji-view-switch" id="kanji-view-switch" role="tablist" aria-label="Chế độ học Kanji">
+      <button type="button" class="kanji-mode-btn is-active" data-kanji-mode="grid" role="tab" aria-selected="true">
+        <span aria-hidden="true">⊞</span> Dạng lưới
+      </button>
+      <button type="button" class="kanji-mode-btn" data-kanji-mode="flashcard" role="tab" aria-selected="false">
+        <span aria-hidden="true">🗂</span> Flashcard
+      </button>
+      <button type="button" class="kanji-mode-btn" data-kanji-mode="test" role="tab" aria-selected="false">
+        <span aria-hidden="true">📝</span> Kiểm tra Kanji
+      </button>
+    </div>
+  </div>
+
+  <div class="kanji-control-panel" id="kanji-control-panel">
+    <div class="kanji-top-filter-row">
+      <div class="kanji-level-tabs" id="kanji-level-tabs" role="group" aria-label="Lọc theo cấp độ JLPT">
+        <button type="button" class="kanji-level-chip is-active" data-kanji-level="all">Tất cả <b id="kanji-count-all">0</b></button>
+        <button type="button" class="kanji-level-chip is-n5" data-kanji-level="5">N5 <b id="kanji-count-5">0</b></button>
+        <button type="button" class="kanji-level-chip is-n4" data-kanji-level="4">N4 <b id="kanji-count-4">0</b></button>
+        <button type="button" class="kanji-level-chip is-n3" data-kanji-level="3">N3 <b id="kanji-count-3">0</b></button>
+        <button type="button" class="kanji-level-chip is-n2" data-kanji-level="2">N2 <b id="kanji-count-2">0</b></button>
+        <button type="button" class="kanji-level-chip is-n1" data-kanji-level="1">N1 <b id="kanji-count-1">0</b></button>
+      </div>
+      <div class="kanji-mastery-filter-row" role="group" aria-label="Lọc theo trạng thái thuộc">
+        <button type="button" class="kanji-mfilter-chip is-active" data-kanji-mfilter="all">Tất cả</button>
+        <button type="button" class="kanji-mfilter-chip" data-kanji-mfilter="unlearned">Chưa thuộc</button>
+        <button type="button" class="kanji-mfilter-chip is-mastered" data-kanji-mfilter="mastered">✓ Đã thuộc (<span id="kanji-mastered-total">0</span>)</button>
+      </div>
+    </div>
+
+    <div class="kanji-search-row">
+      <div class="kanji-search-box">
+        <span class="kanji-search-icon" aria-hidden="true">⌕</span>
+        <input type="search" id="kanji-search-input" autocomplete="off" spellcheck="false"
+               placeholder="Nhập chữ Kanji, âm Hán Việt (vd: học), âm On/Kun hoặc nghĩa…">
+        <button type="button" class="kanji-search-clear" id="kanji-search-clear" aria-label="Xóa từ khóa" hidden>×</button>
+      </div>
+      <button type="button" class="button button-outline kanji-draw-toggle-btn" id="kanji-draw-toggle" aria-expanded="false" aria-controls="kanji-draw-panel">
+        ✍ Vẽ nét tìm Kanji
+      </button>
+      <button type="button" class="button button-outline kanji-pick-mode-btn" id="kanji-grid-pick-toggle" aria-pressed="false" title="Chọn các chữ Kanji trực tiếp trên lưới để tạo bài kiểm tra">
+        ☑ Chọn chữ để test
+      </button>
+      <span class="kanji-result-pill" id="kanji-result-summary">Đang tải kho Kanji…</span>
+    </div>
+
+    <div class="kanji-grid-pick-bar" id="kanji-grid-pick-bar" hidden>
+      <div class="kanji-pick-bar-left">
+        <strong>Đang chọn chữ tạo bài kiểm tra:</strong>
+        <span class="kanji-pick-count-pill" id="kanji-grid-pick-count">0 chữ</span>
+        <div class="kanji-pick-preview" id="kanji-grid-pick-preview"></div>
+      </div>
+      <div class="kanji-pick-bar-actions">
+        <button type="button" class="button button-outline button-small" id="kanji-grid-pick-clear">Xóa chọn</button>
+        <button type="button" class="button button-primary button-small" id="kanji-grid-pick-go-test" disabled>📝 Tạo bài test với các chữ đã chọn</button>
+      </div>
+    </div>
+
+    <div class="kanji-draw-panel" id="kanji-draw-panel" hidden>
+      <div class="kanji-draw-left">
+        <div class="kanji-draw-stage">
+          <div class="kanji-draw-guides" aria-hidden="true"></div>
+          <canvas id="kanji-draw-canvas" width="280" height="280" aria-label="Khung vẽ chữ Kanji bằng chuột hoặc cảm ứng"></canvas>
+        </div>
+        <div class="kanji-draw-actions">
+          <button type="button" class="button button-outline button-small" id="kanji-draw-undo" disabled>↶ Lùi 1 nét</button>
+          <button type="button" class="button button-outline button-small" id="kanji-draw-clear">✕ Xóa nét</button>
+          <span class="kanji-draw-stroke-badge" id="kanji-draw-stroke-count">0 nét</span>
+        </div>
+      </div>
+
+      <div class="kanji-draw-right">
+        <div class="kanji-draw-right-head">
+          <div>
+            <strong>Nhận diện chữ viết tay (PC · iPad · Điện thoại)</strong>
+            <small id="kanji-draw-hint">Vẽ từng nét trên khung vuông bằng chuột hoặc ngón tay/bút cảm ứng — bấm vào kết quả để xem chi tiết ngay.</small>
+          </div>
+          <span class="kanji-draw-engine-pill" id="kanji-draw-engine-pill">Sẵn sàng</span>
+        </div>
+        <div class="kanji-draw-candidates" id="kanji-draw-candidates" role="list" aria-label="Kết quả nhận diện Kanji">
+          <p class="kanji-draw-empty">Hãy vẽ chữ Kanji vào ô bên trái để nhận diện tức thì…</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Display Option 1: Square Grid (Green cards = Mastered) -->
+  <div id="kanji-grid-panel">
+    <div class="kanji-grid" id="kanji-grid" role="list" aria-label="Danh sách chữ Kanji"></div>
+    <div class="kanji-empty-state" id="kanji-empty-state" hidden>
+      <span class="kanji-empty-glyph" aria-hidden="true">漢</span>
+      <h3>Không tìm thấy chữ Kanji phù hợp</h3>
+      <p>Thử đổi cấp độ JLPT sang <b>Tất cả</b>, kiểm tra từ khóa hoặc dùng bảng vẽ nét viết tay.</p>
+      <button type="button" class="button button-primary button-small" id="kanji-reset-filters">Đặt lại bộ lọc</button>
+    </div>
+    <div class="kanji-pagination" id="kanji-pagination" hidden></div>
+  </div>
+
+  <!-- Display Option 2: Quizlet-Style Swipe Flashcard Mode (Swipe Left = Chưa thuộc | Swipe Right = Thuộc) -->
+  <div class="kanji-flashcard-panel" id="kanji-flashcard-panel" hidden>
+    <div class="kanji-fc-head">
+      <div class="kanji-fc-head-stats">
+        <span class="fc-counter is-unlearned">Chưa thuộc: <b id="kanji-fc-count-unlearned">0</b></span>
+        <span class="fc-counter is-mastered">✓ Thuộc: <b id="kanji-fc-count-mastered">0</b></span>
+        <span class="kanji-fc-counter" id="kanji-fc-counter">0 / 0</span>
+      </div>
+      <div class="kanji-fc-head-actions">
+        <button type="button" class="button button-outline button-small" id="kanji-fc-undo" disabled title="Hoàn tác thẻ vừa vuốt (Z)">↶ Hoàn tác</button>
+        <button type="button" class="button button-outline button-small" id="kanji-fc-shuffle">🔀 Trộn</button>
+        <button type="button" class="button button-primary button-small" id="kanji-fc-open-detail">✍ Nét viết &amp; từ ghép</button>
+      </div>
+    </div>
+    <div class="fc-progress-track kanji-fc-progress-track" aria-hidden="true">
+      <div class="fc-progress-fill" id="kanji-fc-progress-fill" style="width:0%"></div>
+    </div>
+
+    <div class="kanji-fc-stage" id="kanji-fc-stage">
+      <div class="kanji-fc-stack">
+        <div class="kanji-fc-next-card" id="kanji-fc-next-card" aria-hidden="true" hidden>
+          <strong id="kanji-fc-next-char" lang="ja"></strong>
+          <small id="kanji-fc-next-hint">Thẻ tiếp theo</small>
+        </div>
+
+        <div class="kanji-fc-card" id="kanji-fc-card" role="button" tabindex="0" aria-label="Thẻ Kanji Flashcard — nhấn để lật, kéo trái chưa thuộc, kéo phải thuộc">
+          <div class="fc-stamp" id="kanji-fc-stamp" aria-hidden="true"></div>
+          <div class="kanji-fc-inner">
+            <div class="kanji-fc-face kanji-fc-front">
+              <div class="kanji-fc-face-top">
+                <span class="kanji-lv-badge" id="kanji-fc-level">N5</span>
+                <span class="card-hint">NHẤN LẬT · KÉO TRÁI / PHẢI</span>
+                <div class="kanji-fc-top-right">
+                  <span class="kanji-fc-strokes" id="kanji-fc-strokes">0 nét</span>
+                  <button type="button" class="fc-speak-btn" id="kanji-fc-speak-front" title="Nghe phát âm" aria-label="Nghe phát âm">🔊</button>
+                </div>
+              </div>
+              <div class="kanji-fc-front-body">
+                <strong id="kanji-fc-char" lang="ja">漢</strong>
+              </div>
+              <div class="kanji-fc-face-foot">
+                <span class="fc-status-dot" id="kanji-fc-status-badge">Chưa thuộc</span>
+              </div>
+            </div>
+
+            <div class="kanji-fc-face kanji-fc-back">
+              <div class="kanji-fc-face-top">
+                <span class="kanji-lv-badge" id="kanji-fc-level-back">N5</span>
+                <span class="card-hint">← CHƯA THUỘC · THUỘC →</span>
+                <button type="button" class="fc-speak-btn" id="kanji-fc-speak-back" title="Nghe phát âm" aria-label="Nghe phát âm">🔊</button>
+              </div>
+              <div class="kanji-fc-back-body">
+                <div class="kanji-fc-hv" id="kanji-fc-hv">HÁN</div>
+                <p class="kanji-fc-meaning" id="kanji-fc-meaning"></p>
+                <div class="kanji-fc-readings">
+                  <div class="kanji-reading-line"><span class="kanji-reading-tag is-on">Âm On</span><div class="kanji-reading-chips" id="kanji-fc-on"></div></div>
+                  <div class="kanji-reading-line"><span class="kanji-reading-tag is-kun">Âm Kun</span><div class="kanji-reading-chips" id="kanji-fc-kun"></div></div>
+                </div>
+              </div>
+              <div class="kanji-fc-face-foot">
+                <button type="button" class="button button-outline button-small" id="kanji-fc-detail-inline">✍ Xem thứ tự nét động &amp; từ vựng ghép</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="fc-summary-card kanji-fc-summary" id="kanji-fc-summary" hidden>
+      <p class="eyebrow">HOÀN THÀNH VÒNG ÔN KANJI 🎉</p>
+      <h3>Bạn đã đi hết lượt thẻ Kanji trong danh sách này!</h3>
+      <div class="fc-summary-stats">
+        <div class="fc-sum-stat is-mastered"><strong id="kanji-fc-sum-mastered">0</strong><span>Đã thuộc (Xanh lá)</span></div>
+        <div class="fc-sum-stat is-unlearned"><strong id="kanji-fc-sum-unlearned">0</strong><span>Chưa thuộc</span></div>
+      </div>
+      <div class="fc-summary-actions">
+        <button type="button" class="button button-primary" id="kanji-fc-go-test-mastered">📝 Kiểm tra các chữ đã thuộc</button>
+        <button type="button" class="button button-outline" id="kanji-fc-review-weak">↻ Ôn tiếp chữ chưa thuộc</button>
+        <button type="button" class="button button-outline" id="kanji-fc-restart-round">↺ Ôn lại toàn bộ</button>
+      </div>
+    </div>
+
+    <div class="kanji-fc-controls-dock" id="kanji-fc-controls-dock">
+      <div class="flashcard-mastery-bar" role="group" aria-label="Đánh dấu thuộc Kanji">
+        <button type="button" class="mastery-chip is-unlearned fc-action-btn" data-kanji-swipe="UNLEARNED">✕ Chưa thuộc <kbd>←</kbd></button>
+        <button type="button" class="button button-outline fc-flip-inline" id="kanji-fc-flip">↻ Lật thẻ</button>
+        <button type="button" class="mastery-chip is-mastered fc-action-btn" data-kanji-swipe="MASTERED">✓ Thuộc <kbd>→</kbd></button>
+      </div>
+      <div class="kanji-fc-nav">
+        <button type="button" class="button button-outline button-small" id="kanji-fc-prev">← Thẻ trước</button>
+        <button type="button" class="button button-outline button-small" id="kanji-fc-next">Thẻ tiếp →</button>
+      </div>
+      <p class="flashcard-kbd-hint"><kbd>←</kbd> Chưa thuộc · <kbd>→</kbd> Thuộc (tô xanh lưới) · <kbd>Space</kbd> Lật · <kbd>Z</kbd> Hoàn tác · <kbd>Enter</kbd> Chi tiết nét</p>
+    </div>
+  </div>
+
+  <!-- Display Option 3: Kanji Contextual Test Mode (Setup + Timed Quiz + Review) -->
+  <div class="kanji-test-panel" id="kanji-test-panel" hidden>
+    <!-- Phase A: Test Setup -->
+    <div class="kanji-test-setup" id="kanji-test-setup">
+      <div class="kt-rules-banner">
+        <div class="kt-rules-head">
+          <span class="kt-rules-badge">Luật kiểm tra giúp nhớ sâu</span>
+          <strong>Kiểm tra Kanji theo ngữ cảnh chuẩn JLPT Mojigoi</strong>
+        </div>
+        <div class="kt-rules-grid">
+          <div class="kt-rule-item"><b>1. Câu ví dụ thật</b><span>Đọc đúng âm On, âm Kun hoặc chữ đơn gạch chân trong câu Nhật tự nhiên.</span></div>
+          <div class="kt-rule-item"><b>2. Đếm ngược phản xạ</b><span>Tự chỉnh thời gian mỗi câu (5s–30s) để rèn tốc độ đọc như thi thật.</span></div>
+          <div class="kt-rule-item"><b>3. Ôn lại câu sai ngay</b><span>Câu sai hoặc hết giờ tự động vào vòng ôn lại cuối bài đến khi đúng.</span></div>
+          <div class="kt-rule-item"><b>4. Theo dõi &amp; thưởng xu</b><span>Lưu số lần đúng/sai, ưu tiên ôn chữ hay quên và cộng xu XP vào hồ sơ.</span></div>
+        </div>
+      </div>
+
+      <div class="kt-setup-card">
+        <div class="kt-setup-section">
+          <label class="kt-section-label">1. Chọn nguồn chữ Kanji để kiểm tra</label>
+          <div class="kt-source-cards" role="radiogroup" aria-label="Nguồn câu hỏi Kanji">
+            <button type="button" class="kt-source-card is-active" data-kt-source="mastered">
+              <div class="kt-source-top"><strong>✓ Random các chữ đã thuộc</strong><span class="kt-source-pill is-green" id="kt-mastered-pill">0 chữ</span></div>
+              <small>Ưu tiên trộn ngẫu nhiên các chữ bạn đã đánh dấu Thuộc (nhắc lại chữ hay sai).</small>
+            </button>
+            <button type="button" class="kt-source-card" data-kt-source="custom">
+              <div class="kt-source-top"><strong>🎯 Tự chọn chữ Kanji mong muốn</strong><span class="kt-source-pill" id="kt-custom-pill">0 chữ</span></div>
+              <small>Tích chọn chính xác những chữ Kanji bạn muốn tập trung luyện đọc.</small>
+            </button>
+            <button type="button" class="kt-source-card" data-kt-source="level">
+              <div class="kt-source-top"><strong>📚 Random theo cấp độ JLPT</strong><span class="kt-source-pill" id="kt-level-pill">N5</span></div>
+              <small>Tạo đề ngẫu nhiên ngay lập tức theo cấp độ N5, N4, N3, N2, N1 hoặc Toàn bộ.</small>
+            </button>
+          </div>
+
+          <!-- Level sub-selector when source === "level" -->
+          <div class="kt-sub-panel" id="kt-level-subpanel" hidden>
+            <span class="kt-sub-label">Chọn cấp độ JLPT:</span>
+            <div class="kt-chip-group" id="kt-level-choices">
+              <button type="button" class="kt-opt-chip is-active" data-kt-level="5">N5 (79)</button>
+              <button type="button" class="kt-opt-chip" data-kt-level="4">N4 (166)</button>
+              <button type="button" class="kt-opt-chip" data-kt-level="3">N3 (367)</button>
+              <button type="button" class="kt-opt-chip" data-kt-level="2">N2 (367)</button>
+              <button type="button" class="kt-opt-chip" data-kt-level="1">N1 (1.232)</button>
+              <button type="button" class="kt-opt-chip" data-kt-level="all">Tất cả N5–N1</button>
+            </div>
+          </div>
+
+          <!-- Custom Kanji picker when source === "custom" -->
+          <div class="kt-sub-panel" id="kt-custom-subpanel" hidden>
+            <div class="kt-picker-toolbar">
+              <input type="search" id="kt-picker-search" placeholder="Tìm nhanh Kanji / Hán Việt để thêm vào đề…">
+              <select id="kt-picker-level" aria-label="Lọc cấp độ khi chọn chữ">
+                <option value="5">JLPT N5</option>
+                <option value="4">JLPT N4</option>
+                <option value="3">JLPT N3</option>
+                <option value="2">JLPT N2</option>
+                <option value="1">JLPT N1</option>
+                <option value="all">Tất cả N5–N1</option>
+              </select>
+              <button type="button" class="button button-outline button-small" id="kt-picker-quick-10">+ Chọn 10 chữ</button>
+              <button type="button" class="button button-outline button-small" id="kt-picker-clear">Bỏ chọn hết</button>
+            </div>
+            <div class="kt-selected-tray" id="kt-selected-tray">
+              <span class="kt-selected-empty">Chưa chọn chữ nào — bấm vào các ô Kanji bên dưới để thêm.</span>
+            </div>
+            <div class="kt-picker-grid" id="kt-picker-grid"></div>
+          </div>
+        </div>
+
+        <div class="kt-setup-two-col">
+          <div class="kt-setup-section">
+            <label class="kt-section-label">2. Số lượng câu hỏi</label>
+            <div class="kt-chip-group" id="kt-count-choices">
+              <button type="button" class="kt-opt-chip" data-kt-count="5">5 câu</button>
+              <button type="button" class="kt-opt-chip is-active" data-kt-count="10">10 câu</button>
+              <button type="button" class="kt-opt-chip" data-kt-count="15">15 câu</button>
+              <button type="button" class="kt-opt-chip" data-kt-count="20">20 câu</button>
+              <button type="button" class="kt-opt-chip" data-kt-count="30">30 câu</button>
+              <label class="kt-custom-num-wrap">
+                <span>Tùy chỉnh:</span>
+                <input type="number" id="kt-custom-count" min="1" max="50" value="10" aria-label="Số câu tùy chỉnh">
+              </label>
+            </div>
+          </div>
+
+          <div class="kt-setup-section">
+            <label class="kt-section-label">3. Thời gian nhanh mỗi câu</label>
+            <div class="kt-chip-group" id="kt-time-choices">
+              <button type="button" class="kt-opt-chip" data-kt-time="5">⚡ 5 giây</button>
+              <button type="button" class="kt-opt-chip is-active" data-kt-time="10">⏱ 10 giây</button>
+              <button type="button" class="kt-opt-chip" data-kt-time="15">15 giây</button>
+              <button type="button" class="kt-opt-chip" data-kt-time="20">20 giây</button>
+              <button type="button" class="kt-opt-chip" data-kt-time="30">30 giây</button>
+              <button type="button" class="kt-opt-chip" data-kt-time="0">∞ Không giới hạn</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="kt-setup-section">
+          <label class="kt-section-label">4. Dạng đọc trong câu ví dụ &amp; luật ôn</label>
+          <div class="kt-chip-group" id="kt-reading-choices">
+            <button type="button" class="kt-opt-chip is-active" data-kt-reading="mixed">🎲 Trộn (Âm On + Âm Kun + Chữ đơn)</button>
+            <button type="button" class="kt-opt-chip" data-kt-reading="on">音 Ưu tiên Âm On (từ ghép)</button>
+            <button type="button" class="kt-opt-chip" data-kt-reading="kun">訓 Ưu tiên Âm Kun</button>
+            <button type="button" class="kt-opt-chip" data-kt-reading="single">単 Ưu tiên Chữ đơn đứng một mình</button>
+          </div>
+          <div class="kt-toggles-row">
+            <label class="kt-checkbox"><input type="checkbox" id="kt-retry-wrong" checked> <span>Bắt buộc ôn lại câu sai ngay cuối bài cho tới khi đúng</span></label>
+            <label class="kt-checkbox"><input type="checkbox" id="kt-demote-wrong"> <span>Tự động chuyển chữ “Đã thuộc” làm sai về “Chưa thuộc” để ôn lại</span></label>
+          </div>
+        </div>
+
+        <div class="kt-setup-footer">
+          <p class="kt-setup-hint" id="kt-setup-hint"></p>
+          <button type="button" class="button button-primary kt-start-btn" id="kanji-test-start-btn">▶ Bắt đầu kiểm tra Kanji</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Phase B: Active Timed Test Runner -->
+    <div class="kanji-test-runner" id="kanji-test-runner" hidden>
+      <div class="kt-runner-hud">
+        <div class="kt-hud-left">
+          <span class="kt-progress-pill" id="kt-progress-label">Câu 1 / 10</span>
+          <span class="kt-round-badge" id="kt-round-badge" hidden>↻ Ôn lại câu sai</span>
+          <span class="kt-streak-pill" id="kt-streak-pill" hidden>🔥 Chuỗi 0</span>
+        </div>
+        <div class="kt-hud-right">
+          <span class="kt-timer-pill" id="kt-timer-pill">⏱ 10s</span>
+          <button type="button" class="button button-outline button-small" id="kt-quit-btn">✕ Thoát</button>
+        </div>
+      </div>
+
+      <div class="kt-timer-bar-track" id="kt-timer-track" aria-hidden="true">
+        <div class="kt-timer-bar-fill" id="kt-timer-bar-fill" style="width:100%"></div>
+      </div>
+
+      <div class="kt-question-card">
+        <div class="kt-question-meta">
+          <span class="kt-reading-type-badge" id="kt-reading-type">Âm On (từ ghép)</span>
+          <span class="kt-focus-kanji-pill">Kanji: <strong id="kt-focus-kanji" lang="ja">学</strong></span>
+          <span class="kanji-lv-badge is-n5" id="kt-focus-level">N5</span>
+        </div>
+
+        <p class="kt-instruction">Chọn cách đọc đúng của phần gạch chân trong câu ví dụ sau:</p>
+
+        <div class="kt-sentence-box" id="kt-sentence-box" lang="ja"></div>
+
+        <div class="kt-options-grid" id="kt-options-grid" role="group" aria-label="Các đáp án cách đọc"></div>
+
+        <div class="kt-feedback-box" id="kt-feedback-box" hidden>
+          <div class="kt-feedback-top">
+            <strong id="kt-feedback-verdict"></strong>
+            <div class="kt-feedback-tools">
+              <button type="button" class="word-mini-btn" id="kt-feedback-speak">🔊 Nghe câu</button>
+              <button type="button" class="word-mini-btn" id="kt-feedback-detail">✍ Xem nét viết</button>
+            </div>
+          </div>
+          <p class="kt-feedback-sentence-vi" id="kt-feedback-sentence-vi"></p>
+          <div class="kt-feedback-kanji-row" id="kt-feedback-kanji-row"></div>
+        </div>
+
+        <div class="kt-question-foot">
+          <span class="kt-kbd-tip">Phím tắt: <kbd>1</kbd>–<kbd>4</kbd> chọn đáp án · <kbd>Enter</kbd> câu tiếp</span>
+          <button type="button" class="button button-primary" id="kt-next-btn" disabled>Câu tiếp theo →</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Phase C: Results & Active-Recall Review -->
+    <div class="kanji-test-result" id="kanji-test-result" hidden>
+      <div class="kt-result-hero">
+        <p class="eyebrow">HOÀN THÀNH BÀI KIỂM TRA KANJI 🎉</p>
+        <h2 id="kt-result-headline">Kết quả lượt đầu: 0%</h2>
+        <div class="kt-result-stats">
+          <div class="kt-stat-card is-score"><strong id="kt-res-accuracy">0%</strong><span id="kt-res-ratio">0 / 0 câu đúng</span></div>
+          <div class="kt-stat-card is-streak"><strong id="kt-res-streak">0</strong><span>Chuỗi đúng cao nhất</span></div>
+          <div class="kt-stat-card is-speed"><strong id="kt-res-speed">0s</strong><span>Tốc độ TB / câu</span></div>
+          <div class="kt-stat-card is-coins"><strong id="kt-res-coins">+0 xu</strong><span>Điểm thưởng nhận được</span></div>
+        </div>
+        <div class="kt-result-actions">
+          <button type="button" class="button button-primary" id="kt-retest-wrong-btn" hidden>↻ Kiểm tra lại các chữ làm sai</button>
+          <button type="button" class="button button-primary" id="kt-new-same-btn">🎲 Làm đề mới cùng cài đặt</button>
+          <button type="button" class="button button-outline" id="kt-back-setup-btn">⚙ Đổi cài đặt test</button>
+          <button type="button" class="button button-outline" id="kt-back-grid-btn">⊞ Về lưới Kanji</button>
+        </div>
+      </div>
+
+      <div class="kt-review-section">
+        <div class="kt-review-head">
+          <h3>Chi tiết từng câu &amp; cập nhật trạng thái Thuộc</h3>
+          <small>Chữ đánh dấu <b>✓ Thuộc</b> sẽ tự động chuyển sang màu xanh lá trên lưới Kanji.</small>
+        </div>
+        <div class="kt-review-list" id="kt-review-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Kanji Detail Modal (Animated Stroke Order + On/Kun/Han-Viet + Compound Vocabulary) -->
+  <div class="modal-backdrop kanji-modal-backdrop" id="kanji-detail-modal" hidden>
+    <div class="kanji-detail-dialog" role="dialog" aria-modal="true" aria-labelledby="kanji-detail-title">
+      <div class="kanji-detail-topbar">
+        <div class="kanji-detail-nav-group">
+          <button type="button" class="button button-outline button-small" id="kanji-detail-prev" title="Chữ Kanji trước">← Trước</button>
+          <button type="button" class="button button-outline button-small" id="kanji-detail-next" title="Chữ Kanji tiếp theo">Tiếp →</button>
+          <span class="kanji-lv-badge" id="kanji-detail-level">JLPT N5</span>
+          <span class="kanji-detail-stroke-pill" id="kanji-detail-strokes">8 nét</span>
+          <button type="button" class="kanji-detail-mastery-btn" id="kanji-detail-mastery-btn" aria-pressed="false">○ Chưa thuộc</button>
+        </div>
+        <button type="button" class="modal-close kanji-detail-close" id="kanji-detail-close" aria-label="Đóng cửa sổ">×</button>
+      </div>
+
+      <div class="kanji-detail-top-grid">
+        <!-- Section 1: Animated Stroke Order (KanjiVG) -->
+        <div class="kanji-stroke-card">
+          <div class="kanji-stroke-head">
+            <strong>1. Thứ tự nét viết động</strong>
+            <span class="kanji-stroke-step-label" id="kanji-svg-step-label">KanjiVG</span>
+          </div>
+
+          <div class="kanji-stroke-canvas-wrap" id="kanji-stroke-canvas-wrap">
+            <div class="kanji-draw-guides" aria-hidden="true"></div>
+            <div class="kanji-vg-stage" id="kanji-vg-stage" aria-label="Hoạt ảnh thứ tự nét viết Kanji"></div>
+            <canvas class="kanji-practice-canvas" id="kanji-practice-canvas" width="260" height="260" hidden aria-label="Bảng tập viết đè lên chữ mẫu"></canvas>
+          </div>
+
+          <div class="kanji-stroke-controls">
+            <button type="button" class="button button-primary button-small" id="kanji-svg-play">⏸ Dừng</button>
+            <button type="button" class="button button-outline button-small" id="kanji-svg-replay" title="Chạy lại từ nét 1">↺ Lại</button>
+            <button type="button" class="button button-outline button-small" id="kanji-svg-prev" title="Nét trước">‹</button>
+            <button type="button" class="button button-outline button-small" id="kanji-svg-next" title="Nét tiếp theo">›</button>
+            <button type="button" class="button button-outline button-small" id="kanji-svg-speed" title="Đổi tốc độ nét vẽ">1× Tốc độ</button>
+            <button type="button" class="button button-outline button-small is-active" id="kanji-svg-numbers" aria-pressed="true" title="Hiện/ẩn số thứ tự nét"># Số nét</button>
+          </div>
+
+          <div class="kanji-practice-bar">
+            <button type="button" class="button button-outline button-small" id="kanji-practice-toggle" aria-pressed="false">✍ Tập viết thử trên khung</button>
+            <button type="button" class="button button-outline button-small" id="kanji-practice-clear" hidden>✕ Xóa nét tập</button>
+          </div>
+        </div>
+
+        <!-- Section 2: On'yomi, Kun'yomi & Han-Viet -->
+        <div class="kanji-info-card">
+          <div class="kanji-info-hero">
+            <div class="kanji-detail-glyph" id="kanji-detail-title" lang="ja">学</div>
+            <div class="kanji-info-hero-meta">
+              <span class="kanji-detail-hv-label">Âm Hán Việt</span>
+              <div class="kanji-detail-hv" id="kanji-detail-hv">HỌC</div>
+              <div class="kanji-detail-hv-alt" id="kanji-detail-hv-alt" hidden></div>
+              <p class="kanji-detail-meaning" id="kanji-detail-meaning"></p>
+            </div>
+            <button type="button" class="fc-speak-btn kanji-detail-speak" id="kanji-detail-speak" title="Nghe phát âm tiếng Nhật" aria-label="Nghe phát âm">🔊</button>
+          </div>
+
+          <div class="kanji-readings-box">
+            <div class="kanji-reading-block">
+              <span class="kanji-reading-tag is-on">Âm On (音読み)</span>
+              <div class="kanji-reading-chips" id="kanji-detail-on"></div>
+            </div>
+            <div class="kanji-reading-block">
+              <span class="kanji-reading-tag is-kun">Âm Kun (訓読み)</span>
+              <div class="kanji-reading-chips" id="kanji-detail-kun"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Section 3: Related Compound Vocabulary -->
+      <div class="kanji-compounds-section">
+        <div class="kanji-compounds-head">
+          <h3 id="kanji-compounds-title">3. Từ vựng liên quan ghép từ chữ này</h3>
+          <span class="kanji-compounds-count" id="kanji-compounds-count">0 từ</span>
+        </div>
+        <div class="kanji-compounds-grid" id="kanji-compounds-list"></div>
+      </div>
+    </div>
+  </div>
+</section>

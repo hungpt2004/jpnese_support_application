@@ -21,6 +21,7 @@ function saveActiveVocabBook(bookName) {
 
 function setActiveVocabBook(bookName, { persist = true, rerender = true } = {}) {
   const normalized = (bookName || "").trim();
+  const prevBookKey = typeof getFcBookKey === "function" ? getFcBookKey() : (state.studyBook || "__ALL__");
   state.deckFilter = normalized;
   state.studyBook = normalized;
   state.vocabPage = 1;
@@ -28,8 +29,15 @@ function setActiveVocabBook(bookName, { persist = true, rerender = true } = {}) 
   if (typeof fcSwipe !== "undefined") {
     fcSwipe.roundFilterWeak = false;
     fcSwipe.roundCompleted = false;
+    fcSwipe.shuffledActive = false;
     fcSwipe.bookKey = null;
     fcSwipe.history = [];
+  }
+  if (typeof fcProgress !== "undefined") {
+    const nextBookKey = normalized || "__ALL__";
+    if (prevBookKey !== nextBookKey) {
+      fcProgress.decidedInSession.delete(nextBookKey);
+    }
   }
   $("#flashcard")?.classList.remove("flipped");
   if (persist) saveActiveVocabBook(normalized);
@@ -50,7 +58,8 @@ window.kotobaSetActiveVocabBook = setActiveVocabBook;
 async function loadVocabulary(force = false) {
   if (!state.authenticated) return;
   if (!force && _vocabLastLoadedAt > 0 && (Date.now() - _vocabLastLoadedAt) < VOCAB_CACHE_TTL_MS
-      && Array.isArray(state.vocabulary) && Array.isArray(state.vocabularyBooks) && state.vocabularyBooks.length > 0) {
+      && Array.isArray(state.vocabulary) && Array.isArray(state.vocabularyBooks) && state.vocabularyBooks.length > 0
+      && fcProgress.loadedFromServer) {
     renderVocabulary();
     renderVocabularyBooks();
     return;
@@ -64,13 +73,15 @@ async function loadVocabulary(force = false) {
     setBoxLoading(listEl, !showInline);
     setBoxLoading($("#my-books-list"), true);
     try {
-      const [entries, books] = await Promise.all([
+      const [entries, books, progressRes] = await Promise.all([
         api("/api/vocabulary", { etagCacheKey: "vocab-list" }),
-        api("/api/vocabulary/books")
+        api("/api/vocabulary/books"),
+        api("/api/vocabulary/flashcard-progress", { background: true }).catch(() => null)
       ]);
       state.vocabulary = entries;
       state.vocabularyBooks = books;
       _vocabLastLoadedAt = Date.now();
+      mergeFlashcardProgress(progressRes?.progressByBook || null);
 
       // Restore unified saved book context across all vocabulary tabs
       const availableNames = new Set([
@@ -518,6 +529,11 @@ async function deleteVocabularyBook(event) {
   await withButtonLoading(button, "", async () => {
     try {
       await api(`/api/vocabulary/books/${encodeURIComponent(book.id)}`, { method: "DELETE" });
+      if (typeof fcProgress !== "undefined" && book.name) {
+        delete fcProgress.byBook[book.name];
+        fcProgress.decidedInSession.delete(book.name);
+        writeLocalFcProgressMap(fcProgress.byBook);
+      }
       if (state.deckFilter === book.name) {
         state.deckFilter = "";
         saveActiveVocabBook("");
@@ -1354,11 +1370,14 @@ function bindVocabularyWorkspaceExtras() {
     if (fcFilterBtn) {
       fcSwipe.filterMode = fcFilterBtn.dataset.fcFilter || "all";
       fcSwipe.roundFilterWeak = false;
+      fcSwipe.shuffledActive = false;
       fcSwipe.bookKey = null;
       fcSwipe.roundCompleted = false;
       fcSwipe.history = [];
       state.cardIndex = 0;
+      fcProgress.decidedInSession.add(getFcBookKey());
       renderFlashcard();
+      scheduleSaveFlashcardProgress({ immediate: true });
       return;
     }
 
@@ -1377,6 +1396,10 @@ function bindVocabularyWorkspaceExtras() {
       shuffleFlashcardDeck();
     } else if (event.target.closest("#flashcard-fullscreen-btn")) {
       toggleFlashcardFullscreen();
+    } else if (event.target.closest("#fc-resume-continue-btn")) {
+      resumeFlashcardFromSavedProgress();
+    } else if (event.target.closest("#fc-resume-restart-btn") || event.target.closest("#card-restart-btn")) {
+      restartFlashcardFromBeginning();
     } else if (event.target.closest("#fc-review-weak-btn")) {
       startFlashcardWeakRound();
     } else if (event.target.closest("#fc-restart-all-btn")) {
@@ -1416,6 +1439,10 @@ function bindVocabularyWorkspaceExtras() {
   });
 
   document.addEventListener("fullscreenchange", syncFlashcardFullscreenBtn);
+  window.addEventListener("pagehide", flushFlashcardProgressKeepalive);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") flushFlashcardProgressKeepalive();
+  });
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
       if ($("#vocab-book-edit-modal") && !$("#vocab-book-edit-modal").hidden) {
@@ -1588,6 +1615,7 @@ const fcSwipe = {
   bookKey: null,
   filterMode: "all",
   orderIds: [],
+  shuffledActive: false,
   roundFilterWeak: false,
   roundCompleted: false,
   history: [], // { entryId, prevIndex, prevStatus, newStatus }
@@ -1601,6 +1629,399 @@ const fcSwipe = {
   dy: 0,
   rafId: null
 };
+
+/* =====================================================================
+   FLASHCARD PROGRESS PERSISTENCE (DB + LOCALSTORAGE MIRROR FOR RESUME)
+   ===================================================================== */
+const FC_PROGRESS_STORAGE_PREFIX = "kotoba_fc_progress_v1:";
+
+const fcProgress = {
+  byBook: {},
+  decidedInSession: new Set(),
+  saveTimerId: null,
+  pendingPayload: null,
+  loadedFromServer: false
+};
+
+function getFcBookKey() {
+  return (state.studyBook || "").trim() || "__ALL__";
+}
+
+function getFcLocalStorageKey() {
+  const identity = (state.email || state.name || "guest").trim().toLowerCase() || "guest";
+  return `${FC_PROGRESS_STORAGE_PREFIX}${identity}`;
+}
+
+function readLocalFcProgressMap() {
+  try {
+    const raw = localStorage.getItem(getFcLocalStorageKey());
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalFcProgressMap(map) {
+  try {
+    localStorage.setItem(getFcLocalStorageKey(), JSON.stringify(map || {}));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function parseProgressTs(value) {
+  if (!value) return 0;
+  const ts = Date.parse(value);
+  return Number.isNaN(ts) ? 0 : ts;
+}
+
+function normalizeSavedProgressRecord(bookKey, raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const key = (raw.bookKey || bookKey || "").trim() || "__ALL__";
+  const currentIndex = Math.max(0, Number(raw.currentIndex) || 0);
+  const totalCards = Math.max(0, Number(raw.totalCards) || 0);
+  const currentEntryId = raw.currentEntryId != null && raw.currentEntryId !== "" ? Number(raw.currentEntryId) : null;
+  const filterMode = ["all", "unlearned", "starred", "due", "weak"].includes(String(raw.filterMode || "").toLowerCase())
+    ? String(raw.filterMode).toLowerCase()
+    : "all";
+  const orderIds = Array.isArray(raw.orderIds) ? raw.orderIds.map((id) => String(id)).filter(Boolean) : [];
+  return {
+    bookKey: key,
+    filterMode,
+    currentIndex,
+    currentEntryId: Number.isFinite(currentEntryId) ? currentEntryId : null,
+    totalCards,
+    orderIds,
+    completed: Boolean(raw.completed),
+    updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : ""
+  };
+}
+
+function mergeFlashcardProgress(serverMap) {
+  const localMap = readLocalFcProgressMap();
+  const merged = {};
+  const keys = new Set([
+    ...Object.keys(localMap || {}),
+    ...Object.keys(serverMap || {})
+  ]);
+  const newerLocalToPush = [];
+
+  for (const key of keys) {
+    const localRec = normalizeSavedProgressRecord(key, localMap?.[key]);
+    const serverRec = normalizeSavedProgressRecord(key, serverMap?.[key]);
+    if (localRec && serverRec) {
+      const localTs = parseProgressTs(localRec.updatedAt);
+      const serverTs = parseProgressTs(serverRec.updatedAt);
+      if (localTs > serverTs + 1000) {
+        merged[key] = localRec;
+        newerLocalToPush.push(localRec);
+      } else {
+        merged[key] = serverRec;
+      }
+    } else if (serverRec) {
+      merged[key] = serverRec;
+    } else if (localRec) {
+      merged[key] = localRec;
+      if (!localRec.completed && localRec.currentIndex > 0) {
+        newerLocalToPush.push(localRec);
+      }
+    }
+  }
+
+  fcProgress.byBook = merged;
+  fcProgress.loadedFromServer = Boolean(serverMap);
+  writeLocalFcProgressMap(merged);
+
+  // If the user studied right before a session expired, sync the fresher local progress back to DB.
+  if (state.authenticated && newerLocalToPush.length) {
+    newerLocalToPush.slice(0, 5).forEach((rec) => {
+      api("/api/vocabulary/flashcard-progress", {
+        method: "POST",
+        background: true,
+        body: JSON.stringify(rec)
+      }).catch(() => {});
+    });
+  }
+}
+
+function buildFlashcardDeckEntriesForFilter(base, mode, savedOrderIds = null) {
+  let filtered = base;
+  if (mode === "weak") {
+    filtered = base.filter((e) => (e.masteryStatus || "UNLEARNED").toUpperCase() !== "MASTERED");
+  } else if (mode === "starred") {
+    filtered = base.filter((e) => Boolean(e.starred));
+  } else if (mode === "due") {
+    filtered = base.filter((e) => typeof window.kotobaAnkiBucket === "function" && window.kotobaAnkiBucket(e) === "due");
+  } else if (mode === "unlearned") {
+    filtered = base.filter((e) => (e.masteryStatus || "UNLEARNED").toUpperCase() === "UNLEARNED");
+  }
+  if (!Array.isArray(savedOrderIds) || !savedOrderIds.length) {
+    return filtered;
+  }
+  const byId = new Map(filtered.map((e) => [String(e.id), e]));
+  const ordered = [];
+  const seen = new Set();
+  for (const id of savedOrderIds) {
+    const sid = String(id);
+    const item = byId.get(sid);
+    if (item && !seen.has(sid)) {
+      ordered.push(item);
+      seen.add(sid);
+    }
+  }
+  filtered.forEach((e) => {
+    const sid = String(e.id);
+    if (!seen.has(sid)) ordered.push(e);
+  });
+  return ordered;
+}
+
+function resolveSavedResumeState(bookKey) {
+  if (!bookKey || bookKey === "__ALL__") return null;
+  const saved = fcProgress.byBook[bookKey];
+  if (!saved || saved.completed) return null;
+  const base = studyVocabulary();
+  if (base.length <= 1) return null;
+
+  let effectiveMode = saved.filterMode || "all";
+  let deck = buildFlashcardDeckEntriesForFilter(base, effectiveMode, saved.orderIds);
+  if (!deck.length && effectiveMode !== "all") {
+    effectiveMode = "all";
+    deck = buildFlashcardDeckEntriesForFilter(base, "all", saved.orderIds);
+  }
+  if (deck.length <= 1) return null;
+
+  let resolvedIndex = -1;
+  if (saved.currentEntryId != null) {
+    resolvedIndex = deck.findIndex((e) => Number(e.id) === Number(saved.currentEntryId));
+  }
+  if (resolvedIndex < 0) {
+    resolvedIndex = Math.max(0, Math.min(saved.currentIndex, deck.length - 1));
+  }
+  if (resolvedIndex <= 0) return null;
+
+  return {
+    saved,
+    effectiveMode,
+    deck,
+    resolvedIndex,
+    entry: deck[resolvedIndex]
+  };
+}
+
+function filterModeLabelVi(mode) {
+  switch (mode) {
+    case "unlearned": return "Chưa thuộc";
+    case "starred": return "Từ khó ★";
+    case "due": return "Đến hạn Anki";
+    case "weak": return "Ôn từ chưa thuộc";
+    default: return "Tất cả thẻ";
+  }
+}
+
+function formatSavedTimeVi(isoString) {
+  const ts = parseProgressTs(isoString);
+  if (!ts) return "";
+  try {
+    return new Intl.DateTimeFormat("vi-VN", {
+      hour: "2-digit",
+      minute: "2-digit",
+      day: "2-digit",
+      month: "2-digit"
+    }).format(new Date(ts));
+  } catch {
+    return "";
+  }
+}
+
+function renderFlashcardResumeBanner() {
+  const banner = $("#fc-resume-banner");
+  if (!banner) return;
+  const bookKey = getFcBookKey();
+  if (!state.authenticated || !bookKey || bookKey === "__ALL__" || fcProgress.decidedInSession.has(bookKey) || fcSwipe.roundCompleted) {
+    banner.hidden = true;
+    return;
+  }
+  const resume = resolveSavedResumeState(bookKey);
+  if (!resume) {
+    banner.hidden = true;
+    return;
+  }
+  const cardNo = resume.resolvedIndex + 1;
+  const total = resume.deck.length;
+  const pct = Math.round((cardNo / total) * 100);
+  const titleEl = $("#fc-resume-title");
+  const subEl = $("#fc-resume-sub");
+  const contBtn = $("#fc-resume-continue-btn");
+  if (titleEl) {
+    titleEl.textContent = `Bạn đang học dở đến thẻ ${cardNo} / ${total} (${pct}%)`;
+  }
+  if (subEl) {
+    const parts = [];
+    if (resume.entry?.japanese) parts.push(`Thẻ gần nhất: “${resume.entry.japanese}”`);
+    if (resume.effectiveMode !== "all") parts.push(`Bộ lọc: ${filterModeLabelVi(resume.effectiveMode)}`);
+    const timeStr = formatSavedTimeVi(resume.saved.updatedAt);
+    if (timeStr) parts.push(`Lưu lúc ${timeStr}`);
+    subEl.textContent = parts.length
+      ? parts.join(" · ")
+      : "Chọn tiếp tục từ vị trí đang học hoặc học lại từ đầu.";
+  }
+  if (contBtn) {
+    contBtn.textContent = `▶ Tiếp tục từ thẻ ${cardNo}`;
+  }
+  banner.hidden = false;
+}
+
+function scheduleSaveFlashcardProgress({ immediate = false } = {}) {
+  const bookKey = getFcBookKey();
+  if (!bookKey || bookKey === "__ALL__") return;
+  const entries = getFlashcardDeck();
+  if (!entries.length) return;
+
+  const isCompleted = Boolean(fcSwipe.roundCompleted);
+  const idx = isCompleted ? entries.length : Math.max(0, Math.min(state.cardIndex, entries.length - 1));
+  const currentEntry = !isCompleted ? entries[idx] : null;
+  const payload = {
+    bookKey,
+    filterMode: fcSwipe.roundFilterWeak ? "weak" : (fcSwipe.filterMode || "all"),
+    currentIndex: idx,
+    currentEntryId: currentEntry ? Number(currentEntry.id) : null,
+    totalCards: entries.length,
+    orderIds: fcSwipe.shuffledActive ? fcSwipe.orderIds.slice(0, 2500) : [],
+    completed: isCompleted,
+    updatedAt: new Date().toISOString()
+  };
+
+  fcProgress.byBook[bookKey] = payload;
+  writeLocalFcProgressMap(fcProgress.byBook);
+  fcProgress.pendingPayload = payload;
+
+  if (!state.authenticated) return;
+  clearTimeout(fcProgress.saveTimerId);
+  const sendNow = () => {
+    const toSend = fcProgress.pendingPayload;
+    if (!toSend || !state.authenticated) return;
+    fcProgress.pendingPayload = null;
+    api("/api/vocabulary/flashcard-progress", {
+      method: "POST",
+      background: true,
+      body: JSON.stringify(toSend)
+    }).catch(() => {
+      // Keep localStorage mirror intact so progress recovers cleanly after re-login / session expiry.
+    });
+  };
+
+  if (immediate) {
+    sendNow();
+  } else {
+    fcProgress.saveTimerId = setTimeout(sendNow, 350);
+  }
+}
+
+function flushFlashcardProgressKeepalive() {
+  clearTimeout(fcProgress.saveTimerId);
+  const toSend = fcProgress.pendingPayload;
+  if (!toSend || !state.authenticated) return;
+  fcProgress.pendingPayload = null;
+  try {
+    const headers = { "Content-Type": "application/json" };
+    if (state.csrfToken) headers["X-CSRF-TOKEN"] = state.csrfToken;
+    fetch("/api/vocabulary/flashcard-progress", {
+      method: "POST",
+      keepalive: true,
+      credentials: "same-origin",
+      headers,
+      body: JSON.stringify(toSend)
+    }).catch(() => {});
+  } catch {
+    // ignore
+  }
+}
+
+async function flushFlashcardProgressBeforeLogout() {
+  clearTimeout(fcProgress.saveTimerId);
+  const toSend = fcProgress.pendingPayload;
+  if (!toSend || !state.authenticated) return;
+  fcProgress.pendingPayload = null;
+  try {
+    await api("/api/vocabulary/flashcard-progress", {
+      method: "POST",
+      background: true,
+      body: JSON.stringify(toSend)
+    });
+  } catch {
+    // ignore
+  }
+}
+
+function clearFlashcardProgressForBook(bookKey = getFcBookKey()) {
+  if (!bookKey || bookKey === "__ALL__") return;
+  clearTimeout(fcProgress.saveTimerId);
+  if (fcProgress.pendingPayload?.bookKey === bookKey) {
+    fcProgress.pendingPayload = null;
+  }
+  delete fcProgress.byBook[bookKey];
+  writeLocalFcProgressMap(fcProgress.byBook);
+  if (state.authenticated) {
+    api(`/api/vocabulary/flashcard-progress?bookKey=${encodeURIComponent(bookKey)}`, {
+      method: "DELETE",
+      background: true
+    }).catch(() => {});
+  }
+}
+
+function resumeFlashcardFromSavedProgress() {
+  const bookKey = getFcBookKey();
+  const resume = resolveSavedResumeState(bookKey);
+  fcProgress.decidedInSession.add(bookKey);
+  if (!resume) {
+    renderFlashcardResumeBanner();
+    return;
+  }
+  fcSwipe.roundFilterWeak = resume.effectiveMode === "weak";
+  fcSwipe.filterMode = resume.effectiveMode === "weak" ? "all" : resume.effectiveMode;
+  fcSwipe.bookKey = `${state.studyBook || "__ALL__"}:${resume.effectiveMode}`;
+  fcSwipe.orderIds = resume.deck.map((e) => String(e.id));
+  fcSwipe.shuffledActive = Array.isArray(resume.saved.orderIds) && resume.saved.orderIds.length > 0;
+  fcSwipe.roundCompleted = false;
+  fcSwipe.history = [];
+  state.cardIndex = resume.resolvedIndex;
+  $("#flashcard")?.classList.remove("flipped");
+  renderFlashcard();
+  toast(`▶ Đã tiếp tục từ thẻ ${resume.resolvedIndex + 1} / ${resume.deck.length}.`, "success", 2400);
+}
+
+function restartFlashcardFromBeginning() {
+  const bookKey = getFcBookKey();
+  fcProgress.decidedInSession.add(bookKey);
+  fcSwipe.filterMode = "all";
+  fcSwipe.roundFilterWeak = false;
+  fcSwipe.shuffledActive = false;
+  fcSwipe.bookKey = null;
+  fcSwipe.roundCompleted = false;
+  fcSwipe.history = [];
+  state.cardIndex = 0;
+  $("#flashcard")?.classList.remove("flipped");
+  clearFlashcardProgressForBook(bookKey);
+  renderFlashcard();
+  toast("↺ Đã đặt lại tiến trình — bắt đầu học lại từ thẻ 1.", "info", 2400);
+}
+
+function resetFlashcardProgressUi() {
+  clearTimeout(fcProgress.saveTimerId);
+  fcProgress.saveTimerId = null;
+  fcProgress.pendingPayload = null;
+  fcProgress.byBook = {};
+  fcProgress.decidedInSession.clear();
+  fcProgress.loadedFromServer = false;
+  _vocabLastLoadedAt = 0;
+  if ($("#fc-resume-banner")) $("#fc-resume-banner").hidden = true;
+}
+
+window.flushFlashcardProgressBeforeLogout = flushFlashcardProgressBeforeLogout;
+window.resetFlashcardProgressUi = resetFlashcardProgressUi;
 
 function getFlashcardDeck() {
   const base = studyVocabulary();
@@ -1835,7 +2256,9 @@ function commitFlashcardSwipe(masteryStatus) {
     } else {
       state.cardIndex = idx + 1;
     }
+    fcProgress.decidedInSession.add(getFcBookKey());
     renderFlashcard();
+    scheduleSaveFlashcardProgress({ immediate: fcSwipe.roundCompleted });
     if (!fcSwipe.roundCompleted) {
       card.classList.add("is-entering");
       setTimeout(() => card.classList.remove("is-entering"), 300);
@@ -1890,10 +2313,12 @@ function undoLastFlashcardSwipe() {
   }
   fcSwipe.roundCompleted = false;
   state.cardIndex = Math.max(0, last.prevIndex);
+  fcProgress.decidedInSession.add(getFcBookKey());
   const card = $("#flashcard");
   card?.classList.remove("flipped");
   syncFlashcardUndoButton();
   renderFlashcard();
+  scheduleSaveFlashcardProgress();
   if (card) {
     card.classList.add("is-entering");
     setTimeout(() => card.classList.remove("is-entering"), 300);
@@ -1904,30 +2329,40 @@ function shuffleFlashcardDeck() {
   const entries = getFlashcardDeck();
   if (entries.length < 2) return;
   fcSwipe.orderIds = shuffled(entries.map((e) => String(e.id)));
+  fcSwipe.shuffledActive = true;
   fcSwipe.roundCompleted = false;
   fcSwipe.history = [];
   state.cardIndex = 0;
+  fcProgress.decidedInSession.add(getFcBookKey());
   $("#flashcard")?.classList.remove("flipped");
   syncFlashcardUndoButton();
   renderFlashcard();
+  scheduleSaveFlashcardProgress({ immediate: true });
   toast("🔀 Đã trộn ngẫu nhiên thứ tự thẻ!", "info", 1800);
 }
 
 function startFlashcardWeakRound() {
   fcSwipe.roundFilterWeak = true;
+  fcSwipe.shuffledActive = false;
   fcSwipe.bookKey = null;
   fcSwipe.roundCompleted = false;
   fcSwipe.history = [];
   state.cardIndex = 0;
+  fcProgress.decidedInSession.add(getFcBookKey());
   renderFlashcard();
+  scheduleSaveFlashcardProgress({ immediate: true });
 }
 
 function restartFlashcardFullRound() {
   fcSwipe.roundFilterWeak = false;
+  fcSwipe.filterMode = "all";
+  fcSwipe.shuffledActive = false;
   fcSwipe.bookKey = null;
   fcSwipe.roundCompleted = false;
   fcSwipe.history = [];
   state.cardIndex = 0;
+  fcProgress.decidedInSession.add(getFcBookKey());
+  clearFlashcardProgressForBook(getFcBookKey());
   renderFlashcard();
 }
 
@@ -1977,8 +2412,10 @@ function moveCard(direction) {
   if (!entries.length) return;
   fcSwipe.roundCompleted = false;
   state.cardIndex = (state.cardIndex + direction + entries.length) % entries.length;
+  fcProgress.decidedInSession.add(getFcBookKey());
   $("#flashcard")?.classList.remove("flipped");
   renderFlashcard();
+  scheduleSaveFlashcardProgress();
 }
 
 function commitFlashcardAnkiRate(rating) {
@@ -2030,7 +2467,9 @@ function commitFlashcardAnkiRate(rating) {
 
     if (idx + 1 >= entries.length) fcSwipe.roundCompleted = true;
     else state.cardIndex = idx + 1;
+    fcProgress.decidedInSession.add(getFcBookKey());
     renderFlashcard();
+    scheduleSaveFlashcardProgress({ immediate: fcSwipe.roundCompleted });
     if (!fcSwipe.roundCompleted) {
       card.classList.add("is-entering");
       setTimeout(() => card.classList.remove("is-entering"), 300);
@@ -2081,8 +2520,11 @@ function renderFlashcard() {
   const controlsBar = $("#flashcard-mastery-controls");
   const ankiBar = $("#fc-anki-actions");
   const progressFill = $("#fc-progress-fill");
+  const restartBtn = $("#card-restart-btn");
+  renderFlashcardResumeBanner();
 
   if (!entries.length) {
+    if (restartBtn) restartBtn.hidden = true;
     if (stage) stage.hidden = false;
     if (summaryCard) summaryCard.hidden = true;
     if ($("#fc-next-card")) $("#fc-next-card").hidden = true;
@@ -2121,6 +2563,7 @@ function renderFlashcard() {
   }
 
   if (fcSwipe.roundCompleted) {
+    if (restartBtn) restartBtn.hidden = true;
     if (stage) stage.hidden = true;
     if (summaryCard) summaryCard.hidden = false;
     if (progressFill) progressFill.style.width = "100%";
@@ -2148,6 +2591,7 @@ function renderFlashcard() {
   }
 
   state.cardIndex = Math.max(0, Math.min(state.cardIndex, entries.length - 1));
+  if (restartBtn) restartBtn.hidden = !(entries.length > 1 && state.cardIndex > 0);
   const entry = entries[state.cardIndex];
   const isMastered = (entry.masteryStatus || "UNLEARNED").toUpperCase() === "MASTERED";
   const status = isMastered ? "MASTERED" : "UNLEARNED";
@@ -2467,6 +2911,11 @@ async function saveEditedBook(event) {
         saveActiveVocabBook(updated.name);
       }
       if (resolvedOld) {
+        if (typeof fcProgress !== "undefined" && fcProgress.byBook[resolvedOld]) {
+          fcProgress.byBook[updated.name] = { ...fcProgress.byBook[resolvedOld], bookKey: updated.name };
+          delete fcProgress.byBook[resolvedOld];
+          writeLocalFcProgressMap(fcProgress.byBook);
+        }
         state.vocabulary.forEach((entry) => {
           if ((entry.setName || "Từ vựng của tôi") === resolvedOld) {
             entry.setName = updated.name;

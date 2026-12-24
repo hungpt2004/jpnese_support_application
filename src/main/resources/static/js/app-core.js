@@ -246,10 +246,10 @@ async function api(path, options = {}) {
 }
 
 async function loadPageFragments() {
-  const pageNames = ["home", "ai-tutor", "study-rooms", "kaiwa", "vocabulary", "translation", "community", "interview", "mail", "nippo", "conversation", "keigo"];
+  const pageNames = ["home", "ai-tutor", "study-rooms", "kaiwa", "vocabulary", "kanji", "translation", "community", "interview", "mail", "nippo", "conversation", "keigo"];
   const resources = ["landing", "shared-ui", ...pageNames];
   const fragments = await Promise.all(resources.map(async (name) => {
-    const response = await fetch(`/pages/${name}.html?v=20261223-7`, { credentials: "same-origin" });
+    const response = await fetch(`/pages/${name}.html?v=20261224-2`, { credentials: "same-origin" });
     if (!response.ok) throw new Error(`Không thể tải giao diện ${name} (${response.status}).`);
     return [name, await response.text()];
   }));
@@ -383,6 +383,8 @@ function setAuthenticated(session) {
     if (typeof resetRewardsUi === "function") resetRewardsUi();
     if (typeof resetNotificationsUi === "function") resetNotificationsUi();
     if (typeof resetCelebrationTracking === "function") resetCelebrationTracking();
+    if (typeof resetFlashcardProgressUi === "function") resetFlashcardProgressUi();
+    if (typeof resetKanjiMasteryUi === "function") resetKanjiMasteryUi();
     resetAiChat(null);
     $("#ai-conversation-list").innerHTML = `<p class="ai-history-empty">Các cuộc trò chuyện của bạn sẽ hiện ở đây.</p>`;
     renderVocabulary();
@@ -698,6 +700,7 @@ function bindEvents() {
   });
   if (typeof bindProfileAndGoogleAuthEvents === "function") bindProfileAndGoogleAuthEvents();
   if (typeof bindVocabularyWorkspaceExtras === "function") bindVocabularyWorkspaceExtras();
+  if (typeof bindKanjiEvents === "function") bindKanjiEvents();
   if (typeof bindVocabGameEvents === "function") bindVocabGameEvents();
   if (typeof bindStudyRoomExtras === "function") bindStudyRoomExtras();
   if (typeof bindKaiwaEvents === "function") bindKaiwaEvents();
@@ -733,6 +736,7 @@ function navigate(view) {
   const titles = {
     home: "Tổng quan",
     vocabulary: "Từ vựng",
+    kanji: "Học Kanji",
     translation: "Luyện dịch Nhật–Việt",
     community: "Cộng đồng",
     interview: "Luyện phỏng vấn",
@@ -762,6 +766,7 @@ function navigate(view) {
   } else if (typeof stopAllGameTimers === "function") {
     stopAllGameTimers();
   }
+  if (view === "kanji" && typeof loadKanjiWorkspace === "function") loadKanjiWorkspace();
   if (view === "community") selectCommunityTab("forum");
   if (view === "ai-tutor") {
     if (typeof setFloatingAiWidgetOpen === "function") setFloatingAiWidgetOpen(false);
@@ -867,6 +872,7 @@ async function performLogout(triggerBtn = $("#logout-confirm-yes")) {
   await withButtonLoading(triggerBtn, "Đang đăng xuất…", async () => {
     try {
       if (state.aiGenerating) await stopAiReply();
+      if (typeof flushFlashcardProgressBeforeLogout === "function") await flushFlashcardProgressBeforeLogout();
       await api("/api/auth/logout", { method: "POST" });
       if (typeof stopTrainAnimationLoop === "function") stopTrainAnimationLoop();
       navigate("home");

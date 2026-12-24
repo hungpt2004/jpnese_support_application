@@ -4,6 +4,7 @@ import com.example.it_jp_interview_server.model.AppUser;
 import com.example.it_jp_interview_server.model.VocabularyBook;
 import com.example.it_jp_interview_server.model.VocabularyEntry;
 import com.example.it_jp_interview_server.repository.AppUserRepository;
+import com.example.it_jp_interview_server.repository.FlashcardProgressRepository;
 import com.example.it_jp_interview_server.repository.VocabularyBookRepository;
 import com.example.it_jp_interview_server.repository.VocabularyEntryRepository;
 import com.example.it_jp_interview_server.service.NotificationService;
@@ -42,6 +43,7 @@ public class VocabularyBookController extends ApiControllerSupport {
     private final VocabularyBookService bookService;
     private final NotificationService notificationService;
     private final VocabularyBulkJdbcService bulkJdbcService;
+    private final FlashcardProgressRepository flashcardProgressRepository;
 
     public VocabularyBookController(
             SessionUserService sessionUserService,
@@ -50,7 +52,8 @@ public class VocabularyBookController extends ApiControllerSupport {
             VocabularyEntryRepository vocabularyRepository,
             VocabularyBookService bookService,
             NotificationService notificationService,
-            VocabularyBulkJdbcService bulkJdbcService) {
+            VocabularyBulkJdbcService bulkJdbcService,
+            FlashcardProgressRepository flashcardProgressRepository) {
         super(sessionUserService);
         this.userRepository = userRepository;
         this.bookRepository = bookRepository;
@@ -58,6 +61,7 @@ public class VocabularyBookController extends ApiControllerSupport {
         this.bookService = bookService;
         this.notificationService = notificationService;
         this.bulkJdbcService = bulkJdbcService;
+        this.flashcardProgressRepository = flashcardProgressRepository;
     }
 
     @GetMapping("/api/vocabulary/books")
@@ -121,6 +125,7 @@ public class VocabularyBookController extends ApiControllerSupport {
         int updatedEntries = 0;
         if (!newName.equals(oldName)) {
             updatedEntries = vocabularyRepository.renameSetEntries(user.getId(), oldName, newName);
+            flashcardProgressRepository.renameBookKey(user.getId(), oldName, newName);
             book.setName(newName);
         }
         if (body.containsKey("description")) {
@@ -144,6 +149,7 @@ public class VocabularyBookController extends ApiControllerSupport {
             return error(HttpStatus.NOT_FOUND, "Không tìm thấy sổ từ.");
         }
         vocabularyRepository.deleteByUserIdAndSetNameIgnoreCase(user.getId(), book.getName());
+        flashcardProgressRepository.deleteByUserIdAndBookKeyIgnoreCase(user.getId(), book.getName());
         bookRepository.delete(book);
         return ResponseEntity.noContent().build();
     }
