@@ -46,6 +46,9 @@ public class KanjiMastery {
     @Column(name = "last_tested_at")
     private Instant lastTestedAt;
 
+    @Column(name = "mastery_reward_claimed", nullable = false)
+    private boolean masteryRewardClaimed = false;
+
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt = Instant.now();
 
@@ -105,6 +108,15 @@ public class KanjiMastery {
 
     public Instant getUpdatedAt() {
         return updatedAt;
+    }
+
+    public boolean isMasteryRewardClaimed() {
+        return masteryRewardClaimed;
+    }
+
+    public void setMasteryRewardClaimed(boolean masteryRewardClaimed) {
+        this.masteryRewardClaimed = masteryRewardClaimed;
+        this.updatedAt = Instant.now();
     }
 
     public void recordTestOutcome(boolean correct, boolean demoteIfWrong) {

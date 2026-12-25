@@ -30,8 +30,25 @@ public class InterviewPracticeRecord {
 
     private Integer lastScore;
 
+    @Column(columnDefinition = "TEXT")
+    private String savedAnswerJapanese;
+
+    @Column(columnDefinition = "TEXT")
+    private String savedAnswerReading;
+
+    @Column(columnDefinition = "TEXT")
+    private String savedAnswerVietnamese;
+
+    @Column(columnDefinition = "TEXT")
+    private String savedFeedbackJson;
+
+    @Column(length = 24)
+    private String answerSource;
+
     @Column(nullable = false)
     private Instant practicedAt = Instant.now();
+
+    private Instant updatedAt;
 
     protected InterviewPracticeRecord() {
     }
@@ -78,5 +95,53 @@ public class InterviewPracticeRecord {
 
     public void setPracticedAt(Instant practicedAt) {
         this.practicedAt = practicedAt;
+    }
+
+    public String getSavedAnswerJapanese() {
+        return savedAnswerJapanese;
+    }
+
+    public void setSavedAnswerJapanese(String savedAnswerJapanese) {
+        this.savedAnswerJapanese = savedAnswerJapanese;
+    }
+
+    public String getSavedAnswerReading() {
+        return savedAnswerReading;
+    }
+
+    public void setSavedAnswerReading(String savedAnswerReading) {
+        this.savedAnswerReading = savedAnswerReading;
+    }
+
+    public String getSavedAnswerVietnamese() {
+        return savedAnswerVietnamese;
+    }
+
+    public void setSavedAnswerVietnamese(String savedAnswerVietnamese) {
+        this.savedAnswerVietnamese = savedAnswerVietnamese;
+    }
+
+    public String getSavedFeedbackJson() {
+        return savedFeedbackJson;
+    }
+
+    public void setSavedFeedbackJson(String savedFeedbackJson) {
+        this.savedFeedbackJson = savedFeedbackJson;
+    }
+
+    public String getAnswerSource() {
+        return answerSource;
+    }
+
+    public void setAnswerSource(String answerSource) {
+        this.answerSource = answerSource;
+    }
+
+    public Instant getUpdatedAt() {
+        return updatedAt;
+    }
+
+    public void setUpdatedAt(Instant updatedAt) {
+        this.updatedAt = updatedAt;
     }
 }

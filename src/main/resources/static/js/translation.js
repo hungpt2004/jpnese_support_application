@@ -26,6 +26,8 @@ const translationState = {
   compareViewMode: "diff", // diff | side-by-side
   hintsVisible: true,
   resultOpen: false,
+  cacheByKey: new Map(),
+  lastRenderedKey: "",
   furiganaEnabled: (() => {
     try { return localStorage.getItem("kotoba_trans_furigana") !== "off"; } catch { return true; }
   })(),
@@ -660,15 +662,58 @@ function resetTranslationFilters() {
   loadTranslationMonth();
 }
 
+function invalidateTranslationCache() {
+  translationState.cacheByKey.clear();
+  translationState.lastRenderedKey = "";
+}
+
+function resetTranslationUi() {
+  translationState.cacheByKey.clear();
+  translationState.lastRenderedKey = "";
+  translationState.cards = [];
+  translationState.availableDates = [];
+  translationState.activeExercise = null;
+  translationState.activeVocabList = [];
+}
+window.resetTranslationUi = resetTranslationUi;
+
 function showTranslationList() {
   if ($("#translation-month-view")) $("#translation-month-view").hidden = false;
   if ($("#translation-workspace")) $("#translation-workspace").hidden = true;
 }
 
-async function loadTranslationMonth() {
+function buildTranslationFetchKey() {
+  const scopePart = translationState.scopeMode === "date" && translationState.selectedDate
+    ? `date:${translationState.selectedDate}`
+    : (translationState.scopeMode === "all" ? "all" : `month:${translationState.month}`);
+  return `${scopePart}|${translationState.filterLevel || "ALL"}|${translationState.filterType || "ALL"}|${translationState.filterStatus || "ALL"}`;
+}
+
+function applyTranslationMonthPayload(data) {
+  translationState.today = data.today || currentLocalDateKey();
+  translationState.cards = Array.isArray(data.cards) ? data.cards : [];
+  translationState.availableDates = Array.isArray(data.availableDates) ? data.availableDates : [];
+  syncTranslationQuotaFromPayload(data);
+  syncScopeButtonsUI();
+  syncFilterChipsUI();
+  renderTranslationMonth(data);
+}
+
+async function loadTranslationMonth(force = false) {
   if (!state.authenticated) return;
   if (!translationState.month) translationState.month = currentYearMonthKey();
+  const fetchKey = buildTranslationFetchKey();
   const grid = $("#translation-cards-grid");
+
+  if (!force && translationState.cacheByKey.has(fetchKey)) {
+    const cachedData = translationState.cacheByKey.get(fetchKey);
+    if (translationState.lastRenderedKey !== fetchKey || (grid && !grid.children.length)) {
+      applyTranslationMonthPayload(cachedData);
+      translationState.lastRenderedKey = fetchKey;
+    }
+    return;
+  }
+
   if (grid && !translationState.cards.length) {
     grid.innerHTML = inlineLoadingMarkup("Đang tải danh sách bài luyện dịch…");
   } else {
@@ -688,13 +733,9 @@ async function loadTranslationMonth() {
     params.set("status", translationState.filterStatus || "ALL");
 
     const data = await api(`/api/translation/month?${params.toString()}`);
-    translationState.today = data.today || currentLocalDateKey();
-    translationState.cards = Array.isArray(data.cards) ? data.cards : [];
-    translationState.availableDates = Array.isArray(data.availableDates) ? data.availableDates : [];
-    syncTranslationQuotaFromPayload(data);
-    syncScopeButtonsUI();
-    syncFilterChipsUI();
-    renderTranslationMonth(data);
+    translationState.cacheByKey.set(fetchKey, data);
+    translationState.lastRenderedKey = fetchKey;
+    applyTranslationMonthPayload(data);
   } catch (error) {
     toast(error.message, "error");
   } finally {
@@ -825,6 +866,8 @@ async function generateNewTranslationExercise(passageType, triggerBtn = $("#tran
           passageType: type
         })
       });
+      invalidateTranslationCache();
+      if (exercise.coinsSpent > 0) window.markRewardsDirty?.();
       syncTranslationQuotaFromPayload(exercise);
       openTranslationWorkspaceWith(exercise);
       const coinNotice = exercise.coinsSpent > 0
@@ -844,6 +887,8 @@ async function openTranslationExercise(id, cardBtn = null) {
   await withButtonLoading(cardBtn, "Đang mở bài dịch…", async () => {
     try {
       const exercise = await api(`/api/translation/exercises/${encodeURIComponent(id)}`);
+      invalidateTranslationCache();
+      if (exercise.coinsSpent > 0) window.markRewardsDirty?.();
       syncTranslationQuotaFromPayload(exercise);
       openTranslationWorkspaceWith(exercise);
     } catch (error) {
@@ -955,7 +1000,14 @@ async function gradeActiveTranslation() {
       });
       translationState.activeExercise = updated;
       translationState.resultOpen = true;
+      invalidateTranslationCache();
       syncTranslationQuotaFromPayload(updated);
+      if (typeof updated.pointsBalance === "number") {
+        if ($("#topbar-points-value")) $("#topbar-points-value").textContent = String(updated.pointsBalance);
+        if ($("#home-points-balance")) $("#home-points-balance").textContent = String(updated.pointsBalance);
+        if ($("#rewards-tab-points")) $("#rewards-tab-points").textContent = String(updated.pointsBalance);
+        if ($("#game-reward-points")) $("#game-reward-points").textContent = `🪙 ${updated.pointsBalance}`;
+      }
       // Re-render passage immediately with any newly enriched JLPT vocabulary colors & Kuromoji furigana!
       renderActiveJapanesePassage(updated);
       renderTranslationResultPanel(updated);
@@ -963,8 +1015,15 @@ async function gradeActiveTranslation() {
       if (reviewBtn) reviewBtn.disabled = false;
       $("#translation-result-panel").hidden = false;
       $("#translation-result-panel").scrollIntoView({ behavior: "smooth", block: "start" });
-      window.refreshDashboardStats?.({ triggerCelebration: true });
-      toast(`Đã chấm xong: ${updated.score}/100 điểm!`, "success");
+      const earnedCoins = Number(updated.pointsEarned) || 0;
+      if (earnedCoins > 0) {
+        window.markRewardsDirty?.();
+        window.refreshDashboardStats?.({ triggerCelebration: true, force: true });
+        toast(`Đã chấm xong: ${updated.score}/100 điểm · 🪙 +${earnedCoins} xu!`, "reward", 3600);
+      } else {
+        window.refreshDashboardStats?.({ triggerCelebration: true });
+        toast(`Đã chấm xong: ${updated.score}/100 điểm!`, "success");
+      }
     } catch (error) {
       toast(error.message, "error");
     }
@@ -1161,6 +1220,7 @@ function renderTranslationResultPanel(ex) {
           <div class="trans-score-title-row">
             <strong>Đánh giá tổng quan</strong>
             <span class="trans-score-tier ${scoreTier.cls}">${scoreTier.label}</span>
+            ${Number(ex.pointsEarned) > 0 ? `<span class="trans-reward-chip">🪙 +${Number(ex.pointsEarned)} xu</span>` : ""}
           </div>
           <p class="trans-feedback-text">${escapeHtml(ex.overallFeedback || "")}</p>
         </div>

@@ -42,6 +42,7 @@ public class KanjiTestService {
     private final KanjiCatalogService catalogService;
     private final KanjiMasteryRepository masteryRepository;
     private final RewardService rewardService;
+    private final LeaderboardRealtimePublisher realtimePublisher;
     private final Map<String, List<Map<String, Object>>> examplesByKanji;
     private final Map<Integer, List<String>> readingPoolByLength;
 
@@ -49,11 +50,13 @@ public class KanjiTestService {
             ObjectMapper objectMapper,
             KanjiCatalogService catalogService,
             KanjiMasteryRepository masteryRepository,
-            RewardService rewardService
+            RewardService rewardService,
+            LeaderboardRealtimePublisher realtimePublisher
     ) {
         this.catalogService = catalogService;
         this.masteryRepository = masteryRepository;
         this.rewardService = rewardService;
+        this.realtimePublisher = realtimePublisher;
         this.examplesByKanji = Collections.unmodifiableMap(loadExamplesFromClasspath(objectMapper));
         this.readingPoolByLength = buildReadingPoolByLength(this.examplesByKanji, catalogService.getCatalogList());
         log.info("Loaded Kanji test example bank: {} Kanji with curated contextual sentences",
@@ -95,7 +98,16 @@ public class KanjiTestService {
         KanjiMastery record = masteryRepository.findByUserIdAndKanji(userId, ch)
                 .orElseGet(() -> new KanjiMastery(userId, ch, normalized));
         record.setStatus(normalized);
+
+        Map<String, Object> reward = null;
+        if (record.isMastered() && !record.isMasteryRewardClaimed()) {
+            Map<String, Object> cat = catalogService.getCatalogItem(ch);
+            int jlptLevel = cat == null ? 0 : intVal(cat.get("lv"), 0);
+            reward = rewardService.awardKanjiMasteryPoints(userId, ch, jlptLevel);
+            record.setMasteryRewardClaimed(true);
+        }
         record = masteryRepository.save(record);
+        realtimePublisher.publishRankAndLeaderboardChange(userId, "kanji", "kanji-mastery");
 
         long masteredCount = masteryRepository.countByUserIdAndStatus(userId, KanjiMastery.STATUS_MASTERED);
         Map<String, Object> out = new LinkedHashMap<>();
@@ -105,7 +117,28 @@ public class KanjiTestService {
         out.put("correctCount", record.getCorrectCount());
         out.put("wrongCount", record.getWrongCount());
         out.put("masteredCount", masteredCount);
+        out.put("pointsEarned", reward == null ? 0 : reward.getOrDefault("pointsEarned", 0));
+        if (reward != null) {
+            out.put("pointsBalance", reward.get("pointsBalance"));
+            out.put("rewardBreakdown", reward.get("breakdown"));
+            out.put("capped", reward.get("capped"));
+            out.put("rank", reward.get("rank"));
+        }
         return out;
+    }
+
+    @Transactional
+    public Map<String, Object> awardStrokePractice(Long userId, String rawKanji, int strokesDrawn) {
+        String ch = catalogService.extractSingleCharacter(rawKanji);
+        if (ch.isEmpty() || !catalogService.isValidKanjiChar(ch)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Ký tự Kanji không hợp lệ.");
+        }
+        if (strokesDrawn < 1) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Hãy tập viết ít nhất 1 nét lên khung trước khi nhận điểm.");
+        }
+        Map<String, Object> cat = catalogService.getCatalogItem(ch);
+        int jlptLevel = cat == null ? 0 : intVal(cat.get("lv"), 0);
+        return rewardService.awardKanjiPracticePoints(userId, ch, jlptLevel);
     }
 
     @Transactional(readOnly = true)
@@ -174,17 +207,31 @@ public class KanjiTestService {
 
         int total = 0;
         int correct = 0;
+        int advancedCorrect = 0;
+        int currentStreak = 0;
+        int computedMaxStreak = 0;
         List<String> demotedKanji = new ArrayList<>();
         Set<String> wrongKanjiSet = new LinkedHashSet<>();
 
-        for (Map<String, Object> item : results) {
+        int capLimit = Math.min(results.size(), MAX_TEST_QUESTIONS);
+        for (int i = 0; i < capLimit; i++) {
+            Map<String, Object> item = results.get(i);
             if (item == null) continue;
             String ch = catalogService.extractSingleCharacter(stringVal(item.get("kanji")));
             if (ch.isEmpty() || !catalogService.isValidKanjiChar(ch)) continue;
             boolean isCorrect = Boolean.TRUE.equals(item.get("correct"));
             total++;
-            if (isCorrect) correct++;
-            else wrongKanjiSet.add(ch);
+            if (isCorrect) {
+                correct++;
+                currentStreak++;
+                if (currentStreak > computedMaxStreak) computedMaxStreak = currentStreak;
+                Map<String, Object> cat = catalogService.getCatalogItem(ch);
+                int lv = cat == null ? 0 : intVal(cat.get("lv"), 0);
+                if (lv == 1 || lv == 2) advancedCorrect++;
+            } else {
+                currentStreak = 0;
+                wrongKanjiSet.add(ch);
+            }
 
             KanjiMastery record = masteryRepository.findByUserIdAndKanji(userId, ch)
                     .orElseGet(() -> new KanjiMastery(userId, ch, KanjiMastery.STATUS_UNLEARNED));
@@ -196,7 +243,9 @@ public class KanjiTestService {
             }
         }
 
-        Map<String, Object> reward = rewardService.awardKanjiTestPoints(userId, correct, total, Math.max(0, maxStreak));
+        // Anti-spoof: server verifies streak against actual results sequence
+        int effectiveStreak = maxStreak > 0 ? Math.min(maxStreak, computedMaxStreak) : computedMaxStreak;
+        Map<String, Object> reward = rewardService.awardKanjiTestPoints(userId, correct, total, effectiveStreak, advancedCorrect);
         long masteredCount = masteryRepository.countByUserIdAndStatus(userId, KanjiMastery.STATUS_MASTERED);
         int accuracy = total == 0 ? 0 : (int) Math.round((correct * 100.0) / total);
 
@@ -204,11 +253,14 @@ public class KanjiTestService {
         out.put("totalQuestions", total);
         out.put("totalCorrect", correct);
         out.put("accuracyPercent", accuracy);
+        out.put("effectiveStreak", effectiveStreak);
         out.put("wrongKanji", new ArrayList<>(wrongKanjiSet));
         out.put("demotedKanji", demotedKanji);
         out.put("masteredCount", masteredCount);
         out.put("pointsEarned", reward.get("pointsEarned"));
         out.put("pointsBalance", reward.get("pointsBalance"));
+        out.put("rewardBreakdown", reward.get("breakdown"));
+        out.put("cooldownBlocked", reward.getOrDefault("cooldownBlocked", false));
         out.put("rank", reward.get("rank"));
         return out;
     }

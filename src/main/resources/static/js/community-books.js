@@ -6,8 +6,28 @@ const communityBooksUi = {
   returnView: "library",
   detailEntries: [],
   detailFilter: "",
-  detailVisibleLimit: 60
+  detailVisibleLimit: 60,
+  cacheByKey: new Map(),
+  lastRenderedKey: null
 };
+
+function invalidateCommunityBooksCache() {
+  communityBooksUi.cacheByKey.clear();
+  communityBooksUi.lastRenderedKey = null;
+}
+
+function resetCommunityBooksCache() {
+  communityBooksUi.cacheByKey.clear();
+  communityBooksUi.lastRenderedKey = null;
+  communityBooksUi.activeAuthorId = null;
+  communityBooksUi.activeAuthorName = "";
+  communityBooksUi.activeAuthorData = null;
+  communityBooksUi.returnView = "library";
+  communityBooksUi.detailEntries = [];
+  state.communityBooks = [];
+}
+window.invalidateCommunityBooksCache = invalidateCommunityBooksCache;
+window.resetCommunityBooksCache = resetCommunityBooksCache;
 
 function showCommunityBooksSubView(view) {
   const libraryEl = $("#community-library");
@@ -75,49 +95,75 @@ function renderCommunityBookCard(book, options = {}) {
     </article>`;
 }
 
-async function loadCommunityBooks(query = "") {
-  if (!state.authenticated) return;
-  communityBooksUi.activeAuthorId = null;
-  communityBooksUi.returnView = "library";
-  showCommunityBooksSubView("library");
-
+function renderCommunityBooksLibrary(books, trimmedQuery) {
   const gridEl = $("#community-book-grid");
   const emptyEl = $("#community-empty");
   const totalEl = $("#community-books-total");
   const countPill = $("#community-books-count");
 
+  state.communityBooks = books;
+  if (totalEl) {
+    totalEl.textContent = trimmedQuery
+      ? `${books.length} kết quả cho “${trimmedQuery}”`
+      : `${books.length} sổ từ đang mở công khai`;
+  }
+  if (countPill && !trimmedQuery) {
+    countPill.textContent = String(books.length);
+    countPill.hidden = books.length === 0;
+  }
   if (gridEl) {
-    gridEl.innerHTML = typeof inlineLoadingMarkup === "function"
-      ? inlineLoadingMarkup("Đang tìm sổ từ công khai…")
-      : `<div class="community-loading">Đang tìm sổ từ công khai…</div>`;
+    gridEl.innerHTML = books.map((book) => renderCommunityBookCard(book)).join("");
+  }
+  if (emptyEl) emptyEl.hidden = books.length > 0;
+}
+
+async function loadCommunityBooks(query = "", force = false) {
+  if (!state.authenticated) return;
+  communityBooksUi.activeAuthorId = null;
+  communityBooksUi.returnView = "library";
+  showCommunityBooksSubView("library");
+
+  const trimmedQuery = String(query || "").trim();
+  const cacheKey = `${communityBooksUi.sort}|${trimmedQuery}`;
+  const gridEl = $("#community-book-grid");
+  const emptyEl = $("#community-empty");
+  const totalEl = $("#community-books-total");
+
+  if (!force && communityBooksUi.cacheByKey.has(cacheKey)) {
+    const cachedBooks = communityBooksUi.cacheByKey.get(cacheKey);
+    if (communityBooksUi.lastRenderedKey !== cacheKey || (gridEl && !gridEl.children.length && cachedBooks.length)) {
+      renderCommunityBooksLibrary(cachedBooks, trimmedQuery);
+      communityBooksUi.lastRenderedKey = cacheKey;
+    }
+    return;
+  }
+
+  if (gridEl) {
+    if (!gridEl.children.length) {
+      gridEl.innerHTML = typeof inlineLoadingMarkup === "function"
+        ? inlineLoadingMarkup("Đang tìm sổ từ công khai…")
+        : `<div class="community-loading">Đang tìm sổ từ công khai…</div>`;
+    } else {
+      setBoxLoading(gridEl, true);
+    }
   }
   if (emptyEl) emptyEl.hidden = true;
 
   try {
     const params = new URLSearchParams();
-    if (query.trim()) params.set("q", query.trim());
+    if (trimmedQuery) params.set("q", trimmedQuery);
     params.set("sort", communityBooksUi.sort);
     const result = await api(`/api/community/books?${params.toString()}`);
-    state.communityBooks = Array.isArray(result) ? result : [];
-
-    if (totalEl) {
-      totalEl.textContent = query.trim()
-        ? `${state.communityBooks.length} kết quả cho “${query.trim()}”`
-        : `${state.communityBooks.length} sổ từ đang mở công khai`;
-    }
-    if (countPill && !query.trim()) {
-      countPill.textContent = String(state.communityBooks.length);
-      countPill.hidden = state.communityBooks.length === 0;
-    }
-
-    if (gridEl) {
-      gridEl.innerHTML = state.communityBooks.map((book) => renderCommunityBookCard(book)).join("");
-    }
-    if (emptyEl) emptyEl.hidden = state.communityBooks.length > 0;
+    const books = Array.isArray(result) ? result : [];
+    communityBooksUi.cacheByKey.set(cacheKey, books);
+    communityBooksUi.lastRenderedKey = cacheKey;
+    renderCommunityBooksLibrary(books, trimmedQuery);
   } catch (error) {
-    if (gridEl) gridEl.textContent = "";
+    if (gridEl && !communityBooksUi.cacheByKey.has(cacheKey)) gridEl.textContent = "";
     if (totalEl) totalEl.textContent = "Không tải được danh sách";
     toast(error.message, "error");
+  } finally {
+    setBoxLoading(gridEl, false);
   }
 }
 
@@ -305,11 +351,15 @@ async function saveCommunityBook(button) {
         document.querySelectorAll(`[data-usage-badge="${bookId}"]`).forEach((badge) => {
           badge.textContent = `${updatedUsage} lượt dùng`;
         });
-        const cached = state.communityBooks.find((item) => String(item.id) === String(bookId));
-        if (cached) {
-          cached.usageCount = updatedUsage;
-          cached.savedByMe = true;
-        }
+        const syncEntry = (list) => {
+          const hit = (list || []).find((item) => String(item.id) === String(bookId));
+          if (hit) {
+            hit.usageCount = updatedUsage;
+            hit.savedByMe = true;
+          }
+        };
+        syncEntry(state.communityBooks);
+        communityBooksUi.cacheByKey.forEach((cachedList) => syncEntry(cachedList));
       }
       state.deckFilter = result.book.name;
       await loadVocabulary(true);

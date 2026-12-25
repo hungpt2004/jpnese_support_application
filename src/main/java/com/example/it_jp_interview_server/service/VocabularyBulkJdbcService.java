@@ -66,10 +66,10 @@ public class VocabularyBulkJdbcService {
                     "INSERT INTO vocabulary_entries ("
                             + "user_id, japanese, set_name, reading, vietnamese, example, han_viet, "
                             + "starred, srs_interval_days, srs_ease_factor, srs_reps, srs_lapses, srs_due_at, "
-                            + "mastery_status, created_at) VALUES "
+                            + "mastery_status, mastery_reward_claimed, created_at) VALUES "
             );
-            List<Object> params = new ArrayList<>(chunk.size() * 15);
-            String placeholder = "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+            List<Object> params = new ArrayList<>(chunk.size() * 16);
+            String placeholder = "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
             for (int i = 0; i < chunk.size(); i++) {
                 if (i > 0) sql.append(',');
@@ -93,6 +93,7 @@ public class VocabularyBulkJdbcService {
                 params.add(e.getSrsLapses());
                 params.add(e.getSrsDueAt() != null ? Timestamp.from(e.getSrsDueAt()) : null);
                 params.add(e.getMasteryStatus());
+                params.add(e.isMasteryRewardClaimed());
                 params.add(Timestamp.from(created));
             }
 

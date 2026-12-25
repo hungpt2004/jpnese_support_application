@@ -7,6 +7,7 @@ import com.example.it_jp_interview_server.repository.FlashcardProgressRepository
 import com.example.it_jp_interview_server.repository.VocabularyEntryRepository;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
+import com.example.it_jp_interview_server.service.LeaderboardRealtimePublisher;
 import com.example.it_jp_interview_server.service.OpenAiService;
 import com.example.it_jp_interview_server.service.RewardService;
 import com.example.it_jp_interview_server.service.SessionUserService;
@@ -49,6 +50,7 @@ public class VocabularyController extends ApiControllerSupport {
     private final VocabularyBookService bookService;
     private final VocabularyBulkJdbcService bulkJdbcService;
     private final RewardService rewardService;
+    private final LeaderboardRealtimePublisher realtimePublisher;
     private final OpenAiService openAiService;
     private final FlashcardProgressRepository flashcardProgressRepository;
     private final ObjectMapper objectMapper;
@@ -60,6 +62,7 @@ public class VocabularyController extends ApiControllerSupport {
             VocabularyBookService bookService,
             VocabularyBulkJdbcService bulkJdbcService,
             RewardService rewardService,
+            LeaderboardRealtimePublisher realtimePublisher,
             OpenAiService openAiService,
             FlashcardProgressRepository flashcardProgressRepository,
             ObjectMapper objectMapper) {
@@ -69,6 +72,7 @@ public class VocabularyController extends ApiControllerSupport {
         this.bookService = bookService;
         this.bulkJdbcService = bulkJdbcService;
         this.rewardService = rewardService;
+        this.realtimePublisher = realtimePublisher;
         this.openAiService = openAiService;
         this.flashcardProgressRepository = flashcardProgressRepository;
         this.objectMapper = objectMapper;
@@ -331,6 +335,7 @@ public class VocabularyController extends ApiControllerSupport {
     }
 
     @PostMapping("/api/vocabulary/{id}/mastery")
+    @Transactional
     public ResponseEntity<?> updateVocabularyMastery(
             @PathVariable Long id,
             @RequestBody Map<String, String> body,
@@ -345,17 +350,34 @@ public class VocabularyController extends ApiControllerSupport {
             return error(HttpStatus.BAD_REQUEST, "Trạng thái ghi nhớ phải là UNLEARNED, PARTIAL hoặc MASTERED.");
         }
         entry.setMasteryStatus(normalized);
+
+        Map<String, Object> reward = null;
+        if (VocabularyEntry.MASTERY_MASTERED.equals(normalized) && !entry.isMasteryRewardClaimed()) {
+            reward = rewardService.awardVocabFlashcardMasteryPoints(
+                    userId, entry.getId(), entry.getJapanese(), entry.getVietnamese(), entry.getReading());
+            int earned = reward.get("pointsEarned") instanceof Number n ? n.intValue() : 0;
+            if (earned > 0 || Boolean.TRUE.equals(reward.get("alreadyClaimed"))) {
+                entry.setMasteryRewardClaimed(true);
+            }
+        }
+
         entry = vocabularyRepository.save(entry);
+        realtimePublisher.publishRankAndLeaderboardChange(userId, "vocab", "vocab-mastery");
         VocabularyBookService.MasteryStats stats = bookService.calculateMasteryStats(
                 vocabularyRepository.findAllByUserIdAndSetNameOrderByCreatedAtDesc(userId, entry.getSetName()));
-        return ResponseEntity.ok(Map.of(
-                "entry", entry,
-                "setName", entry.getSetName(),
-                "masteredCount", stats.masteredCount(),
-                "partialCount", stats.partialCount(),
-                "unlearnedCount", stats.unlearnedCount(),
-                "masteryPercent", stats.masteryPercent()
-        ));
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("entry", entry);
+        res.put("setName", entry.getSetName());
+        res.put("masteredCount", stats.masteredCount());
+        res.put("partialCount", stats.partialCount());
+        res.put("unlearnedCount", stats.unlearnedCount());
+        res.put("masteryPercent", stats.masteryPercent());
+        res.put("pointsEarned", reward == null ? 0 : reward.getOrDefault("pointsEarned", 0));
+        if (reward != null) {
+            res.put("pointsBalance", reward.get("pointsBalance"));
+            res.put("capped", reward.get("capped"));
+        }
+        return ResponseEntity.ok(res);
     }
 
     @PostMapping("/api/vocabulary/{id}/star")
@@ -391,6 +413,7 @@ public class VocabularyController extends ApiControllerSupport {
     }
 
     @PostMapping("/api/vocabulary/{id}/anki-review")
+    @Transactional
     public ResponseEntity<?> submitAnkiReview(
             @PathVariable Long id,
             @RequestBody Map<String, String> body,
@@ -405,19 +428,36 @@ public class VocabularyController extends ApiControllerSupport {
             return error(HttpStatus.BAD_REQUEST, "Mức đánh giá Anki phải là AGAIN, HARD, GOOD hoặc EASY.");
         }
         String intervalLabel = entry.applyAnkiReview(rating, java.time.Instant.now());
+
+        Map<String, Object> reward = null;
+        if (VocabularyEntry.MASTERY_MASTERED.equals(entry.getMasteryStatus()) && !entry.isMasteryRewardClaimed()) {
+            reward = rewardService.awardVocabFlashcardMasteryPoints(
+                    userId, entry.getId(), entry.getJapanese(), entry.getVietnamese(), entry.getReading());
+            int earned = reward.get("pointsEarned") instanceof Number n ? n.intValue() : 0;
+            if (earned > 0 || Boolean.TRUE.equals(reward.get("alreadyClaimed"))) {
+                entry.setMasteryRewardClaimed(true);
+            }
+        }
+
         entry = vocabularyRepository.save(entry);
+        realtimePublisher.publishRankAndLeaderboardChange(userId, "vocab", "anki-review");
         VocabularyBookService.MasteryStats stats = bookService.calculateMasteryStats(
                 vocabularyRepository.findAllByUserIdAndSetNameOrderByCreatedAtDesc(userId, entry.getSetName()));
-        return ResponseEntity.ok(Map.of(
-                "entry", entry,
-                "rating", rating,
-                "nextIntervalLabel", intervalLabel,
-                "setName", entry.getSetName(),
-                "masteredCount", stats.masteredCount(),
-                "partialCount", stats.partialCount(),
-                "unlearnedCount", stats.unlearnedCount(),
-                "masteryPercent", stats.masteryPercent()
-        ));
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("entry", entry);
+        res.put("rating", rating);
+        res.put("nextIntervalLabel", intervalLabel);
+        res.put("setName", entry.getSetName());
+        res.put("masteredCount", stats.masteredCount());
+        res.put("partialCount", stats.partialCount());
+        res.put("unlearnedCount", stats.unlearnedCount());
+        res.put("masteryPercent", stats.masteryPercent());
+        res.put("pointsEarned", reward == null ? 0 : reward.getOrDefault("pointsEarned", 0));
+        if (reward != null) {
+            res.put("pointsBalance", reward.get("pointsBalance"));
+            res.put("capped", reward.get("capped"));
+        }
+        return ResponseEntity.ok(res);
     }
 
     @PostMapping("/api/vocabulary/import")

@@ -368,4 +368,84 @@ class KanjiFeatureTests {
                 .andExpect(content().string(Matchers.containsString(".kt-underline")))
                 .andExpect(content().string(Matchers.containsString(".is-container-loading:not(.file-dropzone)::after")));
     }
+
+    @Test
+    void mobileScrollComplianceAndSectionCachingAreEnforced() throws Exception {
+        // 1. Mobile scroll CSS rules: clip horizontal overflow, safe ref-counted scroll lock, pan-y flashcards, contained overlays
+        mockMvc.perform(get("/css/enhancements.css"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(Matchers.containsString("overflow-x: clip;")))
+                .andExpect(content().string(Matchers.containsString("body.kotoba-scroll-locked")))
+                .andExpect(content().string(Matchers.containsString("overscroll-behavior: contain;")))
+                .andExpect(content().string(Matchers.containsString("height: 100dvh")))
+                .andExpect(content().string(Matchers.not(Matchers.containsString("body.mobile-nav-open {\n    overflow: hidden;"))))
+                .andExpect(content().string(Matchers.not(Matchers.containsString("body.kanji-modal-open {\n  overflow: hidden;"))));
+
+        // 2. Unified scroll lock + per-view scroll preservation + cache resets on logout
+        mockMvc.perform(get("/js/app-core.js"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(Matchers.containsString("window.kotobaScrollLock = kotobaScrollLock")))
+                .andExpect(content().string(Matchers.containsString("_scrollPosByView")))
+                .andExpect(content().string(Matchers.containsString("scrollInstantTo")))
+                .andExpect(content().string(Matchers.containsString("kotobaScrollLock.releaseAll()")));
+
+        // 3. Touch-safe directional swipe lock & session-long caching on flashcards + section loaders
+        mockMvc.perform(get("/js/vocabulary.js"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(Matchers.containsString("fcSwipe.gestureLock")))
+                .andExpect(content().string(Matchers.containsString("let _vocabLoaded = false")))
+                .andExpect(content().string(Matchers.containsString("resetVocabularyCache")));
+
+        mockMvc.perform(get("/js/kanji.js"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(Matchers.containsString("kanjiFc.gestureLock")))
+                .andExpect(content().string(Matchers.containsString("kotobaScrollLock?.lock(\"kanji-detail\")")));
+
+        mockMvc.perform(get("/js/community.js"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(Matchers.containsString("cacheByScope")))
+                .andExpect(content().string(Matchers.containsString("resetCommunityCache")));
+
+        mockMvc.perform(get("/js/community-books.js"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(Matchers.containsString("cacheByKey")))
+                .andExpect(content().string(Matchers.containsString("invalidateCommunityBooksCache")));
+
+        mockMvc.perform(get("/js/nippo.js"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(Matchers.containsString("monthCache")))
+                .andExpect(content().string(Matchers.containsString("dayCache")))
+                .andExpect(content().string(Matchers.containsString("resetNippoUi")));
+
+        mockMvc.perform(get("/js/translation.js"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(Matchers.containsString("cacheByKey")))
+                .andExpect(content().string(Matchers.containsString("resetTranslationUi")));
+
+        mockMvc.perform(get("/js/interview.js"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(Matchers.containsString("progressLoaded")))
+                .andExpect(content().string(Matchers.containsString("aiStatusLoaded")));
+
+        mockMvc.perform(get("/js/rewards.js"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(Matchers.containsString("markRewardsDirty")))
+                .andExpect(content().string(Matchers.containsString("rewardState.dirty")));
+
+        mockMvc.perform(get("/js/ai-conversations.js"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(Matchers.containsString("_aiConversationsLoaded")));
+
+        mockMvc.perform(get("/js/ai-tutor.js"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(Matchers.containsString("aiChatQuotaState.loaded")));
+
+        mockMvc.perform(get("/js/study-rooms.js"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(Matchers.containsString("_studyRoomsLoaded")));
+
+        mockMvc.perform(get("/js/kaiwa.js"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(Matchers.containsString("resetKaiwaUi")));
+    }
 }

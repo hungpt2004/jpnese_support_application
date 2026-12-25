@@ -1095,7 +1095,7 @@ class FeatureUpgradeTests {
                 .andExpect(jsonPath("$.rankInfo.tiers.length()").value(10))
                 .andExpect(jsonPath("$.rankInfo.nextXp").value(500))
                 .andExpect(jsonPath("$.rankInfo.globalRank").value(1))
-                .andExpect(jsonPath("$.rankInfo.breakdown.badgesTotal").value(17));
+                .andExpect(jsonPath("$.rankInfo.breakdown.badgesTotal").value(21));
 
         // Verify steep thresholds: 500 XP unlocks Lv.2, 70000 XP unlocks Lv.10
         var user = appUserRepository.findByEmail("rank-hero@example.com").orElseThrow();

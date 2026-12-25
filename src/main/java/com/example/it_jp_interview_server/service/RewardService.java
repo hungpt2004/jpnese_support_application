@@ -1,37 +1,67 @@
 package com.example.it_jp_interview_server.service;
 
 import com.example.it_jp_interview_server.exception.ApiException;
+import com.example.it_jp_interview_server.model.KanjiMastery;
 import com.example.it_jp_interview_server.model.RewardPointEvent;
 import com.example.it_jp_interview_server.model.RewardRedemption;
+import com.example.it_jp_interview_server.model.UserAnimeCard;
 import com.example.it_jp_interview_server.model.UserRewardWallet;
 import com.example.it_jp_interview_server.model.VocabularyEntry;
 import com.example.it_jp_interview_server.repository.AppUserRepository;
 import com.example.it_jp_interview_server.repository.InterviewPracticeRecordRepository;
+import com.example.it_jp_interview_server.repository.KanjiMasteryRepository;
 import com.example.it_jp_interview_server.repository.RewardPointEventRepository;
 import com.example.it_jp_interview_server.repository.RewardRedemptionRepository;
 import com.example.it_jp_interview_server.repository.TranslationExerciseRepository;
+import com.example.it_jp_interview_server.repository.UserAnimeCardRepository;
 import com.example.it_jp_interview_server.repository.UserRewardWalletRepository;
 import com.example.it_jp_interview_server.repository.VocabularyEntryRepository;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
 public class RewardService {
     public static final int DAILY_POINT_CAP = 500;
+    public static final int VOCAB_GAME_DAILY_CAP = 260;
+    public static final int VOCAB_FLASHCARD_REWARD_COINS = 4;
+    public static final int VOCAB_FLASHCARD_DAILY_CAP = 60;
+    public static final int KANJI_MASTERY_DAILY_CAP = 120;
+    public static final int KANJI_PRACTICE_MAX_PER_DAY = 6;
+    public static final int KANJI_TEST_MAX_PER_TEST = 30;
+    public static final int KANJI_TEST_DAILY_CAP = 90;
+    public static final int KANJI_TEST_MAX_PER_DAY = 6;
+    public static final long KANJI_TEST_COOLDOWN_SECONDS = 15L;
+    public static final int TRANSLATION_GRADE_MAX_PER_EXERCISE = 30;
+    public static final int TRANSLATION_GRADE_DAILY_CAP = 80;
+    public static final int TRANSLATION_GRADE_MAX_CLAIMS_PER_DAY = 4;
+    public static final int TRANSLATION_MIN_LENGTH = 8;
+    public static final int INTERVIEW_SAVE_DAILY_CAP = 60;
+    public static final int INTERVIEW_MIN_LENGTH = 12;
+    public static final int SESSION_BONUS_MAX_PER_DAY = 4;
     public static final int AI_EXAMPLE_COST_COINS = 100;
     public static final int TRANSLATION_EXTRA_COST_COINS = 100;
     public static final int AI_CHAT_EXTRA_COST_COINS = 100;
+    private static final List<String> VOCAB_GAME_MODES = List.of(
+            "typing-sprint", "kana-scramble", "speed-quiz", "match-pairs",
+            "meteor-defense", "boss-battle", "audio-blitz", "memory-palace",
+            "adaptive-learn", "dictation", "kanji-hira", "quizlet-test"
+    );
     private static final String VOUCHER_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
     private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -58,35 +88,43 @@ public class RewardService {
     ) {
     }
 
-    // Steep 10-tier XP Rank Ladder (DAILY_POINT_CAP = 500 -> Grandmaster takes sustained months!)
+    // Steep 10-tier Japanese Dojo / Bushido / JLPT XP Rank Ladder
     public static final List<RankTier> RANK_TIERS = List.of(
-            new RankTier(1, "bronze-3", "初級 · Tân binh", "🥉", 0, 500, "#94a3b8", "Tân binh Kotoba"),
-            new RankTier(2, "bronze-2", "見習 · Học việc", "🌱", 500, 1500, "#c08457", "Khởi đầu bền bỉ"),
-            new RankTier(3, "bronze-1", "基礎 · Nền tảng", "📘", 1500, 3200, "#d97706", "Nền tảng vững chắc"),
-            new RankTier(4, "silver-2", "中級 · Kiên trì", "🥈", 3200, 6000, "#cbd5e1", "Ý chí thép"),
-            new RankTier(5, "silver-1", "熟練 · Chiến binh", "⚔️", 6000, 10500, "#38bdf8", "Chiến binh JLPT"),
-            new RankTier(6, "gold-2", "上級 · Tinh anh", "🥇", 10500, 17500, "#fbbf24", "Tinh anh Hán tự"),
-            new RankTier(7, "gold-1", "達人 · Cao thủ", "🔥", 17500, 28000, "#f97316", "Cao thủ Nhật ngữ"),
-            new RankTier(8, "platinum", "師範 · Tông sư", "💎", 28000, 45000, "#22d3ee", "Tông sư Ngôn từ"),
-            new RankTier(9, "diamond", "名人 · Danh nhân", "👑", 45000, 70000, "#a855f7", "Danh nhân Kotoba"),
-            new RankTier(10, "grandmaster", "伝説 · Huyền thoại", "🌌", 70000, -1, "#f43f5e", "Huyền thoại Nhật ngữ IT")
+            new RankTier(1, "minarai", "見習い · Tập sự Đạo quán", "🎋", 0, 500, "#64748b", "Tân môn sinh Kotoba"),
+            new RankTier(2, "shokyusei", "初級生 · Nhập môn N5", "🌸", 500, 1500, "#db7093", "Khai bút Hoa Anh Đào"),
+            new RankTier(3, "monkasei", "門下生 · Môn sinh N4", "🏮", 1500, 3200, "#d97706", "Đèn lồng Đạo quán"),
+            new RankTier(4, "samurai", "侍見習 · Võ sĩ N3", "⛩️", 3200, 6000, "#b83b2a", "Cổng Torii Kiên định"),
+            new RankTier(5, "kenshi", "剣士 · Kiếm sĩ Ngữ học N2", "⚔️", 6000, 10500, "#0284c7", "Lưỡi kiếm Từ vựng"),
+            new RankTier(6, "tatsujin", "達人 · Đạt nhân Hán Tự", "🗻", 10500, 17500, "#1e3a5f", "Đỉnh Phú Sĩ Bất khuất"),
+            new RankTier(7, "shihan", "師範 · Sư phạm N1", "🔥", 17500, 28000, "#ea580c", "Ngọn lửa Sư phạm"),
+            new RankTier(8, "daimyo", "大名 · Đại danh Ngôn từ", "🏯", 28000, 45000, "#0d9488", "Thành trì Hán Tự"),
+            new RankTier(9, "shogun", "将軍 · Tướng quân IT Nhật", "👑", 45000, 70000, "#7c3aed", "Ấn kiếm Tướng quân"),
+            new RankTier(10, "kensei", "剣聖 · Kiếm Thánh Nhật Ngữ", "🐉", 70000, -1, "#be123c", "Long Ấn Kiếm Thánh")
     );
 
     private static final List<GiftItem> CATALOG = List.of(
-            new GiftItem("badge-sakura", "Huy hiệu Hoa Anh Đào 🌸", 50, "badge", false, "🌸",
-                    "Gắn huy hiệu Anh Đào cạnh tên hồ sơ trên thanh bên."),
-            new GiftItem("badge-fuji", "Huy hiệu Đỉnh Phú Sĩ 🗻", 120, "badge", false, "🗻",
-                    "Gắn huy hiệu Phú Sĩ cạnh tên hồ sơ của bạn."),
-            new GiftItem("guide-jlpt-pdf", "Cẩm nang 50 mẫu câu phỏng vấn IT 📘", 150, "content", false, "📘",
-                    "Mở khóa ngay bộ 50 mẫu câu trả lời chuẩn Nhật để xem và sao chép."),
-            new GiftItem("badge-shinkansen", "Huy hiệu Tốc độ Shinkansen 🚄", 200, "badge", false, "🚄",
-                    "Gắn huy hiệu Shinkansen trên thanh hồ sơ."),
-            new GiftItem("voucher-coffee", "Phiếu tự thưởng Cà phê ☕", 300, "voucher", true, "☕",
-                    "Cấp mã quà KTB-XXXX-XXXX lưu trong lịch sử đổi quà."),
-            new GiftItem("voucher-book", "Phiếu mua sách tiếng Nhật / JLPT 📚", 500, "voucher", true, "📚",
-                    "Cấp mã quà KTB-XXXX-XXXX khích lệ hành trình học tập."),
-            new GiftItem("certificate-kotoba", "Chứng nhận Kiên trì Kotoba 🏅", 800, "certificate", false, "🏅",
-                    "Mở khóa chứng nhận cá nhân mang tên bạn kèm ngày đạt được.")
+            new GiftItem("badge-sakura", "Huy hiệu Hoa Anh Đào · 桜 🌸", 50, "badge", false, "🌸",
+                    "Gắn huy hiệu Hoa Anh Đào cạnh tên hồ sơ và bảng xếp hạng."),
+            new GiftItem("badge-omamori", "Bùa Học Hành · 学業成就 御守り 🧧", 80, "badge", false, "🧧",
+                    "Bùa bình an học tập kiểu đền Nhật — cầu nhớ lâu từ vựng & Hán tự."),
+            new GiftItem("badge-fuji", "Huy hiệu Đỉnh Phú Sĩ · 富士山 🗻", 120, "badge", false, "🗻",
+                    "Biểu tượng bền bỉ chinh phục đỉnh cao tiếng Nhật trên hồ sơ của bạn."),
+            new GiftItem("guide-jlpt-pdf", "Bí kíp 50 câu phỏng vấn IT & Keigo · 敬語極意書 📜", 150, "content", false, "📜",
+                    "Mở khóa trọn bộ mẫu câu kính ngữ & phỏng vấn kỹ sư IT chuẩn Nhật."),
+            new GiftItem("badge-daruma", "Búp bê Daruma Kiên trì · 必勝だるま 🎎", 180, "badge", false, "🎎",
+                    "Tinh thần 七転び八起き (Ngã 7 lần, đứng dậy 8 lần) gắn trên hồ sơ."),
+            new GiftItem("badge-shinkansen", "Huy hiệu Thần tốc Shinkansen · 新幹線 🚄", 200, "badge", false, "🚄",
+                    "Huy hiệu tốc độ phản xạ tiếng Nhật chuẩn tàu siêu tốc Nhật Bản."),
+            new GiftItem("badge-torii", "Huy hiệu Cổng Torii Kyoto · 鳥居 ⛩️", 260, "badge", false, "⛩️",
+                    "Biểu tượng Fushimi Inari Kyoto dành cho người học bền bỉ."),
+            new GiftItem("badge-maneki", "Mèo Thần Tài May Mắn · 招き猫 🐱", 320, "badge", false, "🐱",
+                    "Gọi may mắn mùa thi JLPT & phỏng vấn doanh nghiệp Nhật."),
+            new GiftItem("ema-jlpt-wish", "Thẻ gỗ Ema Cầu Đỗ JLPT · 合格絵馬 🪵", 350, "ema", false, "🪵",
+                    "Mở khóa thẻ gỗ Ema cá nhân mang tên bạn ghi lời chúc đỗ JLPT & sự nghiệp Nhật."),
+            new GiftItem("voucher-matcha", "Phiếu tự thưởng Trà đạo Matcha · 抹茶 🍵", 400, "voucher", true, "🍵",
+                    "Cấp mã quà KTB-XXXX-XXXX tự thưởng một ly Matcha thư giãn sau chuỗi học."),
+            new GiftItem("certificate-kotoba", "Bằng Chứng Nhận Nhật Ngữ · 免許皆伝 🏯", 800, "certificate", false, "🏯",
+                    "Mở khóa Bằng Chứng Nhận phong cách thư pháp Nhật Bản mang tên bạn.")
     );
 
     private static final Map<String, GiftItem> CATALOG_BY_CODE = CATALOG.stream()
@@ -99,6 +137,9 @@ public class RewardService {
     private final AppUserRepository appUserRepository;
     private final InterviewPracticeRecordRepository interviewPracticeRepository;
     private final TranslationExerciseRepository translationRepository;
+    private final KanjiMasteryRepository kanjiMasteryRepository;
+    private final UserAnimeCardRepository animeCardRepository;
+    private final LeaderboardRealtimePublisher realtimePublisher;
     private final ZoneId zoneId;
 
     public RewardService(
@@ -109,6 +150,9 @@ public class RewardService {
             AppUserRepository appUserRepository,
             InterviewPracticeRecordRepository interviewPracticeRepository,
             TranslationExerciseRepository translationRepository,
+            KanjiMasteryRepository kanjiMasteryRepository,
+            UserAnimeCardRepository animeCardRepository,
+            LeaderboardRealtimePublisher realtimePublisher,
             @Value("${app.streak.zone:Asia/Ho_Chi_Minh}") String zone
     ) {
         this.walletRepository = walletRepository;
@@ -118,6 +162,9 @@ public class RewardService {
         this.appUserRepository = appUserRepository;
         this.interviewPracticeRepository = interviewPracticeRepository;
         this.translationRepository = translationRepository;
+        this.kanjiMasteryRepository = kanjiMasteryRepository;
+        this.animeCardRepository = animeCardRepository;
+        this.realtimePublisher = realtimePublisher;
         this.zoneId = ZoneId.of(zone);
     }
 
@@ -140,13 +187,16 @@ public class RewardService {
         int totalCorrect = wallet == null ? 0 : wallet.getTotalCorrectAnswers();
         String equippedBadge = wallet == null ? null : wallet.getEquippedBadge();
         GiftItem badgeGift = equippedBadge == null ? null : CATALOG_BY_CODE.get(equippedBadge);
+        Map<String, Object> equippedCardMap = resolveEquippedCardMap(wallet);
         Map<String, Object> snapshot = new LinkedHashMap<>();
         snapshot.put("pointsBalance", pointsBalance);
         snapshot.put("totalPointsEarned", totalEarned);
         snapshot.put("equippedBadge", equippedBadge);
         snapshot.put("equippedBadgeIcon", badgeGift == null ? "" : badgeGift.icon());
+        snapshot.put("favoriteAnimeSeries", wallet == null || wallet.getFavoriteAnimeSeries() == null ? "" : wallet.getFavoriteAnimeSeries());
+        snapshot.put("equippedCard", equippedCardMap);
         snapshot.put("rank", rankFor(totalEarned));
-        snapshot.put("rankInfo", buildRankInfo(userId, totalEarned, totalCorrect, totalVocab, questionsTotal));
+        snapshot.put("rankInfo", buildRankInfo(userId, totalEarned, totalCorrect, totalVocab, questionsTotal, wallet));
         return snapshot;
     }
 
@@ -166,10 +216,15 @@ public class RewardService {
         VocabularyEntry entry = vocabularyRepository.findByIdAndUserId(entryId, userId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Không tìm thấy từ vựng thuộc tài khoản của bạn."));
 
+        UserRewardWallet wallet = getOrCreateWalletForUpdate(userId);
         LocalDate today = LocalDate.now(zoneId);
         String mode = normalizeMode(gameMode);
+        int safeCombo = Math.max(0, Math.min(20, combo));
+        int safeRemainingSeconds = Math.max(0, Math.min(60, remainingSeconds));
         int dailyEarnedBefore = eventRepository.sumPointsForDay(userId, today);
         int remainingDaily = Math.max(0, DAILY_POINT_CAP - dailyEarnedBefore);
+        int vocabGameEarnedToday = eventRepository.sumPointsForDayByGameModes(userId, today, VOCAB_GAME_MODES);
+        int remainingChannel = Math.max(0, VOCAB_GAME_DAILY_CAP - vocabGameEarnedToday);
 
         int rawPoints;
         int masteryBonus = 0;
@@ -195,14 +250,14 @@ public class RewardService {
                 breakdown.append(" · Nhớ sơ sơ (+").append(masteryBonus).append(")");
             }
 
-            int comboBonus = combo >= 8 ? 10 : combo >= 5 ? 6 : combo >= 3 ? 3 : 0;
+            int comboBonus = safeCombo >= 8 ? 10 : safeCombo >= 5 ? 6 : safeCombo >= 3 ? 3 : 0;
             if (comboBonus > 0) {
-                breakdown.append(" · Combo ×").append(combo).append(" (+").append(comboBonus).append(")");
+                breakdown.append(" · Combo ×").append(safeCombo).append(" (+").append(comboBonus).append(")");
             }
 
             int speedBonus = 0;
             if ("speed-quiz".equals(mode)) {
-                speedBonus = remainingSeconds >= 8 ? 5 : remainingSeconds >= 4 ? 2 : 0;
+                speedBonus = safeRemainingSeconds >= 8 ? 5 : safeRemainingSeconds >= 4 ? 2 : 0;
                 if (speedBonus > 0) {
                     breakdown.append(" · Nhanh (+").append(speedBonus).append(")");
                 }
@@ -216,16 +271,16 @@ public class RewardService {
             }
         }
 
-        int awarded = Math.min(rawPoints, remainingDaily);
-        boolean capped = remainingDaily == 0 || awarded < rawPoints;
+        int awarded = Math.min(rawPoints, Math.min(remainingDaily, remainingChannel));
+        boolean capped = remainingDaily == 0 || remainingChannel == 0 || awarded < rawPoints;
 
-        UserRewardWallet wallet = getOrCreateWallet(userId);
         wallet.addPoints(awarded, true);
         walletRepository.save(wallet);
 
         if (awarded > 0) {
             String reason = limitString(entry.getJapanese() + " — " + breakdown, 180);
             eventRepository.save(new RewardPointEvent(userId, entryId, mode, awarded, reason, today));
+            realtimePublisher.publishRankAndLeaderboardChange(userId, "xp", mode);
         }
 
         int dailyEarnedAfter = dailyEarnedBefore + awarded;
@@ -246,16 +301,23 @@ public class RewardService {
 
     @Transactional
     public Map<String, Object> awardSessionBonus(Long userId, String gameMode, int correctCount, int totalCount) {
-        if (totalCount < 1 || correctCount < 0 || correctCount > totalCount) {
+        if (totalCount < 1 || totalCount > 100 || correctCount < 0 || correctCount > totalCount) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Thông tin ván chơi không hợp lệ.");
         }
-        UserRewardWallet wallet = getOrCreateWallet(userId);
+        UserRewardWallet wallet = getOrCreateWalletForUpdate(userId);
         LocalDate today = LocalDate.now(zoneId);
         int dailyEarnedBefore = eventRepository.sumPointsForDay(userId, today);
         int remainingDaily = Math.max(0, DAILY_POINT_CAP - dailyEarnedBefore);
 
+        // Anti-cheat guard: require real vocab answers played today for every session bonus claimed
+        long bonusesClaimedToday = eventRepository.countByUserIdAndGameModeAndEventDate(userId, "session-bonus", today);
+        long verifiedAnswersToday = eventRepository.countByUserIdAndEventDateAndGameModeInAndPointsGreaterThan(
+                userId, today, VOCAB_GAME_MODES, 0);
+        long requiredAnswers = (bonusesClaimedToday + 1L) * 3L;
+
         int rawBonus = 0;
-        if (totalCount >= 3) {
+        boolean verified = bonusesClaimedToday < SESSION_BONUS_MAX_PER_DAY && verifiedAnswersToday >= requiredAnswers;
+        if (verified && totalCount >= 3) {
             double accuracy = (correctCount * 100.0) / totalCount;
             if (accuracy >= 100.0) {
                 rawBonus = 35;
@@ -273,11 +335,12 @@ public class RewardService {
             eventRepository.save(new RewardPointEvent(
                     userId,
                     null,
-                    mode,
+                    "session-bonus",
                     awarded,
-                    label + " (" + correctCount + "/" + totalCount + ")",
+                    limitString(label + " · " + modeLabel(mode) + " (" + correctCount + "/" + totalCount + ")", 180),
                     today
             ));
+            realtimePublisher.publishRankAndLeaderboardChange(userId, "xp", "session-bonus");
         }
 
         Map<String, Object> result = new LinkedHashMap<>();
@@ -287,37 +350,58 @@ public class RewardService {
         result.put("dailyEarned", dailyEarnedBefore + awarded);
         result.put("dailyCap", DAILY_POINT_CAP);
         result.put("rank", rankFor(wallet.getTotalPointsEarned()));
-        result.put("capped", rawBonus > awarded);
+        result.put("capped", !verified || rawBonus > awarded);
         return result;
     }
 
     @Transactional
-    public Map<String, Object> awardKanjiTestPoints(Long userId, int correctCount, int totalCount, int maxStreak) {
-        UserRewardWallet wallet = getOrCreateWallet(userId);
+    public Map<String, Object> awardVocabFlashcardMasteryPoints(
+            Long userId,
+            Long entryId,
+            String japanese,
+            String vietnamese,
+            String reading
+    ) {
+        UserRewardWallet wallet = getOrCreateWalletForUpdate(userId);
+        String cleanJp = japanese == null ? "" : japanese.trim().replaceAll("[\\s\\u3000]+", " ");
+        String cleanVi = vietnamese == null ? "" : vietnamese.trim();
+        String cleanReading = reading == null ? "" : reading.trim();
+
+        // Quality anti-farm guard: word must have actual Japanese content + meaning or reading
+        if (cleanJp.isEmpty() || (cleanVi.isEmpty() && cleanReading.isEmpty())) {
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("pointsEarned", 0);
+            out.put("pointsBalance", wallet.getPointsBalance());
+            out.put("alreadyClaimed", false);
+            out.put("capped", false);
+            return out;
+        }
+
+        String dedupReason = limitString("Thuộc flashcard từ vựng 「" + cleanJp.toLowerCase(Locale.ROOT) + "」", 180);
+        if (eventRepository.existsByUserIdAndGameModeAndReason(userId, "vocab-flashcard", dedupReason)) {
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("pointsEarned", 0);
+            out.put("pointsBalance", wallet.getPointsBalance());
+            out.put("alreadyClaimed", true);
+            out.put("capped", false);
+            return out;
+        }
+
         LocalDate today = LocalDate.now(zoneId);
         int dailyEarnedBefore = eventRepository.sumPointsForDay(userId, today);
         int remainingDaily = Math.max(0, DAILY_POINT_CAP - dailyEarnedBefore);
+        int channelEarnedToday = eventRepository.sumPointsForDayByGameMode(userId, today, "vocab-flashcard");
+        int remainingChannel = Math.max(0, VOCAB_FLASHCARD_DAILY_CAP - channelEarnedToday);
 
-        int safeCorrect = Math.max(0, Math.min(correctCount, Math.max(0, totalCount)));
-        int basePoints = safeCorrect * 6;
-        int streakBonus = maxStreak >= 8 ? 15 : maxStreak >= 5 ? 8 : maxStreak >= 3 ? 4 : 0;
-        int accuracyBonus = 0;
-        if (totalCount >= 5) {
-            double pct = (safeCorrect * 100.0) / totalCount;
-            if (pct >= 100.0) accuracyBonus = 25;
-            else if (pct >= 80.0) accuracyBonus = 12;
-        }
-        int rawTotal = Math.min(180, basePoints + streakBonus + accuracyBonus);
-        int awarded = Math.min(rawTotal, remainingDaily);
+        int rawPoints = VOCAB_FLASHCARD_REWARD_COINS;
+        int awarded = Math.min(rawPoints, Math.min(remainingDaily, remainingChannel));
+        boolean capped = awarded < rawPoints;
 
         if (awarded > 0) {
-            wallet.addPoints(awarded, safeCorrect > 0);
+            wallet.addPoints(awarded, true);
             walletRepository.save(wallet);
-            String reason = limitString(
-                    "Kiểm tra Kanji (" + safeCorrect + "/" + totalCount + " đúng · Chuỗi " + maxStreak + ")",
-                    180
-            );
-            eventRepository.save(new RewardPointEvent(userId, null, "kanji-test", awarded, reason, today));
+            eventRepository.save(new RewardPointEvent(userId, entryId, "vocab-flashcard", awarded, dedupReason, today));
+            realtimePublisher.publishRankAndLeaderboardChange(userId, "vocab", "vocab-flashcard");
         }
 
         Map<String, Object> out = new LinkedHashMap<>();
@@ -326,6 +410,301 @@ public class RewardService {
         out.put("totalPointsEarned", wallet.getTotalPointsEarned());
         out.put("dailyEarned", dailyEarnedBefore + awarded);
         out.put("dailyCap", DAILY_POINT_CAP);
+        out.put("alreadyClaimed", false);
+        out.put("capped", capped);
+        out.put("rank", rankFor(wallet.getTotalPointsEarned()));
+        return out;
+    }
+
+    /**
+     * Awards coins for completing/improving an AI-graded translation exercise using a hidden server-side curve.
+     * Anti-inflation & anti-farm guarantees:
+     * - Max reward per exercise (30 xu) is strictly below extra generation cost (100 xu) -> zero arbitrage
+     * - Delta-only per exercise: re-grading only pays if the learner genuinely improves to a higher tier
+     * - Scores < 40 or very short submissions earn 0 xu
+     * - Strict per-channel daily cap (80 xu/day, max 4 claims/day) inside global 500 xu/day ceiling
+     * - Never exposes the scoring formula in API response or event reason
+     */
+    @Transactional
+    public Map<String, Object> awardTranslationGradePoints(
+            Long userId,
+            Long exerciseId,
+            String jlptLevel,
+            int score,
+            int alreadyAwardedForExercise,
+            int translationLength
+    ) {
+        UserRewardWallet wallet = getOrCreateWalletForUpdate(userId);
+        int safeAlready = Math.max(0, Math.min(TRANSLATION_GRADE_MAX_PER_EXERCISE, alreadyAwardedForExercise));
+        int safeScore = Math.max(0, Math.min(100, score));
+
+        if (translationLength < TRANSLATION_MIN_LENGTH || safeScore < 40) {
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("pointsEarned", 0);
+            out.put("totalAwardedForExercise", safeAlready);
+            out.put("pointsBalance", wallet.getPointsBalance());
+            out.put("rank", rankFor(wallet.getTotalPointsEarned()));
+            return out;
+        }
+
+        // Hidden server-side score tier curve (never sent to frontend)
+        int tierTarget;
+        if (safeScore >= 90) {
+            tierTarget = 25;
+        } else if (safeScore >= 75) {
+            tierTarget = 18;
+        } else if (safeScore >= 60) {
+            tierTarget = 12;
+        } else {
+            tierTarget = 6;
+        }
+
+        String normLvl = jlptLevel == null ? "N2" : jlptLevel.trim().toUpperCase(Locale.ROOT);
+        if (safeScore >= 60) {
+            if ("N1".equals(normLvl)) {
+                tierTarget += 5;
+            } else if ("N2".equals(normLvl)) {
+                tierTarget += 3;
+            }
+        }
+        tierTarget = Math.min(TRANSLATION_GRADE_MAX_PER_EXERCISE, tierTarget);
+
+        int delta = Math.max(0, tierTarget - safeAlready);
+        if (delta <= 0) {
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("pointsEarned", 0);
+            out.put("totalAwardedForExercise", safeAlready);
+            out.put("pointsBalance", wallet.getPointsBalance());
+            out.put("rank", rankFor(wallet.getTotalPointsEarned()));
+            return out;
+        }
+
+        LocalDate today = LocalDate.now(zoneId);
+        int dailyEarnedBefore = eventRepository.sumPointsForDay(userId, today);
+        int remainingDaily = Math.max(0, DAILY_POINT_CAP - dailyEarnedBefore);
+        int channelEarnedToday = eventRepository.sumPointsForDayByGameMode(userId, today, "translation-grade");
+        int remainingChannel = Math.max(0, TRANSLATION_GRADE_DAILY_CAP - channelEarnedToday);
+        long claimsToday = eventRepository.countByUserIdAndGameModeAndEventDate(userId, "translation-grade", today);
+
+        int awarded = claimsToday >= TRANSLATION_GRADE_MAX_CLAIMS_PER_DAY
+                ? 0
+                : Math.min(delta, Math.min(remainingDaily, remainingChannel));
+
+        int updatedExerciseTotal = safeAlready + awarded;
+        if (awarded > 0) {
+            wallet.addPoints(awarded, true);
+            walletRepository.save(wallet);
+            String reason = limitString("Hoàn thành bài luyện dịch (" + normLvl + ")", 180);
+            eventRepository.save(new RewardPointEvent(userId, null, "translation-grade", awarded, reason, today));
+            realtimePublisher.publishRankAndLeaderboardChange(userId, "xp", "translation-grade");
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("pointsEarned", awarded);
+        out.put("totalAwardedForExercise", updatedExerciseTotal);
+        out.put("pointsBalance", wallet.getPointsBalance());
+        out.put("totalPointsEarned", wallet.getTotalPointsEarned());
+        out.put("rank", rankFor(wallet.getTotalPointsEarned()));
+        return out;
+    }
+
+    @Transactional
+    public Map<String, Object> awardKanjiMasteryPoints(Long userId, String kanji, int jlptLevel) {
+        UserRewardWallet wallet = getOrCreateWalletForUpdate(userId);
+        LocalDate today = LocalDate.now(zoneId);
+        int dailyEarnedBefore = eventRepository.sumPointsForDay(userId, today);
+        int remainingDaily = Math.max(0, DAILY_POINT_CAP - dailyEarnedBefore);
+        int channelEarnedToday = eventRepository.sumPointsForDayByGameMode(userId, today, "kanji-mastery");
+        int remainingChannel = Math.max(0, KANJI_MASTERY_DAILY_CAP - channelEarnedToday);
+
+        int rawPoints = switch (jlptLevel) {
+            case 1 -> 20;
+            case 2 -> 15;
+            case 3 -> 12;
+            case 4 -> 10;
+            default -> 8;
+        };
+        int awarded = Math.min(rawPoints, Math.min(remainingDaily, remainingChannel));
+        String lvTag = (jlptLevel >= 1 && jlptLevel <= 5) ? "N" + jlptLevel : "Kanji";
+        String breakdown = "Thuộc Kanji 「" + kanji + "」 (" + lvTag + " · +" + rawPoints + " xu)";
+
+        if (awarded > 0) {
+            wallet.addPoints(awarded, true);
+            walletRepository.save(wallet);
+            eventRepository.save(new RewardPointEvent(userId, null, "kanji-mastery", awarded, limitString(breakdown, 180), today));
+            realtimePublisher.publishRankAndLeaderboardChange(userId, "kanji", "kanji-mastery");
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("pointsEarned", awarded);
+        out.put("pointsBalance", wallet.getPointsBalance());
+        out.put("totalPointsEarned", wallet.getTotalPointsEarned());
+        out.put("dailyEarned", dailyEarnedBefore + awarded);
+        out.put("dailyCap", DAILY_POINT_CAP);
+        out.put("breakdown", breakdown);
+        out.put("capped", awarded < rawPoints);
+        out.put("rank", rankFor(wallet.getTotalPointsEarned()));
+        return out;
+    }
+
+    @Transactional
+    public Map<String, Object> awardKanjiPracticePoints(Long userId, String kanji, int jlptLevel) {
+        UserRewardWallet wallet = getOrCreateWalletForUpdate(userId);
+        LocalDate today = LocalDate.now(zoneId);
+        String marker = "「" + kanji + "」";
+        long practiceToday = eventRepository.countByUserIdAndGameModeAndEventDate(userId, "kanji-practice", today);
+        boolean alreadyClaimedThisKanji = eventRepository.existsByUserIdAndGameModeAndEventDateAndReasonContaining(
+                userId, "kanji-practice", today, marker);
+
+        int maxPracticePerDay = KANJI_PRACTICE_MAX_PER_DAY;
+        int remainingSessions = (int) Math.max(0, maxPracticePerDay - practiceToday);
+        if (alreadyClaimedThisKanji || remainingSessions <= 0) {
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("kanji", kanji);
+            out.put("pointsEarned", 0);
+            out.put("pointsBalance", wallet.getPointsBalance());
+            out.put("alreadyClaimedToday", alreadyClaimedThisKanji);
+            out.put("remainingToday", remainingSessions);
+            out.put("breakdown", alreadyClaimedThisKanji
+                    ? "Bạn đã nhận điểm tập viết chữ " + marker + " hôm nay rồi."
+                    : "Bạn đã đạt tối đa " + maxPracticePerDay + " lượt thưởng tập viết Kanji hôm nay.");
+            out.put("rank", rankFor(wallet.getTotalPointsEarned()));
+            return out;
+        }
+
+        int dailyEarnedBefore = eventRepository.sumPointsForDay(userId, today);
+        int remainingDaily = Math.max(0, DAILY_POINT_CAP - dailyEarnedBefore);
+        int rawPoints = (jlptLevel == 1 || jlptLevel == 2) ? 8 : (jlptLevel == 3 ? 6 : 5);
+        int awarded = Math.min(rawPoints, remainingDaily);
+        String reason = limitString("Luyện viết nét Kanji " + marker + " (+" + rawPoints + " xu)", 180);
+
+        if (awarded > 0) {
+            wallet.addPoints(awarded, false);
+            walletRepository.save(wallet);
+            eventRepository.save(new RewardPointEvent(userId, null, "kanji-practice", awarded, reason, today));
+            realtimePublisher.publishRankAndLeaderboardChange(userId, "xp", "kanji-practice");
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("kanji", kanji);
+        out.put("pointsEarned", awarded);
+        out.put("pointsBalance", wallet.getPointsBalance());
+        out.put("totalPointsEarned", wallet.getTotalPointsEarned());
+        out.put("alreadyClaimedToday", false);
+        out.put("remainingToday", Math.max(0, remainingSessions - (awarded > 0 ? 1 : 0)));
+        out.put("capped", awarded < rawPoints);
+        out.put("breakdown", reason);
+        out.put("rank", rankFor(wallet.getTotalPointsEarned()));
+        return out;
+    }
+
+    @Transactional
+    public Map<String, Object> awardInterviewAnswerSavedPoints(Long userId, String question) {
+        return awardInterviewAnswerSavedPoints(userId, question, INTERVIEW_MIN_LENGTH);
+    }
+
+    @Transactional
+    public Map<String, Object> awardInterviewAnswerSavedPoints(Long userId, String question, int answerLength) {
+        UserRewardWallet wallet = getOrCreateWalletForUpdate(userId);
+        if (answerLength < INTERVIEW_MIN_LENGTH) {
+            return Map.of("pointsEarned", 0, "pointsBalance", wallet.getPointsBalance());
+        }
+        LocalDate today = LocalDate.now(zoneId);
+        String reason = limitString("Lưu câu trả lời phỏng vấn: " + question, 180);
+        if (eventRepository.existsByUserIdAndGameModeAndReason(userId, "interview-answer", reason)) {
+            return Map.of("pointsEarned", 0, "pointsBalance", wallet.getPointsBalance());
+        }
+        int dailyEarnedBefore = eventRepository.sumPointsForDay(userId, today);
+        int remainingDaily = Math.max(0, DAILY_POINT_CAP - dailyEarnedBefore);
+        int channelEarnedToday = eventRepository.sumPointsForDayByGameMode(userId, today, "interview-answer");
+        int remainingChannel = Math.max(0, INTERVIEW_SAVE_DAILY_CAP - channelEarnedToday);
+        int awarded = Math.min(15, Math.min(remainingDaily, remainingChannel));
+        if (awarded > 0) {
+            wallet.addPoints(awarded, true);
+            walletRepository.save(wallet);
+            eventRepository.save(new RewardPointEvent(userId, null, "interview-answer", awarded, reason, today));
+            realtimePublisher.publishRankAndLeaderboardChange(userId, "xp", "interview-answer");
+        }
+        return Map.of(
+                "pointsEarned", awarded,
+                "pointsBalance", wallet.getPointsBalance(),
+                "rank", rankFor(wallet.getTotalPointsEarned())
+        );
+    }
+
+    @Transactional
+    public Map<String, Object> awardKanjiTestPoints(Long userId, int correctCount, int totalCount, int maxStreak) {
+        return awardKanjiTestPoints(userId, correctCount, totalCount, maxStreak, 0);
+    }
+
+    /**
+     * Modest, combo-driven coin reward for Kanji contextual tests.
+     * Anti-inflation & anti-spam guards:
+     * - Modest base (+1/correct, capped at +12), primary reward comes from combo streak
+     * - Strict per-test cap (30 xu), per-day cap (90 xu, max 6 rewarded tests/day)
+     * - 15-second cooldown between consecutive rewarded Kanji tests
+     */
+    @Transactional
+    public Map<String, Object> awardKanjiTestPoints(Long userId, int correctCount, int totalCount, int maxStreak, int advancedCorrect) {
+        UserRewardWallet wallet = getOrCreateWalletForUpdate(userId);
+        LocalDate today = LocalDate.now(zoneId);
+        int dailyEarnedBefore = eventRepository.sumPointsForDay(userId, today);
+        int remainingDaily = Math.max(0, DAILY_POINT_CAP - dailyEarnedBefore);
+
+        int safeTotal = Math.max(0, Math.min(50, totalCount));
+        int safeCorrect = Math.max(0, Math.min(correctCount, safeTotal));
+        int safeStreak = Math.max(0, Math.min(maxStreak, safeCorrect));
+
+        // Anti-spam cooldown check (15s between rewarded Kanji tests)
+        Optional<RewardPointEvent> latestKanjiTest = eventRepository.findTopByUserIdAndGameModeOrderByCreatedAtDesc(userId, "kanji-test");
+        boolean cooldownBlocked = latestKanjiTest.isPresent()
+                && Duration.between(latestKanjiTest.get().getCreatedAt(), Instant.now()).getSeconds() < KANJI_TEST_COOLDOWN_SECONDS;
+
+        long testsRewardedToday = eventRepository.countByUserIdAndGameModeAndEventDate(userId, "kanji-test", today);
+        int channelEarnedToday = eventRepository.sumPointsForDayByGameMode(userId, today, "kanji-test");
+        int remainingChannel = Math.max(0, KANJI_TEST_DAILY_CAP - channelEarnedToday);
+
+        int basePoints = Math.min(12, safeCorrect);
+        int comboBonus = safeStreak >= 15 ? 18
+                : safeStreak >= 12 ? 14
+                : safeStreak >= 8 ? 10
+                : safeStreak >= 5 ? 6
+                : safeStreak >= 3 ? 3
+                : safeStreak >= 2 ? 1 : 0;
+        int perfectBonus = (safeTotal >= 5 && safeCorrect == safeTotal) ? 4 : 0;
+
+        int rawTotal = Math.min(KANJI_TEST_MAX_PER_TEST, basePoints + comboBonus + perfectBonus);
+        int awarded = (cooldownBlocked || testsRewardedToday >= KANJI_TEST_MAX_PER_DAY)
+                ? 0
+                : Math.min(rawTotal, Math.min(remainingDaily, remainingChannel));
+
+        StringBuilder breakdown = new StringBuilder();
+        if (cooldownBlocked) {
+            breakdown.append("Vui lòng đợi vài giây giữa các lượt kiểm tra để nhận thưởng");
+        } else {
+            breakdown.append("Đúng ").append(safeCorrect).append("/").append(safeTotal).append(" (+").append(basePoints).append(")");
+            if (comboBonus > 0) breakdown.append(" · Combo ×").append(safeStreak).append(" (+").append(comboBonus).append(")");
+            if (perfectBonus > 0) breakdown.append(" · Hoàn hảo (+").append(perfectBonus).append(")");
+        }
+
+        if (awarded > 0) {
+            wallet.addPoints(awarded, safeCorrect > 0);
+            walletRepository.save(wallet);
+            String reason = limitString("Kiểm tra Kanji — " + breakdown, 180);
+            eventRepository.save(new RewardPointEvent(userId, null, "kanji-test", awarded, reason, today));
+            realtimePublisher.publishRankAndLeaderboardChange(userId, "xp", "kanji-test");
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("pointsEarned", awarded);
+        out.put("pointsBalance", wallet.getPointsBalance());
+        out.put("totalPointsEarned", wallet.getTotalPointsEarned());
+        out.put("dailyEarned", dailyEarnedBefore + awarded);
+        out.put("dailyCap", DAILY_POINT_CAP);
+        out.put("effectiveStreak", safeStreak);
+        out.put("cooldownBlocked", cooldownBlocked);
+        out.put("capped", !cooldownBlocked && awarded < rawTotal);
+        out.put("breakdown", breakdown.toString());
         out.put("rank", rankFor(wallet.getTotalPointsEarned()));
         return out;
     }
@@ -337,11 +716,10 @@ public class RewardService {
         if (gift == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Quà tặng không tồn tại.");
         }
+        UserRewardWallet wallet = getOrCreateWalletForUpdate(userId);
         if (!gift.repeatable() && redemptionRepository.existsByUserIdAndRewardCode(userId, code)) {
             throw new ApiException(HttpStatus.CONFLICT, "Bạn đã đổi món quà này rồi.");
         }
-
-        UserRewardWallet wallet = getOrCreateWallet(userId);
         if (wallet.getPointsBalance() < gift.cost()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Chưa đủ điểm để đổi quà này.");
         }
@@ -356,6 +734,7 @@ public class RewardService {
         RewardRedemption saved = redemptionRepository.save(
                 new RewardRedemption(userId, gift.code(), gift.name(), gift.cost(), voucherCode)
         );
+        realtimePublisher.publishRankAndLeaderboardChange(userId, "xp", "reward-redeem");
 
         Map<String, Object> redemptionMap = toRedemptionMap(saved);
         Map<String, Object> response = new LinkedHashMap<>();
@@ -367,10 +746,11 @@ public class RewardService {
     @Transactional
     public Map<String, Object> equipBadge(Long userId, String rewardCode) {
         String code = rewardCode == null ? "" : rewardCode.trim();
-        UserRewardWallet wallet = getOrCreateWallet(userId);
+        UserRewardWallet wallet = getOrCreateWalletForUpdate(userId);
         if (code.isEmpty()) {
             wallet.setEquippedBadge(null);
             walletRepository.save(wallet);
+            realtimePublisher.publishRankAndLeaderboardChange(userId, "xp", "badge-equip");
             return buildSummary(userId, wallet);
         }
         GiftItem gift = CATALOG_BY_CODE.get(code);
@@ -382,6 +762,7 @@ public class RewardService {
         }
         wallet.setEquippedBadge(code);
         walletRepository.save(wallet);
+        realtimePublisher.publishRankAndLeaderboardChange(userId, "xp", "badge-equip");
         return buildSummary(userId, wallet);
     }
 
@@ -394,7 +775,7 @@ public class RewardService {
 
     @Transactional
     public void requireSufficientCoins(Long userId, int cost) {
-        int balance = getOrCreateWallet(userId).getPointsBalance();
+        int balance = getOrCreateWalletForUpdate(userId).getPointsBalance();
         if (balance < cost) {
             throw new ApiException(HttpStatus.BAD_REQUEST,
                     "Bạn cần " + cost + " xu để dùng tính năng này (hiện có " + balance + " xu). Hãy ôn tập từ vựng để kiếm thêm xu!");
@@ -404,9 +785,9 @@ public class RewardService {
     @Transactional
     public int spendCoins(Long userId, int cost, Long entryId, String mode, String reason) {
         if (cost <= 0) {
-            return getOrCreateWallet(userId).getPointsBalance();
+            return getOrCreateWalletForUpdate(userId).getPointsBalance();
         }
-        UserRewardWallet wallet = getOrCreateWallet(userId);
+        UserRewardWallet wallet = getOrCreateWalletForUpdate(userId);
         if (wallet.getPointsBalance() < cost) {
             throw new ApiException(HttpStatus.BAD_REQUEST,
                     "Bạn cần " + cost + " xu để dùng tính năng này (hiện có " + wallet.getPointsBalance() + " xu).");
@@ -427,7 +808,24 @@ public class RewardService {
 
     private UserRewardWallet getOrCreateWallet(Long userId) {
         return walletRepository.findByUserId(userId)
-                .orElseGet(() -> walletRepository.save(new UserRewardWallet(userId)));
+                .orElseGet(() -> createWalletSafely(userId));
+    }
+
+    private UserRewardWallet getOrCreateWalletForUpdate(Long userId) {
+        return walletRepository.findByUserIdForUpdate(userId)
+                .orElseGet(() -> {
+                    createWalletSafely(userId);
+                    return walletRepository.findByUserIdForUpdate(userId)
+                            .orElseGet(() -> walletRepository.findByUserId(userId).orElseThrow());
+                });
+    }
+
+    private UserRewardWallet createWalletSafely(Long userId) {
+        try {
+            return walletRepository.saveAndFlush(new UserRewardWallet(userId));
+        } catch (DataIntegrityViolationException ignored) {
+            return walletRepository.findByUserId(userId).orElseThrow();
+        }
     }
 
     private Map<String, Object> buildSummary(Long userId, UserRewardWallet wallet) {
@@ -460,12 +858,14 @@ public class RewardService {
         summary.put("totalCorrectAnswers", wallet.getTotalCorrectAnswers());
         summary.put("equippedBadge", wallet.getEquippedBadge());
         summary.put("equippedBadgeIcon", equippedGift == null ? "" : equippedGift.icon());
+        summary.put("favoriteAnimeSeries", wallet.getFavoriteAnimeSeries() == null ? "" : wallet.getFavoriteAnimeSeries());
+        summary.put("equippedCard", resolveEquippedCardMap(wallet));
         summary.put("dailyEarned", dailyEarned);
         summary.put("dailyCap", DAILY_POINT_CAP);
         summary.put("rank", rankFor(wallet.getTotalPointsEarned()));
         summary.put("rankInfo", buildRankInfo(
                 userId, wallet.getTotalPointsEarned(), wallet.getTotalCorrectAnswers(),
-                vocabularyRepository.countByUserId(userId), 0
+                vocabularyRepository.countByUserId(userId), 0, wallet
         ));
         summary.put("catalog", catalogViews);
         summary.put("redemptions", redemptions.stream().map(this::toRedemptionMap).toList());
@@ -496,7 +896,7 @@ public class RewardService {
         return map;
     }
 
-    private static RankTier rankTierFor(int totalEarned) {
+    public static RankTier rankTierFor(int totalEarned) {
         RankTier current = RANK_TIERS.get(0);
         for (RankTier tier : RANK_TIERS) {
             if (totalEarned >= tier.minXp()) {
@@ -506,11 +906,31 @@ public class RewardService {
         return current;
     }
 
-    private static String rankFor(int totalEarned) {
+    public static String rankFor(int totalEarned) {
         return rankTierFor(totalEarned).title();
     }
 
-    private Map<String, Object> buildRankInfo(Long userId, int totalEarned, int totalCorrect, long totalVocab, int questionsTotal) {
+    public static String badgeIconForCode(String badgeCode) {
+        if (badgeCode == null || badgeCode.isBlank()) return "";
+        GiftItem item = CATALOG_BY_CODE.get(badgeCode);
+        return item == null ? "" : item.icon();
+    }
+
+    private Map<String, Object> resolveEquippedCardMap(UserRewardWallet wallet) {
+        if (wallet == null || wallet.getEquippedCardId() == null) return null;
+        return animeCardRepository.findByIdAndUserId(wallet.getEquippedCardId(), wallet.getUserId())
+                .map(card -> card.toMap(true))
+                .orElse(null);
+    }
+
+    private Map<String, Object> buildRankInfo(
+            Long userId,
+            int totalEarned,
+            int totalCorrect,
+            long totalVocab,
+            int questionsTotal,
+            UserRewardWallet wallet
+    ) {
         RankTier current = rankTierFor(totalEarned);
         RankTier nextTier = current.level() < RANK_TIERS.size() ? RANK_TIERS.get(current.level()) : null;
 
@@ -526,6 +946,8 @@ public class RewardService {
 
         long vocabMastered = vocabularyRepository.countByUserIdAndMasteryStatus(userId, VocabularyEntry.MASTERY_MASTERED);
         long vocabPartial = vocabularyRepository.countByUserIdAndMasteryStatus(userId, VocabularyEntry.MASTERY_PARTIAL);
+        long kanjiMastered = kanjiMasteryRepository.countByUserIdAndStatus(userId, KanjiMastery.STATUS_MASTERED);
+        long animeCardsOwned = animeCardRepository.countByUserId(userId);
         long interviewPracticed = interviewPracticeRepository.countByUserId(userId);
         long translationCount = translationRepository.countByUserId(userId);
         long redeemedGifts = redemptionRepository.findAllByUserIdOrderByRedeemedAtDesc(userId).stream()
@@ -573,6 +995,9 @@ public class RewardService {
         breakdown.put("vocabMastered", vocabMastered);
         breakdown.put("vocabPartial", vocabPartial);
         breakdown.put("vocabTotal", totalVocab);
+        breakdown.put("kanjiMastered", kanjiMastered);
+        breakdown.put("kanjiTotal", 2211);
+        breakdown.put("animeCardsOwned", animeCardsOwned);
         breakdown.put("totalCorrectAnswers", totalCorrect);
         breakdown.put("interviewPracticed", interviewPracticed);
         breakdown.put("questionsTotal", questionsTotal);
@@ -599,6 +1024,8 @@ public class RewardService {
         info.put("globalRank", globalRank);
         info.put("totalLearners", totalLearners);
         info.put("topPercent", topPercent);
+        info.put("favoriteAnimeSeries", wallet == null || wallet.getFavoriteAnimeSeries() == null ? "" : wallet.getFavoriteAnimeSeries());
+        info.put("equippedCard", resolveEquippedCardMap(wallet));
         info.put("nextTier", nextMap);
         info.put("tiers", tierList);
         info.put("breakdown", breakdown);

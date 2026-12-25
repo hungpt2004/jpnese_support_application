@@ -67,6 +67,9 @@ public class VocabularyEntry {
     @Column(length = 20)
     private String masteryStatus = MASTERY_UNLEARNED;
 
+    @Column(name = "mastery_reward_claimed")
+    private Boolean masteryRewardClaimed = false;
+
     @Column(nullable = false)
     private Instant createdAt = Instant.now();
 
@@ -146,6 +149,14 @@ public class VocabularyEntry {
     public void setMasteryStatus(String masteryStatus) {
         String normalized = normalizeMasteryStatus(masteryStatus);
         this.masteryStatus = normalized != null ? normalized : MASTERY_UNLEARNED;
+    }
+
+    public boolean isMasteryRewardClaimed() {
+        return Boolean.TRUE.equals(masteryRewardClaimed);
+    }
+
+    public void setMasteryRewardClaimed(boolean masteryRewardClaimed) {
+        this.masteryRewardClaimed = masteryRewardClaimed;
     }
 
     public String getHanViet() {

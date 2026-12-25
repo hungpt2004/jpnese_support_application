@@ -129,6 +129,30 @@ public class RealtimeSessionRegistry {
         }
     }
 
+    public void broadcastAll(Map<String, Object> payload) {
+        if (payload == null || sessionsById.isEmpty()) return;
+        String json;
+        try {
+            json = objectMapper.writeValueAsString(payload);
+        } catch (Exception ex) {
+            log.debug("Failed to serialize broadcast payload: {}", ex.getMessage());
+            return;
+        }
+        TextMessage textMessage = new TextMessage(json);
+        for (WebSocketSession session : sessionsById.values()) {
+            if (session == null || !session.isOpen()) continue;
+            try {
+                synchronized (session) {
+                    if (session.isOpen()) {
+                        session.sendMessage(textMessage);
+                    }
+                }
+            } catch (Exception ex) {
+                log.debug("Failed to broadcast WebSocket message to session {}: {}", session.getId(), ex.getMessage());
+            }
+        }
+    }
+
     public void broadcastToStudyRoom(Long roomId, Map<String, Object> payload) {
         if (roomId == null || payload == null) return;
         Set<String> sessionIds = studyRoomSubscribers.getOrDefault(roomId, Collections.emptySet());

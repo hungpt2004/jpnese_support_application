@@ -13,6 +13,8 @@ import java.util.Set;
 public interface VocabularyEntryRepository extends JpaRepository<VocabularyEntry, Long> {
     List<VocabularyEntry> findAllByUserIdOrderByCreatedAtDesc(Long userId);
 
+    List<VocabularyEntry> findTop20ByUserIdAndJapaneseContainingOrderByCreatedAtDesc(Long userId, String fragment);
+
     List<VocabularyEntry> findAllByUserIdAndSetNameOrderByCreatedAtDesc(Long userId, String setName);
 
     List<VocabularyEntry> findAllByUserIdAndSetNameIgnoreCaseOrderByCreatedAtDesc(Long userId, String setName);
@@ -57,4 +59,8 @@ public interface VocabularyEntryRepository extends JpaRepository<VocabularyEntry
     @Query("select entry.userId, entry.setName, count(entry) from VocabularyEntry entry " +
             "where entry.userId in :userIds group by entry.userId, entry.setName")
     List<Object[]> countGroupedByUserIdsAndSetName(@Param("userIds") java.util.Collection<Long> userIds);
+
+    @Query("select entry.userId, count(entry) from VocabularyEntry entry " +
+            "where entry.masteryStatus = :status group by entry.userId")
+    List<Object[]> countAllUsersByMasteryStatus(@Param("status") String status);
 }

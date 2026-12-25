@@ -39,6 +39,14 @@
       kaiwaWs.textContent = connected ? "🟢 Realtime WebSocket đã kết nối" : offlineLabel();
       kaiwaWs.title = connected ? "" : "Bấm để thử kết nối lại ngay";
     }
+    const lbLive = document.querySelector("#lb-live-badge");
+    if (lbLive) {
+      lbLive.classList.toggle("is-online", connected);
+      lbLive.classList.toggle("is-offline", !connected);
+      lbLive.innerHTML = connected
+        ? `<i class="lb-live-dot" aria-hidden="true"></i> LIVE Realtime`
+        : `<i class="lb-live-dot" aria-hidden="true"></i> Đang kết nối…`;
+    }
   }
 
   function connect() {

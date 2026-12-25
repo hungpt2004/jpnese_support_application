@@ -1,9 +1,28 @@
 const communityUi = {
+  activeTab: "forum",
   scope: "feed",
   editingPostId: null,
   media: null,
-  commentsOpen: new Set()
+  commentsOpen: new Set(),
+  cacheByScope: {},
+  renderedScope: null
 };
+
+function invalidateCommunityFeedCache() {
+  communityUi.cacheByScope = {};
+  communityUi.renderedScope = null;
+}
+
+function resetCommunityCache() {
+  communityUi.activeTab = "forum";
+  communityUi.scope = "feed";
+  communityUi.editingPostId = null;
+  communityUi.media = null;
+  communityUi.commentsOpen.clear();
+  communityUi.cacheByScope = {};
+  communityUi.renderedScope = null;
+}
+window.resetCommunityCache = resetCommunityCache;
 
 function bindCommunityEvents() {
   $("#community-post-form").addEventListener("submit", submitCommunityPost);
@@ -20,7 +39,7 @@ function bindCommunityEvents() {
     $("#community-media-selection").hidden = true;
   });
   $("#community-cancel-edit").addEventListener("click", resetCommunityPostForm);
-  $("#community-feed-refresh").addEventListener("click", loadCommunityFeed);
+  $("#community-feed-refresh").addEventListener("click", () => loadCommunityFeed(true));
   document.querySelector(".community-tabs").addEventListener("click", (event) => {
     const tab = event.target.closest("[data-community-tab]");
     if (tab) selectCommunityTab(tab.dataset.communityTab);
@@ -30,32 +49,54 @@ function bindCommunityEvents() {
 }
 
 function selectCommunityTab(tab) {
-  communityUi.scope = tab === "saved" ? "saved" : "feed";
+  const safeTab = (tab === "saved" || tab === "books") ? tab : "forum";
+  communityUi.activeTab = safeTab;
+  communityUi.scope = safeTab === "saved" ? "saved" : "feed";
   document.querySelectorAll("[data-community-tab]").forEach((button) => {
-    const active = button.dataset.communityTab === tab;
+    const active = button.dataset.communityTab === safeTab;
     button.classList.toggle("is-active", active);
     button.setAttribute("aria-selected", String(active));
   });
-  $("#community-forum").hidden = tab === "books";
-  $("#community-books-section").hidden = tab !== "books";
-  $("#community-post-form").hidden = tab !== "forum";
-  $("#community-feed-title").textContent = tab === "saved" ? "Bài viết đã lưu" : "Bảng tin cộng đồng";
-  if (tab === "books") loadCommunityBooks($("#community-search")?.value || "");
-  else loadCommunityFeed();
+  $("#community-forum").hidden = safeTab === "books";
+  $("#community-books-section").hidden = safeTab !== "books";
+  $("#community-post-form").hidden = safeTab !== "forum";
+  $("#community-feed-title").textContent = safeTab === "saved" ? "Bài viết đã lưu" : "Bảng tin cộng đồng";
+  if (safeTab === "books") loadCommunityBooks($("#community-search")?.value || "", false);
+  else loadCommunityFeed(false);
 }
 
-async function loadCommunityFeed() {
+async function loadCommunityFeed(force = false) {
   if (!state.authenticated) return;
-  $("#community-post-list").innerHTML = typeof inlineLoadingMarkup === "function"
-    ? inlineLoadingMarkup("Đang tải bài viết cộng đồng…")
-    : `<p class="community-loading">Đang tải bài viết…</p>`;
+  const scope = communityUi.scope;
+  const listEl = $("#community-post-list");
+  if (!force && Array.isArray(communityUi.cacheByScope[scope])) {
+    if (communityUi.renderedScope !== scope || (listEl && !listEl.children.length && communityUi.cacheByScope[scope].length)) {
+      renderCommunityPosts(communityUi.cacheByScope[scope]);
+      communityUi.renderedScope = scope;
+    }
+    return;
+  }
+  if (listEl) {
+    if (!listEl.children.length) {
+      listEl.innerHTML = typeof inlineLoadingMarkup === "function"
+        ? inlineLoadingMarkup("Đang tải bài viết cộng đồng…")
+        : `<p class="community-loading">Đang tải bài viết…</p>`;
+    } else {
+      setBoxLoading(listEl, true);
+    }
+  }
   $("#community-post-empty").hidden = true;
   try {
-    const posts = await api(`/api/community/posts?scope=${communityUi.scope}`);
-    renderCommunityPosts(posts);
+    const posts = await api(`/api/community/posts?scope=${scope}`);
+    const safePosts = Array.isArray(posts) ? posts : [];
+    communityUi.cacheByScope[scope] = safePosts;
+    communityUi.renderedScope = scope;
+    renderCommunityPosts(safePosts);
   } catch (error) {
-    $("#community-post-list").replaceChildren();
+    if (listEl && !communityUi.cacheByScope[scope]) listEl.replaceChildren();
     toast(error.message, "error");
+  } finally {
+    setBoxLoading(listEl, false);
   }
 }
 
@@ -152,7 +193,8 @@ async function submitCommunityPost(event) {
       toast(communityUi.editingPostId ? "Đã cập nhật bài viết." : "Đã đăng bài viết.", "success");
       resetCommunityPostForm();
       savedSuccess = true;
-      await loadCommunityFeed();
+      invalidateCommunityFeedCache();
+      await loadCommunityFeed(true);
     } catch (error) {
       toast(error.message, "error", 5500);
     } finally {
@@ -261,6 +303,12 @@ async function handleCommunityPostAction(event) {
     return;
   }
   if (button.matches("[data-community-edit]")) {
+    const cachedPosts = communityUi.cacheByScope[communityUi.scope] || [];
+    const cachedPost = cachedPosts.find((item) => String(item.id) === postId);
+    if (cachedPost) {
+      editCommunityPost(cachedPost);
+      return;
+    }
     await withButtonLoading(button, "", async () => {
       try {
         const post = (await api("/api/community/posts")).find((item) => String(item.id) === postId);
@@ -277,7 +325,8 @@ async function handleCommunityPostAction(event) {
       try {
         await api(`/api/community/posts/${postId}`, { method: "DELETE" });
         toast("Đã xóa bài viết.", "success");
-        await loadCommunityFeed();
+        invalidateCommunityFeedCache();
+        await loadCommunityFeed(true);
       } catch (error) {
         toast(error.message, "error");
       }
@@ -302,7 +351,8 @@ async function handleCommunityPostAction(event) {
       try {
         await api(`/api/community/comments/${button.dataset.communityCommentDelete}`, { method: "DELETE" });
         await loadCommunityComments(postId);
-        await loadCommunityFeed();
+        invalidateCommunityFeedCache();
+        await loadCommunityFeed(true);
       } catch (error) {
         toast(error.message, "error");
       }
@@ -313,7 +363,8 @@ async function handleCommunityPostAction(event) {
 async function communityAction(path, method, body) {
   try {
     await api(path, { method, body: JSON.stringify(body) });
-    await loadCommunityFeed();
+    invalidateCommunityFeedCache();
+    await loadCommunityFeed(true);
   } catch (error) {
     toast(error.message, "error");
   }
@@ -352,7 +403,8 @@ async function handleCommunityCommentSubmit(event) {
       });
       input.value = "";
       await loadCommunityComments(postId);
-      await loadCommunityFeed();
+      invalidateCommunityFeedCache();
+      await loadCommunityFeed(true);
     } catch (error) {
       toast(error.message, "error");
     }

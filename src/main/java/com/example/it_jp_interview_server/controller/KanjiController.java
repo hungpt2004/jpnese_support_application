@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Duration;
@@ -54,6 +55,23 @@ public class KanjiController extends ApiControllerSupport {
                 .body(payload.json());
     }
 
+    @GetMapping("/api/kanji/prefetch")
+    public ResponseEntity<?> prefetchKanjiDetails(
+            @RequestParam(name = "chars", defaultValue = "") String charsParam,
+            HttpServletRequest request) {
+        AppUser viewer = sessionUserService.currentUser(request.getSession(false));
+        List<String> chars = new ArrayList<>();
+        if (charsParam != null && !charsParam.isBlank()) {
+            for (String token : charsParam.split(",")) {
+                String trimmed = token.trim();
+                if (!trimmed.isEmpty()) chars.add(trimmed);
+            }
+        }
+        return ResponseEntity.ok(Map.of(
+                "details", kanjiCatalogService.getKanjiBatchDetails(chars, viewer == null ? null : viewer.getId())
+        ));
+    }
+
     @GetMapping("/api/kanji/{kanji}")
     public ResponseEntity<?> getKanjiDetail(@PathVariable String kanji, HttpServletRequest request) {
         if (!kanjiCatalogService.isValidKanjiChar(kanji)) {
@@ -77,12 +95,12 @@ public class KanjiController extends ApiControllerSupport {
         if (ifNoneMatch != null && ifNoneMatch.trim().equals(svg.etag())) {
             return ResponseEntity.status(HttpStatus.NOT_MODIFIED)
                     .eTag(svg.etag())
-                    .cacheControl(CacheControl.maxAge(Duration.ofDays(7)).cachePublic())
+                    .cacheControl(CacheControl.maxAge(Duration.ofDays(7)).cachePublic().immutable())
                     .build();
         }
         return ResponseEntity.ok()
                 .eTag(svg.etag())
-                .cacheControl(CacheControl.maxAge(Duration.ofDays(7)).cachePublic())
+                .cacheControl(CacheControl.maxAge(Duration.ofDays(7)).cachePublic().immutable())
                 .contentType(SVG_MEDIA_TYPE)
                 .body(svg.svg());
     }
@@ -120,6 +138,19 @@ public class KanjiController extends ApiControllerSupport {
         String kanji = body.get("kanji") == null ? "" : String.valueOf(body.get("kanji"));
         String status = body.get("status") == null ? "UNLEARNED" : String.valueOf(body.get("status"));
         return ResponseEntity.ok(kanjiTestService.updateKanjiMastery(user.getId(), kanji, status));
+    }
+
+    @PostMapping("/api/kanji/practice-reward")
+    public ResponseEntity<?> claimKanjiPracticeReward(
+            @RequestBody Map<String, Object> body,
+            HttpServletRequest request) {
+        AppUser user = requireUser(request);
+        if (body == null) {
+            return error(HttpStatus.BAD_REQUEST, "Dữ liệu luyện viết Kanji không hợp lệ.");
+        }
+        String kanji = body.get("kanji") == null ? "" : String.valueOf(body.get("kanji"));
+        int strokesDrawn = parseInt(body.get("strokesDrawn"), 0);
+        return ResponseEntity.ok(kanjiTestService.awardStrokePractice(user.getId(), kanji, strokesDrawn));
     }
 
     @PostMapping("/api/kanji/test/generate")

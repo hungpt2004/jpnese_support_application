@@ -8,7 +8,8 @@ const aiChatQuotaState = {
   dailyFreeRemaining: 10,
   extraCostCoins: 100,
   nextRequiresCoins: false,
-  pointsBalance: 0
+  pointsBalance: 0,
+  loaded: false
 };
 
 const aiWidgetState = {
@@ -155,6 +156,7 @@ function syncAiQuotaFromPayload(quota) {
       syncWalletCoinsDisplay(quota.pointsBalance);
     }
   }
+  aiChatQuotaState.loaded = true;
   updateAiQuotaUI();
 }
 
@@ -211,8 +213,12 @@ function updateAiQuotaUI() {
   });
 }
 
-async function loadAiChatQuota() {
+async function loadAiChatQuota(force = false) {
   if (!state.authenticated) return null;
+  if (!force && aiChatQuotaState.loaded) {
+    updateAiQuotaUI();
+    return aiChatQuotaState;
+  }
   try {
     const quota = await api("/api/ai/chat/quota", { background: true });
     syncAiQuotaFromPayload(quota);
@@ -227,6 +233,7 @@ function resetAiQuotaUi() {
   aiChatQuotaState.dailyFreeRemaining = 10;
   aiChatQuotaState.nextRequiresCoins = false;
   aiChatQuotaState.pointsBalance = 0;
+  aiChatQuotaState.loaded = false;
   updateAiQuotaUI();
   if (typeof renderAiConversationList === "function") renderAiConversationList([]);
 }
@@ -397,12 +404,14 @@ async function sendAiMessage(event, source = "page") {
     if (result.quota) {
       syncAiQuotaFromPayload(result.quota);
       if (result.coinsSpent > 0) {
+        window.markRewardsDirty?.();
+        window.markDashboardDirty?.();
         toast(`Đã dùng −${result.coinsSpent} xu cho lượt hỏi vượt mức (Còn ${result.pointsBalance} xu).`, "info", 3200);
       }
     } else {
-      loadAiChatQuota();
+      loadAiChatQuota(true);
     }
-    await loadAiConversations();
+    await loadAiConversations(true);
   } catch (error) {
     if (error.name !== "AbortError") {
       const answerIndex = state.aiMessages.indexOf(pendingAnswer);
@@ -410,7 +419,7 @@ async function sendAiMessage(event, source = "page") {
         state.aiMessages.splice(answerIndex, 1, { role: "assistant", content: error.message, error: true });
       }
       toast(error.message, "error", 4200);
-      loadAiChatQuota();
+      loadAiChatQuota(true);
     } else {
       const answerIndex = state.aiMessages.indexOf(pendingAnswer);
       if (answerIndex >= 0) {
@@ -494,7 +503,7 @@ async function editAiMessage(index) {
   renderAiMessages();
   resizeAiComposer(activeInput);
   activeInput?.focus();
-  loadAiConversations();
+  loadAiConversations(false);
 }
 
 async function startNewAiChat() {
@@ -610,8 +619,8 @@ function setFloatingAiWidgetOpen(open) {
     positionFloatingPanelNearOrb();
     renderAiMessages();
     updateAiQuotaUI();
-    loadAiChatQuota();
-    loadAiConversations();
+    loadAiChatQuota(false);
+    loadAiConversations(false);
     setTimeout(() => $("#ai-widget-input")?.focus(), 40);
   } else {
     aiWidgetState.historyOpen = false;
@@ -776,7 +785,7 @@ function bindFloatingAiWidgetEvents() {
     if (!drawer) return;
     drawer.hidden = !drawer.hidden;
     aiWidgetState.historyOpen = !drawer.hidden;
-    if (!drawer.hidden) loadAiConversations();
+    if (!drawer.hidden) loadAiConversations(false);
   });
   $("#ai-widget-history-close")?.addEventListener("click", () => {
     if ($("#ai-widget-history-drawer")) $("#ai-widget-history-drawer").hidden = true;

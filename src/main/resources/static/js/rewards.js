@@ -1,6 +1,8 @@
 const rewardState = {
   summary: null,
   loading: false,
+  dirty: false,
+  inFlight: null,
   rulesOpen: false
 };
 
@@ -37,28 +39,48 @@ function syncPointsDisplays(summary) {
 
 function resetRewardsUi() {
   rewardState.summary = null;
+  rewardState.dirty = false;
+  rewardState.inFlight = null;
+  window.kotobaScrollLock?.unlock("reward-modal");
   syncPointsDisplays({ pointsBalance: 0, equippedBadgeIcon: "" });
   const panel = $("#rewards-panel");
   if (panel) panel.innerHTML = "";
 }
 
-async function loadRewardsSummary() {
+function markRewardsDirty() {
+  rewardState.dirty = true;
+}
+window.markRewardsDirty = markRewardsDirty;
+
+async function loadRewardsSummary(force = false) {
   if (!state.authenticated) return null;
+  if (!force && rewardState.summary !== null && !rewardState.dirty) {
+    syncPointsDisplays(rewardState.summary);
+    const panel = $("#rewards-panel");
+    if (panel && !panel.children.length) renderRewardsPanel();
+    return rewardState.summary;
+  }
+  if (rewardState.inFlight) return rewardState.inFlight;
   rewardState.loading = true;
   setBoxLoading($("#rewards-catalog-grid"), true);
-  try {
-    const summary = await api("/api/rewards/summary", { background: true });
-    rewardState.summary = summary;
-    syncPointsDisplays(summary);
-    renderRewardsPanel();
-    return summary;
-  } catch (error) {
-    // Keep silent during initial load if offline
-    return null;
-  } finally {
-    rewardState.loading = false;
-    setBoxLoading($("#rewards-catalog-grid"), false);
-  }
+  rewardState.inFlight = (async () => {
+    try {
+      const summary = await api("/api/rewards/summary", { background: true });
+      rewardState.summary = summary;
+      rewardState.dirty = false;
+      syncPointsDisplays(summary);
+      renderRewardsPanel();
+      return summary;
+    } catch (error) {
+      // Keep silent during initial load if offline
+      return null;
+    } finally {
+      rewardState.loading = false;
+      rewardState.inFlight = null;
+      setBoxLoading($("#rewards-catalog-grid"), false);
+    }
+  })();
+  return rewardState.inFlight;
 }
 
 function showFloatingRewardGain(points) {
@@ -81,6 +103,7 @@ async function recordVocabReward({ entryId, gameMode, combo = 0, remainingSecond
     });
     syncPointsDisplays(res);
     if (res.awardedPoints > 0) {
+      rewardState.dirty = true;
       showFloatingRewardGain(res.awardedPoints);
       window.refreshDashboardStats?.({ triggerCelebration: true });
     }
@@ -99,7 +122,7 @@ async function recordGameSessionBonus({ gameMode, correctCount, totalCount }) {
       body: JSON.stringify({ gameMode, correctCount, totalCount })
     });
     syncPointsDisplays(res);
-    await loadRewardsSummary();
+    await loadRewardsSummary(true);
     window.refreshDashboardStats?.({ triggerCelebration: true });
     return res;
   } catch {
@@ -127,9 +150,11 @@ function renderRewardsPanel() {
           ? `<button type="button" class="button button-outline button-small" data-equip-badge="">Gỡ huy hiệu</button>`
           : `<button type="button" class="button button-primary button-small" data-equip-badge="${escapeHtml(item.code)}">Gắn lên hồ sơ</button>`;
       } else if (item.code === "guide-jlpt-pdf") {
-        actionHtml = `<button type="button" class="button button-primary button-small" data-open-reward-modal="guide">📖 Mở cẩm nang</button>`;
+        actionHtml = `<button type="button" class="button button-primary button-small" data-open-reward-modal="guide">📜 Mở bí kíp</button>`;
+      } else if (item.code === "ema-jlpt-wish") {
+        actionHtml = `<button type="button" class="button button-primary button-small" data-open-reward-modal="ema">🪵 Mở thẻ Ema</button>`;
       } else if (item.code === "certificate-kotoba") {
-        actionHtml = `<button type="button" class="button button-primary button-small" data-open-reward-modal="certificate">🏅 Xem chứng nhận</button>`;
+        actionHtml = `<button type="button" class="button button-primary button-small" data-open-reward-modal="certificate">🏯 Xem bằng chứng nhận</button>`;
       } else {
         actionHtml = `<span class="reward-owned-tag">✓ Đã sở hữu</span>`;
       }
@@ -165,51 +190,70 @@ function renderRewardsPanel() {
     : `<p class="book-list-empty">Bạn chưa đổi món quà nào. Hãy chơi mini-game từ vựng để tích điểm!</p>`;
 
   const eventsHtml = (s.recentEvents || []).length
-    ? s.recentEvents.slice(0, 8).map((ev) => `
+    ? s.recentEvents.slice(0, 10).map((ev) => {
+        const pts = Number(ev.points) || 0;
+        const ptsText = pts >= 0 ? `+${pts} xu` : `${pts} xu`;
+        return `
       <div class="reward-event-row">
         <span>${escapeHtml(ev.reason)}</span>
-        <strong>+${ev.points} điểm</strong>
-      </div>`).join("")
+        <strong class="${pts < 0 ? "is-spent" : ""}">${ptsText}</strong>
+      </div>`;
+      }).join("")
     : `<p class="book-list-empty">Chưa có lịch sử cộng điểm hôm nay.</p>`;
 
+  const eqCard = s.equippedCard || null;
   container.innerHTML = `
     <div class="rewards-overview-card">
       <div class="rewards-wallet-main">
-        <span class="eyebrow">VÍ ĐIỂM TỪ VỰNG</span>
+        <span class="eyebrow">VÍ XU ĐẠO QUÁN KOTOBA</span>
         <div class="rewards-balance-row">
-          <strong class="rewards-balance-num">🪙 ${s.pointsBalance} <small>điểm hiện có</small></strong>
-          <span class="rewards-rank-pill">${escapeHtml(s.rank || "初級 · Tân binh Kotoba")}</span>
+          <strong class="rewards-balance-num">🪙 ${s.pointsBalance} <small>xu hiện có</small></strong>
+          <span class="rewards-rank-pill">${escapeHtml(s.rank || "見習い · Tập sự Đạo quán")}</span>
         </div>
         <div class="rewards-stats-strip">
-          <span>Tổng đã tích: <b>${s.totalPointsEarned}</b> điểm</span>
+          <span>Tổng đã tích: <b>${s.totalPointsEarned}</b> XP</span>
           <span>Số câu đúng: <b>${s.totalCorrectAnswers}</b></span>
-          <span>Hôm nay: <b>${s.dailyEarned} / ${s.dailyCap}</b> điểm</span>
+          <span>Hôm nay: <b>${s.dailyEarned} / ${s.dailyCap}</b> xu</span>
         </div>
         <div class="rewards-daily-track" title="Giới hạn điểm thưởng mỗi ngày để khuyến khích ôn đều đặn">
           <i style="width:${dailyPct}%"></i>
         </div>
       </div>
       <div class="rewards-wallet-actions">
-        <button type="button" class="button button-primary" data-go-games-from-rewards>🎮 Chơi game kiếm thêm điểm</button>
-        <button type="button" class="button button-outline button-small" id="toggle-reward-rules">${rewardState.rulesOpen ? "Ẩn luật tính điểm ↑" : "ⓘ Xem cách tính điểm"}</button>
+        <button type="button" class="button button-primary" data-open-anime-studio="shop">🎴 Đổi thẻ nhân vật Anime</button>
+        <button type="button" class="button button-outline button-small" data-go-games-from-rewards>🎮 Chơi game kiếm xu</button>
+        <button type="button" class="button button-outline button-small" id="toggle-reward-rules">${rewardState.rulesOpen ? "Ẩn gợi ý kiếm xu ↑" : "ⓘ Cách kiếm xu"}</button>
+      </div>
+    </div>
+
+    <div class="rewards-anime-promo">
+      <div class="rewards-anime-promo-copy">
+        <span class="eyebrow">THẺ GAME NHÂN VẬT ANIME &amp; MANGA NHẬT BẢN</span>
+        <h3>Sưu tầm thẻ <b>R · SR · SSR · UR</b> từ bộ truyện bạn yêu thích</h3>
+        <p>${eqCard
+          ? `Đang gắn trên hồ sơ: <b>[${escapeHtml(eqCard.rarity)}] ${escapeHtml(eqCard.characterName)}</b> (${escapeHtml(eqCard.seriesTitle)}).`
+          : "Chọn One Piece, Naruto, Kimetsu no Yaiba, Jujutsu Kaisen, Conan, Frieren… hoặc tìm bất kỳ bộ Anime/Manga nào để đổi thẻ!"}</p>
+      </div>
+      <div class="rewards-anime-promo-actions">
+        <button type="button" class="button button-primary" data-open-anime-studio="shop">✦ Mở Cửa hàng Thẻ Anime</button>
+        <button type="button" class="button button-outline button-small" data-open-anime-studio="collection">📔 Mở Sổ tay sưu tập</button>
       </div>
     </div>
 
     <div class="rewards-rules-box" id="rewards-rules-box" ${rewardState.rulesOpen ? "" : "hidden"}>
-      <h4>Quy tắc cộng điểm khi trả lời đúng từ vựng</h4>
+      <h4>Các hoạt động tích lũy Xu &amp; XP trên Kotoba</h4>
       <ul>
-        <li><strong>Điểm cơ bản theo chế độ:</strong> Thiên thạch Hán tự <b>+16</b> · Gõ cứu núi <b>+15</b> · Trảm ma ngữ vựng <b>+13</b> · Đảo chữ <b>+12</b> · Thám tử âm thanh <b>+12</b> · Phản xạ nhanh <b>+10</b> · Cung điện ký ức <b>+10</b> · Ghép thẻ <b>+8</b>.</li>
-        <li><strong>Thưởng mức độ thuộc từ:</strong> Từ đánh dấu <b>Thuộc</b> được thưởng thêm <b>+50% điểm cơ bản</b>; từ <b>Sơ sơ</b> được thưởng thêm <b>+20%</b> (và từ đã thuộc sẽ xuất hiện ít hơn trong ôn tập thông minh).</li>
-        <li><strong>Thưởng chuỗi Combo:</strong> từ ×3 đúng liên tiếp <b>+3</b>, từ ×5 <b>+6</b>, từ ×8 <b>+10</b>.</li>
-        <li><strong>Thưởng tốc độ (Phản xạ nhanh):</strong> trả lời còn ≥ 8 giây <b>+5</b>, ≥ 4 giây <b>+2</b>.</li>
-        <li><strong>Dùng gợi ý / Ôn lại câu sai:</strong> giảm còn tối thiểu <b>+4</b> điểm; cùng 1 từ trả lời từ lần thứ 3 trong ngày tối đa <b>+2</b> điểm.</li>
-        <li><strong>Thưởng hoàn thành ván (≥ 3 câu):</strong> Đạt 100% <b>+35 điểm</b> · Đạt ≥ 80% <b>+20 điểm</b> (tối đa 500 điểm/ngày).</li>
+        <li><strong>Luyện dịch đọc hiểu AI:</strong> Hoàn thành và chấm điểm bài dịch tiếng Nhật để nhận xu tự động theo chất lượng bài làm.</li>
+        <li><strong>Flashcard Từ vựng &amp; Kanji:</strong> Học thuộc từ mới trên Flashcard từ vựng, Flashcard Kanji và luyện tập viết nét Kanji mỗi ngày.</li>
+        <li><strong>Kiểm tra Kanji theo combo:</strong> Giữ chuỗi trả lời đúng liên tiếp (combo) trong bài kiểm tra Kanji để nhận thưởng xu.</li>
+        <li><strong>Mini-game từ vựng &amp; Phỏng vấn IT:</strong> Trả lời đúng trong các trò chơi từ vựng và lưu câu trả lời phỏng vấn IT hoàn chỉnh.</li>
+        <li><strong>Chống lạm phát &amp; công bằng:</strong> Hệ thống áp dụng hạn mức thưởng hằng ngày theo từng hoạt động để bảng xếp hạng luôn minh bạch.</li>
       </ul>
     </div>
 
     <div class="rewards-section-head">
-      <h2>Quà tặng có thể đổi</h2>
-      <span>Trả lời đúng từ vựng trong bộ từ để tích lũy điểm</span>
+      <h2>Quà tặng &amp; Vật phẩm văn hóa Nhật Bản</h2>
+      <span>Dùng xu đổi huy hiệu đền Nhật, bùa Omamori, Daruma, Ema &amp; Bằng chứng nhận</span>
     </div>
     <div class="rewards-catalog-grid">${catalogHtml}</div>
 
@@ -252,25 +296,47 @@ function openRewardContentModal(kind) {
             <button type="button" class="mini-action-btn" data-copy-voucher="${escapeHtml(p.ja)}">Copy</button>
           </div>`).join("")}
       </div>`;
+  } else if (kind === "ema") {
+    const todayStr = new Intl.DateTimeFormat("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date());
+    const userName = state.name || "Người học Kotoba";
+    body.innerHTML = `
+      <div class="ema-plaque-sheet">
+        <div class="ema-rope" aria-hidden="true">🎀</div>
+        <span class="ema-kanji-stamp" lang="ja">合格祈願</span>
+        <p class="eyebrow">THẺ GỖ EMA ĐỀN NHẬT · 合格絵馬</p>
+        <h2 lang="ja">JLPT 合格・日本語上達</h2>
+        <p class="ema-wish-text">Cầu chúc <b>${escapeHtml(userName)}</b> chinh phục mục tiêu JLPT, thông thạo Hán tự và tự tin tỏa sáng trong sự nghiệp IT tại Nhật Bản!</p>
+        <div class="ema-footer">
+          <span lang="ja">奉納日: ${escapeHtml(todayStr)}</span>
+          <span lang="ja">Kotoba 神社</span>
+        </div>
+      </div>`;
   } else {
     const todayStr = new Intl.DateTimeFormat("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date());
     const userName = state.name || "Người học Kotoba";
     const totalPts = rewardState.summary?.totalPointsEarned || 0;
     body.innerHTML = `
       <div class="certificate-sheet">
-        <span class="cert-seal">言</span>
-        <p class="eyebrow">CHỨNG NHẬN KIÊN TRÌ · KOTOBA</p>
-        <h2>Chứng Nhận Thành Tích Học Tập</h2>
-        <p>Trân trọng ghi nhận học viên</p>
+        <span class="cert-seal" lang="ja">免許皆伝</span>
+        <p class="eyebrow">BẰNG CHỨNG NHẬN ĐẠO QUÁN · 免許皆伝</p>
+        <h2>Chứng Nhận Kiên Trì Nhật Ngữ</h2>
+        <p>Trân trọng trao tặng học viên</p>
         <strong class="cert-name">${escapeHtml(userName)}</strong>
-        <p>Đã tích lũy <b>${totalPts} điểm</b> qua quá trình rèn luyện từ vựng tiếng Nhật chuyên ngành IT trên Kotoba.</p>
+        <p>Đã tích lũy <b>${totalPts} XP</b> qua hành trình rèn luyện từ vựng, Kanji &amp; phỏng vấn IT tiếng Nhật tại Kotoba.</p>
         <div class="cert-footer">
           <span>Ngày cấp: ${escapeHtml(todayStr)}</span>
-          <span>Danh hiệu: ${escapeHtml(rewardState.summary?.rank || "達人")}</span>
+          <span>Cấp bậc: ${escapeHtml(rewardState.summary?.rank || "達人")}</span>
         </div>
       </div>`;
   }
   modal.hidden = false;
+  window.kotobaScrollLock?.lock("reward-modal");
+}
+
+function closeRewardContentModal() {
+  const modal = $("#reward-content-modal");
+  if (modal) modal.hidden = true;
+  window.kotobaScrollLock?.unlock("reward-modal");
 }
 
 function bindRewardsEvents() {
@@ -282,7 +348,7 @@ function bindRewardsEvents() {
       rewardState.rulesOpen = !rewardState.rulesOpen;
       const box = $("#rewards-rules-box");
       if (box) box.hidden = !rewardState.rulesOpen;
-      event.target.closest("#toggle-reward-rules").textContent = rewardState.rulesOpen ? "Ẩn luật tính điểm ↑" : "ⓘ Xem cách tính điểm";
+      event.target.closest("#toggle-reward-rules").textContent = rewardState.rulesOpen ? "Ẩn gợi ý kiếm xu ↑" : "ⓘ Cách kiếm xu";
       return;
     }
 
@@ -347,8 +413,14 @@ function bindRewardsEvents() {
     }
 
     if (event.target.closest("#reward-modal-close") || event.target === $("#reward-content-modal")) {
+      closeRewardContentModal();
+    }
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
       const modal = $("#reward-content-modal");
-      if (modal) modal.hidden = true;
+      if (modal && !modal.hidden) closeRewardContentModal();
     }
   });
 }

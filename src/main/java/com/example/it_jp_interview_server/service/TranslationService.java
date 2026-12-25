@@ -303,9 +303,27 @@ public class TranslationService {
             exercise.setJapaneseRubyText(buildAutomaticFurigana(exercise.getJapaneseText(), ""));
         }
         exercise.setGradedAt(Instant.now());
+
+        // Hidden server-side score-based coin reward (delta-only per exercise, anti-inflation)
+        Map<String, Object> reward = rewardService.awardTranslationGradePoints(
+                userId,
+                exercise.getId(),
+                exercise.getJlptLevel(),
+                score,
+                exercise.getRewardCoinsAwarded(),
+                userTranslation.length()
+        );
+        if (reward.get("totalAwardedForExercise") instanceof Number n) {
+            exercise.setRewardCoinsAwarded(n.intValue());
+        }
+
         exercise = exerciseRepository.save(exercise);
         Map<String, Object> detail = toDetailMap(exercise);
         appendQuotaInfo(detail, userId, LocalDate.now(zoneId));
+        detail.put("pointsEarned", reward.getOrDefault("pointsEarned", 0));
+        if (reward.get("pointsBalance") instanceof Number bal) {
+            detail.put("pointsBalance", bal.intValue());
+        }
         return detail;
     }
 

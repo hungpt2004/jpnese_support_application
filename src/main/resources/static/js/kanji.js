@@ -13,8 +13,14 @@
   "use strict";
 
   const PAGE_SIZE = 60;
+  const KANJI_CATALOG_CACHE_KEY = "kotoba_kanji_catalog_v2";
+  const KANJI_SVG_CACHE_NAME = "kotoba-kanjivg-svg-v1";
   const KANJICANVAS_SCRIPT_URL = "https://cdn.jsdelivr.net/gh/asdfjkl/kanjicanvas@master/docs/resources/javascript/kanji-canvas.min.js";
   const KANJICANVAS_PATTERNS_URL = "https://cdn.jsdelivr.net/gh/asdfjkl/kanjicanvas@master/docs/resources/javascript/ref-patterns.js";
+
+  let _kanjiHoverPrefetchTimer = null;
+  const _kanjiDetailInFlight = new Map();
+  const _kanjiSvgInFlight = new Map();
 
   const kanjiState = {
     loaded: false,
@@ -121,6 +127,7 @@
     active: false,
     drawing: false,
     pointerId: null,
+    strokesDrawn: 0,
     canvas: null,
     ctx: null
   };
@@ -283,9 +290,76 @@
     }
   }
 
+  function readPersistentCatalogCache() {
+    try {
+      const raw = localStorage.getItem(KANJI_CATALOG_CACHE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.items) && parsed.items.length > 0) return parsed;
+    } catch { /* ignore storage errors */ }
+    return null;
+  }
+
+  function writePersistentCatalogCache(payload) {
+    if (!payload || !Array.isArray(payload.items) || !payload.items.length) return;
+    try {
+      localStorage.setItem(KANJI_CATALOG_CACHE_KEY, JSON.stringify({
+        savedAt: Date.now(),
+        total: payload.total || payload.items.length,
+        counts: payload.counts || {},
+        items: payload.items
+      }));
+    } catch { /* ignore quota exceeded */ }
+  }
+
+  function hydrateKanjiCatalogPayload(catalogRes) {
+    const items = Array.isArray(catalogRes?.items) ? catalogRes.items.map(preprocessCatalogItem) : [];
+    kanjiState.catalog = items;
+    kanjiState.byChar.clear();
+    items.forEach((item) => kanjiState.byChar.set(item.k, item));
+    const counts = catalogRes?.counts || {};
+    kanjiState.counts = {
+      all: items.length,
+      "5": Number(counts["5"]) || 0,
+      "4": Number(counts["4"]) || 0,
+      "3": Number(counts["3"]) || 0,
+      "2": Number(counts["2"]) || 0,
+      "1": Number(counts["1"]) || 0
+    };
+    kanjiState.loaded = true;
+    updateLevelCountBadges();
+    warmKanjiSearchIndexIdle();
+    return items;
+  }
+
   function fetchAndHydrateKanjiCatalog({ background = false } = {}) {
     if (kanjiState.loaded) return Promise.resolve(kanjiState.catalog);
     if (kanjiState.loadingPromise) return kanjiState.loadingPromise;
+
+    // 1) Instant Stale-While-Revalidate hydration from browser localStorage (<15ms!)
+    const cached = readPersistentCatalogCache();
+    if (cached) {
+      hydrateKanjiCatalogPayload(cached);
+      if (state.authenticated && !kanjiState.masteryLoaded) {
+        loadKanjiMasteryFromServer().then(() => {
+          if ($("#view-kanji")?.classList.contains("active")) {
+            updateLevelCountBadges();
+            renderKanjiWorkspace();
+          }
+        }).catch(() => {});
+      }
+      // Refresh silently only if cache is older than 24h
+      if (Date.now() - (Number(cached.savedAt) || 0) > 24 * 60 * 60 * 1000) {
+        api("/api/kanji/catalog", { background: true, etagCacheKey: "kanji-catalog-v1" })
+          .then((fresh) => {
+            if (fresh && Array.isArray(fresh.items) && fresh.items.length) {
+              writePersistentCatalogCache(fresh);
+            }
+          })
+          .catch(() => {});
+      }
+      return Promise.resolve(kanjiState.catalog);
+    }
 
     kanjiState.loadingPromise = (async () => {
       const [catalogRes] = await Promise.all([
@@ -296,23 +370,8 @@
         }),
         state.authenticated && !kanjiState.masteryLoaded ? loadKanjiMasteryFromServer() : Promise.resolve()
       ]);
-      const items = Array.isArray(catalogRes?.items) ? catalogRes.items.map(preprocessCatalogItem) : [];
-      kanjiState.catalog = items;
-      kanjiState.byChar.clear();
-      items.forEach((item) => kanjiState.byChar.set(item.k, item));
-      const counts = catalogRes?.counts || {};
-      kanjiState.counts = {
-        all: items.length,
-        "5": Number(counts["5"]) || 0,
-        "4": Number(counts["4"]) || 0,
-        "3": Number(counts["3"]) || 0,
-        "2": Number(counts["2"]) || 0,
-        "1": Number(counts["1"]) || 0
-      };
-      kanjiState.loaded = true;
-      updateLevelCountBadges();
-      warmKanjiSearchIndexIdle();
-      return items;
+      writePersistentCatalogCache(catalogRes);
+      return hydrateKanjiCatalogPayload(catalogRes);
     })().finally(() => {
       kanjiState.loadingPromise = null;
     });
@@ -377,6 +436,7 @@
   }
 
   function resetKanjiMasteryUi() {
+    closeKanjiDetail();
     stopKanjiTestTimer();
     kanjiState.masteredSet.clear();
     kanjiState.statsByKanji = {};
@@ -634,6 +694,16 @@
         if (res.mastered) kanjiState.masteredSet.add(ch);
         else kanjiState.masteredSet.delete(ch);
       }
+      if (res && Number(res.pointsEarned) > 0) {
+        if (typeof res.pointsBalance === "number") {
+          if ($("#topbar-points-value")) $("#topbar-points-value").textContent = String(res.pointsBalance);
+          if ($("#home-points-balance")) $("#home-points-balance").textContent = String(res.pointsBalance);
+          if ($("#rewards-tab-points")) $("#rewards-tab-points").textContent = String(res.pointsBalance);
+        }
+        window.markRewardsDirty?.();
+        window.refreshDashboardStats?.({ triggerCelebration: true });
+        toast(`🪙 +${res.pointsEarned} xu · ${res.rewardBreakdown || `Đã thuộc Kanji 「${ch}」!`}`, "reward", 3200);
+      }
       updateLevelCountBadges();
       syncDetailMasteryButton();
     } catch (error) {
@@ -745,31 +815,85 @@
 
       kanjiFc.dragging = true;
       kanjiFc.pointerId = e.pointerId;
+      kanjiFc.pointerType = e.pointerType || "mouse";
+      kanjiFc.gestureLock = kanjiFc.pointerType === "mouse" ? "horizontal" : null;
+      kanjiFc.captured = false;
       kanjiFc.startX = e.clientX;
       kanjiFc.startY = e.clientY;
       kanjiFc.startTs = performance.now();
       kanjiFc.dx = 0;
       kanjiFc.dy = 0;
-      card.classList.add("is-dragging");
-      try { card.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+      if (kanjiFc.pointerType === "mouse") {
+        card.classList.add("is-dragging");
+        try {
+          card.setPointerCapture(e.pointerId);
+          kanjiFc.captured = true;
+        } catch { /* ignore */ }
+      }
     });
 
     card.addEventListener("pointermove", (e) => {
       if (!kanjiFc.dragging || e.pointerId !== kanjiFc.pointerId) return;
       kanjiFc.dx = e.clientX - kanjiFc.startX;
       kanjiFc.dy = e.clientY - kanjiFc.startY;
+
+      if (kanjiFc.gestureLock === null) {
+        const absX = Math.abs(kanjiFc.dx);
+        const absY = Math.abs(kanjiFc.dy);
+        if (absY > 10 && absY > absX * 1.15) {
+          kanjiFc.gestureLock = "vertical";
+          kanjiFc.dragging = false;
+          card.classList.remove("is-dragging");
+          card.style.transform = "";
+          clearFeedback();
+          return;
+        }
+        if (absX > 10 && absX > absY * 1.15) {
+          kanjiFc.gestureLock = "horizontal";
+          card.classList.add("is-dragging");
+          try {
+            card.setPointerCapture(e.pointerId);
+            kanjiFc.captured = true;
+          } catch { /* ignore */ }
+        } else {
+          return;
+        }
+      }
+
       if (!kanjiFc.rafId) kanjiFc.rafId = requestAnimationFrame(paintDragFrame);
     });
 
-    const endDrag = (e) => {
+    const cancelDrag = (e) => {
       if (!kanjiFc.dragging || e.pointerId !== kanjiFc.pointerId) return;
       kanjiFc.dragging = false;
+      kanjiFc.gestureLock = null;
       if (kanjiFc.rafId) {
         cancelAnimationFrame(kanjiFc.rafId);
         kanjiFc.rafId = null;
       }
       card.classList.remove("is-dragging");
-      try { card.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+      if (kanjiFc.captured) {
+        try { card.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+        kanjiFc.captured = false;
+      }
+      card.style.transform = "";
+      clearFeedback();
+    };
+
+    const endDrag = (e) => {
+      if (!kanjiFc.dragging || e.pointerId !== kanjiFc.pointerId) return;
+      const locked = kanjiFc.gestureLock;
+      kanjiFc.dragging = false;
+      kanjiFc.gestureLock = null;
+      if (kanjiFc.rafId) {
+        cancelAnimationFrame(kanjiFc.rafId);
+        kanjiFc.rafId = null;
+      }
+      card.classList.remove("is-dragging");
+      if (kanjiFc.captured) {
+        try { card.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+        kanjiFc.captured = false;
+      }
 
       const dx = kanjiFc.dx;
       const dy = kanjiFc.dy;
@@ -780,6 +904,12 @@
         card.style.transform = "";
         clearFeedback();
         card.classList.toggle("is-flipped");
+        return;
+      }
+
+      if (locked !== "horizontal") {
+        card.style.transform = "";
+        clearFeedback();
         return;
       }
 
@@ -795,7 +925,7 @@
     };
 
     card.addEventListener("pointerup", endDrag);
-    card.addEventListener("pointercancel", endDrag);
+    card.addEventListener("pointercancel", cancelDrag);
   }
 
   function commitKanjiFlashcardSwipe(targetStatus) {
@@ -1494,6 +1624,12 @@
       }
       if (typeof submitted?.pointsBalance === "number") {
         if ($("#topbar-points-value")) $("#topbar-points-value").textContent = String(submitted.pointsBalance);
+        if ($("#home-points-balance")) $("#home-points-balance").textContent = String(submitted.pointsBalance);
+        if ($("#rewards-tab-points")) $("#rewards-tab-points").textContent = String(submitted.pointsBalance);
+        if ($("#game-reward-points")) $("#game-reward-points").textContent = `🪙 ${submitted.pointsBalance}`;
+      }
+      if (Number(submitted?.pointsEarned) > 0) {
+        window.markRewardsDirty?.();
       }
       window.refreshDashboardStats?.({ triggerCelebration: true });
       if (typeof window.celebrateQuizResult === "function" && total > 0) {
@@ -1530,7 +1666,11 @@
     if ($("#kt-res-ratio")) $("#kt-res-ratio").textContent = `${correct} / ${total} câu đúng`;
     if ($("#kt-res-streak")) $("#kt-res-streak").textContent = String(kanjiTest.maxStreak);
     if ($("#kt-res-speed")) $("#kt-res-speed").textContent = `${avgSec}s`;
-    if ($("#kt-res-coins")) $("#kt-res-coins").textContent = `+${coins} xu`;
+    if ($("#kt-res-coins")) {
+      const bd = kanjiTest.lastSubmitResponse?.rewardBreakdown || "";
+      $("#kt-res-coins").textContent = `+${coins} xu`;
+      $("#kt-res-coins").title = bd;
+    }
 
     const retestBtn = $("#kt-retest-wrong-btn");
     if (retestBtn) {
@@ -1596,6 +1736,40 @@
   /* =====================================================================
      KANJI DETAIL MODAL + ANIMATED KANJIVG STROKE PLAYER + TRACE PRACTICE
      ===================================================================== */
+  function buildInstantLocalCompounds(ch) {
+    const own = Array.isArray(state.vocabulary)
+      ? state.vocabulary.filter((v) => String(v?.japanese || "").includes(ch)).slice(0, 6)
+      : [];
+    return own.map((ve) => ({
+      word: ve.japanese,
+      reading: ve.reading || "",
+      vietnamese: ve.vietnamese || "",
+      hanViet: ve.hanViet || "",
+      level: 0,
+      pos: ve.setName || "Sổ của bạn",
+      inMyVocab: true,
+      source: "my-vocab"
+    }));
+  }
+
+  function prefetchKanjiAssets(ch) {
+    const kanji = String(ch || "").trim();
+    if (!kanji) return;
+    if (!kanjiState.detailCache.has(kanji)) fetchKanjiDetailData(kanji).catch(() => {});
+    if (!kanjiState.svgCache.has(kanji)) fetchKanjiVgSvg(kanji).catch(() => {});
+  }
+
+  function prefetchNeighborKanji(ch) {
+    const list = kanjiState.filtered.length ? kanjiState.filtered : kanjiState.catalog;
+    if (!list.length) return;
+    const idx = list.findIndex((item) => item.k === ch);
+    if (idx < 0) return;
+    const nextItem = list[(idx + 1) % list.length];
+    const prevItem = list[(idx - 1 + list.length) % list.length];
+    if (nextItem?.k) prefetchKanjiAssets(nextItem.k);
+    if (prevItem?.k && prevItem.k !== nextItem?.k) prefetchKanjiAssets(prevItem.k);
+  }
+
   async function openKanjiDetail(ch) {
     const kanji = String(ch || "").trim();
     if (!kanji) return;
@@ -1604,7 +1778,7 @@
     const modal = $("#kanji-detail-modal");
     if (!modal) return;
     modal.hidden = false;
-    document.body.classList.add("kanji-modal-open");
+    window.kotobaScrollLock?.lock("kanji-detail");
 
     setPracticeMode(false);
     clearPracticeCanvas();
@@ -1626,31 +1800,59 @@
     syncDetailPrevNextButtons();
 
     const compoundsEl = $("#kanji-compounds-list");
-    if (compoundsEl) compoundsEl.innerHTML = inlineLoadingMarkup("Đang tải từ vựng ghép liên quan…");
+    const cachedDetail = kanjiState.detailCache.get(kanji);
+    if (cachedDetail) {
+      paintDetailHeader(cachedDetail);
+      renderKanjiCompounds(cachedDetail);
+    } else if (compoundsEl) {
+      const quickOwn = buildInstantLocalCompounds(kanji);
+      if (quickOwn.length) {
+        renderKanjiCompounds({ kanji, compounds: quickOwn });
+      } else {
+        compoundsEl.innerHTML = inlineLoadingMarkup("Đang tải từ vựng ghép liên quan…");
+      }
+    }
 
     const svgStage = $("#kanji-vg-stage");
     stopStrokeAnimation();
-    if (svgStage) svgStage.innerHTML = `<div class="kanji-vg-loading"><span class="ui-spinner" aria-hidden="true"></span><span>Đang tải nét viết…</span></div>`;
-
-    const [detail, svgText] = await Promise.all([
-      fetchKanjiDetailData(kanji),
-      fetchKanjiVgSvg(kanji)
-    ]);
-
-    if (kanjiState.detailChar !== kanji) return;
-
-    if (detail) {
-      paintDetailHeader(detail);
-      renderKanjiCompounds(detail);
-    } else if (compoundsEl) {
-      compoundsEl.innerHTML = `<p class="kanji-compounds-empty">Chưa tải được từ vựng ghép cho chữ này.</p>`;
+    const cachedSvg = kanjiState.svgCache.get(kanji);
+    if (cachedSvg) {
+      mountKanjiVgPlayer(cachedSvg);
+    } else if (svgStage) {
+      // Zero-wait instant preview glyph while SVG streams in independently
+      svgStage.innerHTML = `
+        <div class="kanji-vg-instant-preview">
+          <span class="kanji-vg-preview-char" lang="ja">${escapeHtml(kanji)}</span>
+          <span class="kanji-vg-preview-pill"><span class="ui-spinner" aria-hidden="true"></span> Đang nạp nét vẽ…</span>
+        </div>`;
     }
 
-    if (svgText) {
-      mountKanjiVgPlayer(svgText);
-    } else {
-      mountFallbackGlyphStage(kanji);
+    // Stream detail & SVG independently (NO Promise.all waterfall blocking!)
+    if (!cachedDetail) {
+      fetchKanjiDetailData(kanji).then((detail) => {
+        if (kanjiState.detailChar !== kanji) return;
+        if (detail) {
+          paintDetailHeader(detail);
+          renderKanjiCompounds(detail);
+        } else if (compoundsEl && !buildInstantLocalCompounds(kanji).length) {
+          compoundsEl.innerHTML = `<p class="kanji-compounds-empty">Chưa tải được từ vựng ghép cho chữ này.</p>`;
+        }
+      });
     }
+
+    if (!cachedSvg) {
+      fetchKanjiVgSvg(kanji).then((svgText) => {
+        if (kanjiState.detailChar !== kanji) return;
+        if (svgText) {
+          mountKanjiVgPlayer(svgText);
+        } else {
+          mountFallbackGlyphStage(kanji);
+        }
+      });
+    }
+
+    // Speculatively prefetch prev/next Kanji so arrow navigation is 0ms instant!
+    setTimeout(() => prefetchNeighborKanji(kanji), 120);
   }
 
   function closeKanjiDetail() {
@@ -1659,6 +1861,7 @@
     const modal = $("#kanji-detail-modal");
     if (modal) modal.hidden = true;
     document.body.classList.remove("kanji-modal-open");
+    window.kotobaScrollLock?.unlock("kanji-detail");
   }
 
   function navigateKanjiDetail(delta) {
@@ -1731,39 +1934,87 @@
 
   async function fetchKanjiDetailData(ch) {
     if (kanjiState.detailCache.has(ch)) return kanjiState.detailCache.get(ch);
+    if (_kanjiDetailInFlight.has(ch)) return _kanjiDetailInFlight.get(ch);
+    const promise = (async () => {
+      try {
+        const data = await api(`/api/kanji/${encodeURIComponent(ch)}`, { background: true });
+        kanjiState.detailCache.set(ch, data);
+        return data;
+      } catch {
+        return null;
+      } finally {
+        _kanjiDetailInFlight.delete(ch);
+      }
+    })();
+    _kanjiDetailInFlight.set(ch, promise);
+    return promise;
+  }
+
+  async function readSvgFromBrowserCache(hex) {
+    if (!("caches" in window)) return "";
     try {
-      const data = await api(`/api/kanji/${encodeURIComponent(ch)}`, { background: true });
-      kanjiState.detailCache.set(ch, data);
-      return data;
-    } catch {
-      return null;
-    }
+      const cache = await window.caches.open(KANJI_SVG_CACHE_NAME);
+      const hit = await cache.match(`/kanjivg/${hex}.svg`);
+      if (hit) {
+        const text = await hit.text();
+        if (text && text.includes("<svg")) return text;
+      }
+    } catch { /* ignore */ }
+    return "";
+  }
+
+  async function writeSvgToBrowserCache(hex, svgText) {
+    if (!("caches" in window) || !svgText) return;
+    try {
+      const cache = await window.caches.open(KANJI_SVG_CACHE_NAME);
+      await cache.put(`/kanjivg/${hex}.svg`, new Response(svgText, {
+        headers: { "Content-Type": "image/svg+xml;charset=UTF-8" }
+      }));
+    } catch { /* ignore */ }
   }
 
   async function fetchKanjiVgSvg(ch) {
     if (kanjiState.svgCache.has(ch)) return kanjiState.svgCache.get(ch);
-    try {
-      const res = await fetch(`/api/kanji/${encodeURIComponent(ch)}/svg`, { credentials: "same-origin" });
-      if (res.ok) {
-        const text = await res.text();
-        if (text && text.includes("<svg")) {
-          kanjiState.svgCache.set(ch, text);
-          return text;
+    if (_kanjiSvgInFlight.has(ch)) return _kanjiSvgInFlight.get(ch);
+
+    const hex = ch.codePointAt(0).toString(16).padStart(5, "0");
+    const promise = (async () => {
+      try {
+        // 1) Instant persistent browser Cache API (<5ms!)
+        const persisted = await readSvgFromBrowserCache(hex);
+        if (persisted) {
+          kanjiState.svgCache.set(ch, persisted);
+          return persisted;
         }
-      }
-    } catch { /* fallback */ }
-    try {
-      const hex = ch.codePointAt(0).toString(16).padStart(5, "0");
-      const cdnRes = await fetch(`https://cdn.jsdelivr.net/gh/KanjiVG/kanjivg@master/kanji/${hex}.svg`);
-      if (cdnRes.ok) {
-        const text = await cdnRes.text();
-        if (text && text.includes("<svg")) {
-          kanjiState.svgCache.set(ch, text);
+        // 2) Fast 1-hop global CDN first (avoids Render -> jsDelivr -> Render double hop!), fallback to server proxy
+        const fetchValidSvg = async (url, opts) => {
+          const res = await fetch(url, opts);
+          if (!res.ok) throw new Error("not ok");
+          const text = await res.text();
+          if (!text || !text.includes("<svg")) throw new Error("invalid svg");
           return text;
+        };
+        let svgText = "";
+        try {
+          svgText = await fetchValidSvg(`https://cdn.jsdelivr.net/gh/KanjiVG/kanjivg@master/kanji/${hex}.svg`, { mode: "cors" });
+        } catch {
+          try {
+            svgText = await fetchValidSvg(`/api/kanji/${encodeURIComponent(ch)}/svg`, { credentials: "same-origin" });
+          } catch {
+            svgText = "";
+          }
         }
+        if (svgText) {
+          kanjiState.svgCache.set(ch, svgText);
+          writeSvgToBrowserCache(hex, svgText);
+        }
+        return svgText;
+      } finally {
+        _kanjiSvgInFlight.delete(ch);
       }
-    } catch { /* ignore */ }
-    return "";
+    })();
+    _kanjiSvgInFlight.set(ch, promise);
+    return promise;
   }
 
   function renderKanjiCompounds(detail) {
@@ -2154,10 +2405,43 @@
     const stop = (e) => {
       if (!practicePad.drawing || e.pointerId !== practicePad.pointerId) return;
       practicePad.drawing = false;
+      practicePad.strokesDrawn++;
+      const claimBtn = $("#kanji-practice-claim");
+      if (claimBtn) claimBtn.disabled = practicePad.strokesDrawn < 1;
       try { canvas.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
     };
     canvas.addEventListener("pointerup", stop);
     canvas.addEventListener("pointercancel", stop);
+  }
+
+  async function claimKanjiPracticeReward() {
+    if (!state.authenticated || !kanjiState.detailChar) return;
+    const btn = $("#kanji-practice-claim");
+    await withButtonLoading(btn, "Đang cộng điểm…", async () => {
+      try {
+        const res = await api("/api/kanji/practice-reward", {
+          method: "POST",
+          body: JSON.stringify({
+            kanji: kanjiState.detailChar,
+            strokesDrawn: Math.max(1, practicePad.strokesDrawn)
+          })
+        });
+        if (Number(res?.pointsEarned) > 0) {
+          if (typeof res.pointsBalance === "number") {
+            if ($("#topbar-points-value")) $("#topbar-points-value").textContent = String(res.pointsBalance);
+            if ($("#home-points-balance")) $("#home-points-balance").textContent = String(res.pointsBalance);
+            if ($("#rewards-tab-points")) $("#rewards-tab-points").textContent = String(res.pointsBalance);
+          }
+          window.markRewardsDirty?.();
+          window.refreshDashboardStats?.({ triggerCelebration: true });
+          toast(`🪙 +${res.pointsEarned} xu · ${res.breakdown || "Hoàn thành tập viết Kanji!"} (còn ${res.remainingToday} lượt/ngày)`, "reward", 3600);
+        } else {
+          toast(res?.breakdown || "Bạn đã nhận điểm tập viết chữ này hôm nay.", "info", 3000);
+        }
+      } catch (error) {
+        toast(error.message || "Không thể cộng điểm luyện viết.", "error");
+      }
+    });
   }
 
   function setPracticeMode(enabled) {
@@ -2166,9 +2450,14 @@
     const canvas = $("#kanji-practice-canvas");
     const toggleBtn = $("#kanji-practice-toggle");
     const clearBtn = $("#kanji-practice-clear");
+    const claimBtn = $("#kanji-practice-claim");
     const wrap = $("#kanji-stroke-canvas-wrap");
     if (canvas) canvas.hidden = !practicePad.active;
     if (clearBtn) clearBtn.hidden = !practicePad.active;
+    if (claimBtn) {
+      claimBtn.hidden = !practicePad.active;
+      claimBtn.disabled = practicePad.strokesDrawn < 1;
+    }
     if (wrap) wrap.classList.toggle("is-practicing", practicePad.active);
     if (toggleBtn) {
       toggleBtn.classList.toggle("is-active", practicePad.active);
@@ -2182,6 +2471,9 @@
   }
 
   function clearPracticeCanvas() {
+    practicePad.strokesDrawn = 0;
+    const claimBtn = $("#kanji-practice-claim");
+    if (claimBtn) claimBtn.disabled = true;
     if (practicePad.ctx && practicePad.canvas) {
       practicePad.ctx.clearRect(0, 0, practicePad.canvas.width, practicePad.canvas.height);
     }
@@ -2803,7 +3095,24 @@
         return;
       }
       if (event.target.closest("#kanji-practice-toggle")) { setPracticeMode(!practicePad.active); return; }
-      if (event.target.closest("#kanji-practice-clear")) { clearPracticeCanvas(); }
+      if (event.target.closest("#kanji-practice-clear")) { clearPracticeCanvas(); return; }
+      if (event.target.closest("#kanji-practice-claim")) { claimKanjiPracticeReward(); return; }
+    });
+
+    // Speculative hover / keyboard-focus prefetch on Kanji cards (makes click -> modal 0ms!)
+    const scheduleCardPrefetch = (target) => {
+      const card = target?.closest?.("[data-open-kanji], [data-open-kanji-direct]");
+      if (!card) return;
+      const ch = card.dataset.openKanji || card.dataset.openKanjiDirect;
+      if (!ch) return;
+      clearTimeout(_kanjiHoverPrefetchTimer);
+      _kanjiHoverPrefetchTimer = setTimeout(() => prefetchKanjiAssets(ch), 90);
+    };
+    document.addEventListener("pointerover", (event) => {
+      if (event.pointerType === "mouse") scheduleCardPrefetch(event.target);
+    }, { passive: true });
+    document.addEventListener("focusin", (event) => {
+      scheduleCardPrefetch(event.target);
     });
 
     document.addEventListener("keydown", (event) => {

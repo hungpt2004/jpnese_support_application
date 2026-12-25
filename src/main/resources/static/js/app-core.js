@@ -30,6 +30,7 @@ const state = {
   vocabPage: 1,
   vocabAddOpen: false,
   vocabAddMode: "",
+  activeView: "home",
   pendingView: "",
   pendingCategory: "",
   toastTimer: null,
@@ -249,7 +250,7 @@ async function loadPageFragments() {
   const pageNames = ["home", "ai-tutor", "study-rooms", "kaiwa", "vocabulary", "kanji", "translation", "community", "interview", "mail", "nippo", "conversation", "keigo"];
   const resources = ["landing", "shared-ui", ...pageNames];
   const fragments = await Promise.all(resources.map(async (name) => {
-    const response = await fetch(`/pages/${name}.html?v=20261224-3`, { credentials: "same-origin" });
+    const response = await fetch(`/pages/${name}.html?v=20261225-4`, { credentials: "same-origin" });
     if (!response.ok) throw new Error(`Không thể tải giao diện ${name} (${response.status}).`);
     return [name, await response.text()];
   }));
@@ -367,7 +368,11 @@ function setAuthenticated(session) {
     state.email = "";
     state.authProvider = "LOCAL";
     clearApiClientCache();
+    _scrollPosByView.clear();
+    state.activeView = "home";
     window.hideProfileModal?.();
+    window.hideEditBookModal?.();
+    window.hideEditWordModal?.();
     window.kotobaRealtime?.disconnect();
     hideLogoutConfirmation();
     if (typeof setFloatingAiWidgetVisibility === "function") setFloatingAiWidgetVisibility(false);
@@ -381,11 +386,22 @@ function setAuthenticated(session) {
     $("#breadcrumb-current").textContent = "Tổng quan";
     state.vocabulary = [];
     if ($("#rank-profile-panel")) { $("#rank-profile-panel").hidden = true; $("#rank-profile-panel").innerHTML = ""; }
+    if (typeof resetVocabularyCache === "function") resetVocabularyCache();
     if (typeof resetRewardsUi === "function") resetRewardsUi();
     if (typeof resetNotificationsUi === "function") resetNotificationsUi();
     if (typeof resetCelebrationTracking === "function") resetCelebrationTracking();
     if (typeof resetFlashcardProgressUi === "function") resetFlashcardProgressUi();
     if (typeof resetKanjiMasteryUi === "function") resetKanjiMasteryUi();
+    if (typeof resetCommunityCache === "function") resetCommunityCache();
+    if (typeof resetCommunityBooksCache === "function") resetCommunityBooksCache();
+    if (typeof resetAiConversationsCache === "function") resetAiConversationsCache();
+    if (typeof resetNippoUi === "function") resetNippoUi();
+    if (typeof resetTranslationUi === "function") resetTranslationUi();
+    if (typeof resetInterviewUi === "function") resetInterviewUi();
+    if (typeof resetStudyRoomsUi === "function") resetStudyRoomsUi();
+    if (typeof resetKaiwaUi === "function") resetKaiwaUi();
+    if (typeof resetRankAndLeaderboardUi === "function") resetRankAndLeaderboardUi();
+    kotobaScrollLock.releaseAll();
     resetAiChat(null);
     $("#ai-conversation-list").innerHTML = `<p class="ai-history-empty">Các cuộc trò chuyện của bạn sẽ hiện ở đây.</p>`;
     renderVocabulary();
@@ -461,6 +477,11 @@ function bindEvents() {
     setMobileSidebarOpen(open);
   });
   $("#sidebar-backdrop")?.addEventListener("click", closeMobileSidebar);
+  window.addEventListener("resize", () => {
+    if (window.innerWidth > 960 && document.body.classList.contains("mobile-nav-open")) {
+      closeMobileSidebar();
+    }
+  }, { passive: true });
   $("#toast-close")?.addEventListener("click", () => {
     clearTimeout(state.toastTimer);
     $("#toast")?.classList.remove("show");
@@ -554,20 +575,20 @@ function bindEvents() {
   $("#my-books-list")?.addEventListener("click", handleMyBooksClick);
   $("#community-search-form")?.addEventListener("submit", (event) => {
     event.preventDefault();
-    loadCommunityBooks($("#community-search")?.value || "");
+    loadCommunityBooks($("#community-search")?.value || "", true);
   });
   document.querySelectorAll("[data-community-sort]").forEach((btn) => btn.addEventListener("click", () => {
     setCommunityBookSort?.(btn.dataset.communitySort);
     if (typeof communityBooksUi !== "undefined" && communityBooksUi.activeAuthorId && !$("#community-author-profile")?.hidden) {
       openAuthorBooks(communityBooksUi.activeAuthorId);
     } else {
-      loadCommunityBooks($("#community-search")?.value || "");
+      loadCommunityBooks($("#community-search")?.value || "", false);
     }
   }));
   $("#community-book-grid")?.addEventListener("click", (event) => handleCommunityBooksClick?.(event));
   $("#community-author-books-grid")?.addEventListener("click", (event) => handleCommunityBooksClick?.(event));
   $("#community-book-content")?.addEventListener("click", (event) => handleCommunityBooksClick?.(event));
-  $("#community-author-back")?.addEventListener("click", () => loadCommunityBooks($("#community-search")?.value || ""));
+  $("#community-author-back")?.addEventListener("click", () => loadCommunityBooks($("#community-search")?.value || "", false));
   bindCommunityEvents();
   bindNotificationEvents?.();
   $("#ai-chat-form").addEventListener("submit", sendAiMessage);
@@ -612,7 +633,7 @@ function bindEvents() {
     const button = event.target.closest("[data-join-study-room]");
     if (button) joinStudyRoom(Number(button.dataset.joinStudyRoom), button);
   });
-  $("#study-room-refresh").addEventListener("click", (event) => loadStudyRooms(event.currentTarget));
+  $("#study-room-refresh").addEventListener("click", (event) => loadStudyRooms(event.currentTarget, true));
   $("#study-room-back").addEventListener("click", showStudyRoomLobby);
   $("#study-room-leave").addEventListener("click", toggleStudyRoomMembership);
   $("#room-timer-toggle").addEventListener("click", toggleStudyRoomTimer);
@@ -721,13 +742,66 @@ function bindEvents() {
   setVocabularyAddMode(state.vocabAddMode);
 }
 
+const _scrollLockKeys = new Set();
+let _scrollLockSavedY = 0;
+let _scrollLockActive = false;
+const _scrollPosByView = new Map();
+
+function scrollInstantTo(y) {
+  const root = document.documentElement;
+  const prevBehavior = root.style.scrollBehavior;
+  root.style.scrollBehavior = "auto";
+  window.scrollTo(0, Math.max(0, Number(y) || 0));
+  root.style.scrollBehavior = prevBehavior;
+}
+
+const kotobaScrollLock = {
+  lock(key = "default") {
+    const k = String(key || "default");
+    _scrollLockKeys.add(k);
+    if (_scrollLockActive) return;
+    _scrollLockActive = true;
+    _scrollLockSavedY = window.scrollY || window.pageYOffset || 0;
+    document.body.style.top = `-${_scrollLockSavedY}px`;
+    document.body.classList.add("kotoba-scroll-locked");
+  },
+  unlock(key = "default") {
+    const k = String(key || "default");
+    _scrollLockKeys.delete(k);
+    if (!_scrollLockActive || _scrollLockKeys.size > 0) return;
+    _scrollLockActive = false;
+    const restoreY = _scrollLockSavedY;
+    document.body.classList.remove("kotoba-scroll-locked");
+    document.body.style.top = "";
+    scrollInstantTo(restoreY);
+  },
+  releaseAll() {
+    _scrollLockKeys.clear();
+    const wasLocked = _scrollLockActive;
+    _scrollLockActive = false;
+    document.body.classList.remove("kotoba-scroll-locked", "mobile-nav-open", "kanji-modal-open");
+    document.body.style.top = "";
+    if (wasLocked) scrollInstantTo(_scrollLockSavedY);
+  },
+  isLocked() {
+    return _scrollLockActive;
+  },
+  activeCount() {
+    return _scrollLockKeys.size;
+  }
+};
+window.kotobaScrollLock = kotobaScrollLock;
+
 function setMobileSidebarOpen(open) {
   const isOpen = Boolean(open);
+  const wasOpen = document.body.classList.contains("mobile-nav-open");
   document.body.classList.toggle("mobile-nav-open", isOpen);
   const toggle = $("#mobile-nav-toggle");
   const backdrop = $("#sidebar-backdrop");
   if (toggle) toggle.setAttribute("aria-expanded", String(isOpen));
   if (backdrop) backdrop.hidden = !isOpen;
+  if (isOpen && !wasOpen) kotobaScrollLock.lock("mobile-nav");
+  else if (!isOpen && wasOpen) kotobaScrollLock.unlock("mobile-nav");
 }
 
 function closeMobileSidebar() {
@@ -758,6 +832,13 @@ function navigate(view) {
     keigo: "Mẹo nhỏ thi JLPT"
   };
   if (!titles[view]) view = "home";
+  const prevView = state.activeView || "home";
+  const viewChanged = prevView !== view;
+  if (viewChanged && !kotobaScrollLock.isLocked()) {
+    _scrollPosByView.set(prevView, window.scrollY || window.pageYOffset || 0);
+  }
+  state.activeView = view;
+
   document.querySelectorAll(".view").forEach((section) => section.classList.toggle("active", section.id === `view-${view}`));
   document.querySelectorAll(".nav-link").forEach((link) => link.classList.toggle("active", link.dataset.view === view));
   document.querySelectorAll(".nav-group").forEach((group) => {
@@ -769,42 +850,57 @@ function navigate(view) {
     }
   });
   $("#breadcrumb-current").textContent = titles[view];
+
+  if (viewChanged && !kotobaScrollLock.isLocked()) {
+    const savedY = _scrollPosByView.get(view) || 0;
+    requestAnimationFrame(() => scrollInstantTo(savedY));
+  }
+
   if (view === "vocabulary") {
-    loadVocabulary();
-    if (typeof loadRewardsSummary === "function") loadRewardsSummary();
+    loadVocabulary(false);
+    if (typeof loadRewardsSummary === "function") loadRewardsSummary(false);
   } else if (typeof stopAllGameTimers === "function") {
     stopAllGameTimers();
   }
   if (view === "kanji" && typeof loadKanjiWorkspace === "function") loadKanjiWorkspace();
-  if (view === "community") selectCommunityTab("forum");
+  if (view === "community") {
+    const activeTab = typeof communityUi !== "undefined" ? (communityUi.activeTab || "forum") : "forum";
+    selectCommunityTab(activeTab);
+  }
   if (view === "ai-tutor") {
     if (typeof setFloatingAiWidgetOpen === "function") setFloatingAiWidgetOpen(false);
-    loadAiConversations();
-    if (typeof loadAiChatQuota === "function") loadAiChatQuota();
+    loadAiConversations(false);
+    if (typeof loadAiChatQuota === "function") loadAiChatQuota(false);
   }
-  if (view === "study-rooms") loadStudyRooms();
+  if (view === "study-rooms") loadStudyRooms(null, false);
   if (view !== "study-rooms" && typeof stopTrainAnimationLoop === "function") stopTrainAnimationLoop();
-  if (view === "kaiwa" && typeof loadKaiwaHub === "function") loadKaiwaHub();
+  if (view === "kaiwa" && typeof loadKaiwaHub === "function") loadKaiwaHub({ force: false });
   if (view === "mail" && typeof initMailComposerView === "function") initMailComposerView();
-  if (view === "nippo" && typeof loadNippoMonth === "function") loadNippoMonth();
-  if (view === "translation" && typeof loadTranslationMonth === "function") loadTranslationMonth();
+  if (view === "nippo" && typeof loadNippoMonth === "function") loadNippoMonth(false);
+  if (view === "translation" && typeof loadTranslationMonth === "function") loadTranslationMonth(false);
   if (view === "interview") {
     if (typeof loadInterviewAiStatus === "function") loadInterviewAiStatus();
-    if (typeof loadInterviewProgress === "function") loadInterviewProgress();
+    if (typeof loadInterviewProgress === "function") loadInterviewProgress(false);
   }
   if (view === "home") {
     if (typeof initHomeQuoteCard === "function") initHomeQuoteCard();
-    if (typeof refreshDashboardStats === "function") refreshDashboardStats({ triggerCelebration: false });
+    if (typeof refreshDashboardStats === "function") refreshDashboardStats({ triggerCelebration: false, force: false });
+    if (typeof loadLeaderboard === "function") loadLeaderboard(undefined, false);
   }
 }
 
 function showAuth() {
-  $("#auth-modal").hidden = false;
-  $("#auth-form [name='email']").focus();
+  const modal = $("#auth-modal");
+  if (!modal) return;
+  modal.hidden = false;
+  kotobaScrollLock.lock("auth-modal");
+  $("#auth-form [name='email']")?.focus();
 }
 
 function hideAuth() {
-  $("#auth-modal").hidden = true;
+  const modal = $("#auth-modal");
+  if (modal) modal.hidden = true;
+  kotobaScrollLock.unlock("auth-modal");
   if (!state.authenticated) {
     $("#landing-page").hidden = false;
     $(".app-shell").hidden = true;

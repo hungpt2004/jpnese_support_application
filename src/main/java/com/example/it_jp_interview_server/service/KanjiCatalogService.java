@@ -44,7 +44,7 @@ public class KanjiCatalogService {
     private static final Logger log = LoggerFactory.getLogger(KanjiCatalogService.class);
     private static final String SVG_SOURCE_KEY = "kanjivg-svg";
     private static final String JISHO_COMPOUNDS_SOURCE_KEY = "kanji-jisho-compounds";
-    private static final int MAX_SVG_CACHE = 600;
+    private static final int MAX_SVG_CACHE = 1500;
     private static final int MAX_COMPOUND_FALLBACK_CACHE = 300;
     private static final Pattern XML_PROLOG_OR_DOCTYPE = Pattern.compile("(?is)<\\?xml[^>]*\\?>|<!DOCTYPE[^\\[]*(?:\\[[^\\]]*\\])?>|<!--.*?-->");
     private static final Pattern DANGEROUS_SVG_TAGS = Pattern.compile("(?is)<script\\b[^>]*>.*?</script>");
@@ -201,12 +201,13 @@ public class KanjiCatalogService {
         List<Map<String, Object>> compounds = new ArrayList<>();
         Set<String> seenWords = new LinkedHashSet<>();
 
-        // Track user's saved vocabulary words for "Đã có trong sổ từ" badge
+        // Track user's saved vocabulary words matching this Kanji via targeted query (avoids loading all user vocab rows!)
         Set<String> userSavedWords = new LinkedHashSet<>();
         List<Map<String, Object>> userMatchingWords = new ArrayList<>();
         if (userId != null) {
-            List<VocabularyEntry> allUserVocab = vocabularyRepository.findAllByUserIdOrderByCreatedAtDesc(userId);
-            for (VocabularyEntry ve : allUserVocab) {
+            List<VocabularyEntry> matchingUserVocab = vocabularyRepository
+                    .findTop20ByUserIdAndJapaneseContainingOrderByCreatedAtDesc(userId, ch);
+            for (VocabularyEntry ve : matchingUserVocab) {
                 String jp = ve.getJapanese() == null ? "" : ve.getJapanese().trim();
                 if (!jp.isEmpty() && jp.contains(ch)) {
                     userSavedWords.add(jp);
@@ -263,6 +264,18 @@ public class KanjiCatalogService {
 
         detail.put("compounds", compounds);
         return detail;
+    }
+
+    public Map<String, Map<String, Object>> getKanjiBatchDetails(List<String> chars, Long userId) {
+        Map<String, Map<String, Object>> out = new LinkedHashMap<>();
+        if (chars == null || chars.isEmpty()) return out;
+        int limit = Math.min(chars.size(), 12);
+        for (int i = 0; i < limit; i++) {
+            String single = extractSingleCharacter(chars.get(i));
+            if (single.isEmpty() || !isValidKanjiChar(single) || out.containsKey(single)) continue;
+            out.put(single, getKanjiDetail(single, userId));
+        }
+        return out;
     }
 
     public SvgResult getKanjiVgSvg(String rawKanji) {

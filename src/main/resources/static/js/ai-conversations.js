@@ -1,3 +1,14 @@
+let _aiConversationsLoaded = false;
+let _aiConversationsCache = [];
+let _aiConversationsInFlight = null;
+
+function resetAiConversationsCache() {
+  _aiConversationsLoaded = false;
+  _aiConversationsCache = [];
+  _aiConversationsInFlight = null;
+}
+window.resetAiConversationsCache = resetAiConversationsCache;
+
 function buildAiConversationListHtml(conversations) {
   if (!conversations.length) {
     return `<p class="ai-history-empty">Các cuộc trò chuyện của bạn sẽ hiện ở đây.</p>`;
@@ -19,21 +30,34 @@ function renderAiConversationList(conversations) {
   if (widgetList) widgetList.innerHTML = html;
 }
 
-async function loadAiConversations() {
-  try {
-    const conversations = await api("/api/ai/conversations");
-    renderAiConversationList(conversations);
-    const active = conversations.find((conversation) => conversation.id === state.aiConversationId);
-    if (active && typeof syncAiTitleDisplays === "function") {
-      syncAiTitleDisplays(active.title);
-    } else if (active && $("#ai-current-title")) {
-      $("#ai-current-title").textContent = active.title;
-    }
-    return conversations;
-  } catch (error) {
-    toast(error.message, "error");
-    return [];
+async function loadAiConversations(force = false) {
+  if (!state.authenticated) return [];
+  if (!force && _aiConversationsLoaded) {
+    renderAiConversationList(_aiConversationsCache);
+    return _aiConversationsCache;
   }
+  if (_aiConversationsInFlight) return _aiConversationsInFlight;
+  _aiConversationsInFlight = (async () => {
+    try {
+      const conversations = await api("/api/ai/conversations");
+      _aiConversationsCache = Array.isArray(conversations) ? conversations : [];
+      _aiConversationsLoaded = true;
+      renderAiConversationList(_aiConversationsCache);
+      const active = _aiConversationsCache.find((conversation) => conversation.id === state.aiConversationId);
+      if (active && typeof syncAiTitleDisplays === "function") {
+        syncAiTitleDisplays(active.title);
+      } else if (active && $("#ai-current-title")) {
+        $("#ai-current-title").textContent = active.title;
+      }
+      return _aiConversationsCache;
+    } catch (error) {
+      toast(error.message, "error");
+      return [];
+    } finally {
+      _aiConversationsInFlight = null;
+    }
+  })();
+  return _aiConversationsInFlight;
 }
 
 async function createAiConversation(triggerBtn = $("#ai-new-chat")) {
@@ -41,7 +65,7 @@ async function createAiConversation(triggerBtn = $("#ai-new-chat")) {
     try {
       const conversation = await api("/api/ai/conversations", { method: "POST", body: "{}" });
       resetAiChat(conversation.id, conversation.title);
-      await loadAiConversations();
+      await loadAiConversations(true);
       (typeof aiWidgetState !== "undefined" && aiWidgetState.open ? $("#ai-widget-input") : $("#ai-chat-input"))?.focus();
       return conversation;
     } catch (error) {
@@ -59,7 +83,7 @@ async function openAiConversation(conversationId, triggerBtn = null) {
     try {
       const conversation = await api(`/api/ai/conversations/${conversationId}`);
       resetAiChat(conversation.id, conversation.title, conversation.messages);
-      await loadAiConversations();
+      renderAiConversationList(_aiConversationsCache);
     } catch (error) {
       toast(error.message, "error");
     } finally {
@@ -75,7 +99,7 @@ async function deleteAiConversation(conversationId, triggerBtn = null) {
     try {
       await api(`/api/ai/conversations/${conversationId}`, { method: "DELETE" });
       if (state.aiConversationId === conversationId) resetAiChat(null);
-      await loadAiConversations();
+      await loadAiConversations(true);
     } catch (error) {
       toast(error.message, "error");
     }

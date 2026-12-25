@@ -253,12 +253,26 @@
         book.unlearnedCount = res.unlearnedCount;
         book.masteryPercent = res.masteryPercent;
       }
+      if (typeof res.pointsBalance === "number") {
+        if ($("#topbar-points-value")) $("#topbar-points-value").textContent = String(res.pointsBalance);
+        if ($("#home-points-balance")) $("#home-points-balance").textContent = String(res.pointsBalance);
+        if ($("#rewards-tab-points")) $("#rewards-tab-points").textContent = String(res.pointsBalance);
+        if ($("#game-reward-points")) $("#game-reward-points").textContent = `🪙 ${res.pointsBalance}`;
+      }
+      const earnedCoins = Number(res.pointsEarned) || 0;
+      if (earnedCoins > 0) {
+        window.markRewardsDirty?.();
+      }
       if (typeof renderVocabularyBooks === "function") renderVocabularyBooks();
       if (typeof updateSrsMasteryBar === "function") updateSrsMasteryBar();
       window.refreshDashboardStats?.({ triggerCelebration: true });
       if (!opts.silent) {
         const label = normalized === "AGAIN" ? "Lại" : normalized === "HARD" ? "Khó" : normalized === "EASY" ? "Dễ" : "Tốt";
-        toast(`Anki · ${label}: hẹn ôn lại sau ${res.nextIntervalLabel}`, "info", 2100);
+        if (earnedCoins > 0) {
+          toast(`Anki · ${label}: ôn lại sau ${res.nextIntervalLabel} · 🪙 +${earnedCoins} xu!`, "reward", 2500);
+        } else {
+          toast(`Anki · ${label}: hẹn ôn lại sau ${res.nextIntervalLabel}`, "info", 2100);
+        }
       }
       return res;
     } catch (error) {

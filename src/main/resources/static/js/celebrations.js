@@ -11,6 +11,8 @@
   let currentStreakDays = 0;
   let knownRankLevel = 0;
   let knownRankSnapshot = null;
+  let dashboardLoaded = false;
+  let dashboardDirty = false;
   let dashboardRefreshInFlight = null;
   let celebrationQueue = [];
   let activeCelebrationType = null;
@@ -85,6 +87,7 @@
     const backdrop = $("#celebration-modal-backdrop");
     if (!backdrop) return;
     backdrop.hidden = true;
+    window.kotobaScrollLock?.unlock("celebration-modal");
     const layer = $("#cel-confetti-layer");
     if (layer) layer.innerHTML = "";
     activeCelebrationType = null;
@@ -103,6 +106,7 @@
     activeCelebrationType = type;
     renderer(backdrop, $("#cel-dialog"));
     backdrop.hidden = false;
+    window.kotobaScrollLock?.lock("celebration-modal");
   }
 
   function showStreakFlameCelebration({
@@ -311,6 +315,9 @@
     if (typeof window.renderRankProfileCard === "function") {
       window.renderRankProfileCard(nextRankInfo, dashboard.name, dashboard.streak, dashboard.avatarUrl ?? state.avatarUrl);
     }
+    if (typeof window.loadLeaderboard === "function" && $("#view-home")?.classList.contains("active")) {
+      window.loadLeaderboard(undefined, false);
+    }
 
     currentStreakDays = Number(dashboard.streak?.currentStreak) || 0;
     if ($("#home-streak-pill")) $("#home-streak-pill").textContent = currentStreakDays;
@@ -319,6 +326,8 @@
       knownRankLevel = nextLevel;
       knownRankSnapshot = nextRankInfo;
     }
+    dashboardLoaded = true;
+    dashboardDirty = false;
 
     if (triggerCelebration && prevLevel > 0 && nextLevel > prevLevel) {
       showRankUpCelebration(prevSnapshot, nextRankInfo);
@@ -327,8 +336,9 @@
     }
   }
 
-  async function refreshDashboardStats({ triggerCelebration = true } = {}) {
+  async function refreshDashboardStats({ triggerCelebration = true, force = true } = {}) {
     if (!state.authenticated) return null;
+    if (!force && dashboardLoaded && !dashboardDirty) return null;
     if (dashboardRefreshInFlight) return dashboardRefreshInFlight;
     dashboardRefreshInFlight = (async () => {
       try {
@@ -344,16 +354,23 @@
     return dashboardRefreshInFlight;
   }
 
+  function markDashboardDirty() {
+    dashboardDirty = true;
+  }
+
   function resetCelebrationTracking() {
     currentStreakDays = 0;
     knownRankLevel = 0;
     knownRankSnapshot = null;
+    dashboardLoaded = false;
+    dashboardDirty = false;
     celebrationQueue = [];
     closeActiveCelebration();
   }
 
   window.syncDashboardState = syncDashboardState;
   window.refreshDashboardStats = refreshDashboardStats;
+  window.markDashboardDirty = markDashboardDirty;
   window.showStreakFlameCelebration = showStreakFlameCelebration;
   window.showQuizCompletionCelebration = showQuizCompletionCelebration;
   window.showRankUpCelebration = showRankUpCelebration;

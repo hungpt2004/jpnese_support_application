@@ -110,7 +110,7 @@ async function saveSelectedWord() {
         })
       });
       toast(`Đã thêm “${word}” vào sổ “${setName}”.`, "success");
-      await loadVocabulary();
+      await loadVocabulary(true);
       savedOk = true;
     } catch (error) {
       toast(error.message, "error");

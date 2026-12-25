@@ -127,12 +127,14 @@
     syncProfileAvatarPreview(state.name, state.avatarUrl);
     hideAvatarUploadProgress();
     modal.hidden = false;
+    window.kotobaScrollLock?.lock("profile-modal");
     nameInput?.focus();
   }
 
   function hideProfileModal() {
     const modal = $("#profile-modal");
     if (modal) modal.hidden = true;
+    window.kotobaScrollLock?.unlock("profile-modal");
   }
 
   function syncProfileAvatarPreview(displayName, avatarUrl) {

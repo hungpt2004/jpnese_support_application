@@ -4,6 +4,7 @@ import com.example.it_jp_interview_server.model.InterviewPracticeRecord;
 import com.example.it_jp_interview_server.repository.InterviewPracticeRecordRepository;
 import com.example.it_jp_interview_server.service.InterviewQuestionService;
 import com.example.it_jp_interview_server.service.OpenAiService;
+import com.example.it_jp_interview_server.service.RewardService;
 import com.example.it_jp_interview_server.service.SessionUserService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -32,16 +34,22 @@ public class InterviewController extends ApiControllerSupport {
     private final OpenAiService openAiService;
     private final InterviewQuestionService questionCatalog;
     private final InterviewPracticeRecordRepository practiceRecordRepository;
+    private final RewardService rewardService;
+    private final ObjectMapper objectMapper;
 
     public InterviewController(
             SessionUserService sessionUserService,
             OpenAiService openAiService,
             InterviewQuestionService questionCatalog,
-            InterviewPracticeRecordRepository practiceRecordRepository) {
+            InterviewPracticeRecordRepository practiceRecordRepository,
+            RewardService rewardService,
+            ObjectMapper objectMapper) {
         super(sessionUserService);
         this.openAiService = openAiService;
         this.questionCatalog = questionCatalog;
         this.practiceRecordRepository = practiceRecordRepository;
+        this.rewardService = rewardService;
+        this.objectMapper = objectMapper;
     }
 
     @GetMapping("/api/interview/ai-status")
@@ -111,7 +119,6 @@ public class InterviewController extends ApiControllerSupport {
 
         try {
             Map<String, Object> generated = openAiService.generateInterviewAnswer(question, category, experience, level, tone, model);
-            markQuestionPracticed(userId, question, category, null);
             return ResponseEntity.ok(generated);
         } catch (IllegalStateException ex) {
             return error(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage());
@@ -125,7 +132,7 @@ public class InterviewController extends ApiControllerSupport {
     public ResponseEntity<?> evaluateInterviewAnswer(
             @RequestBody Map<String, String> body,
             HttpServletRequest request) {
-        Long userId = requireUser(request).getId();
+        requireUser(request);
         if (body == null) {
             return error(HttpStatus.BAD_REQUEST, "Thông tin đánh giá không hợp lệ.");
         }
@@ -145,8 +152,6 @@ public class InterviewController extends ApiControllerSupport {
 
         try {
             Map<String, Object> evaluated = openAiService.evaluateInterviewAnswer(question, category, userAnswer, level, model);
-            Integer score = evaluated.get("score") instanceof Number n ? n.intValue() : null;
-            markQuestionPracticed(userId, question, category, score);
             return ResponseEntity.ok(evaluated);
         } catch (IllegalStateException ex) {
             return error(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage());
@@ -154,6 +159,72 @@ public class InterviewController extends ApiControllerSupport {
             log.error("OpenAI interview evaluation failed", ex);
             return error(HttpStatus.BAD_GATEWAY, "AI chưa đánh giá được câu trả lời. Vui lòng thử lại.");
         }
+    }
+
+    @PostMapping("/api/interview/save-answer")
+    public ResponseEntity<?> saveInterviewAnswer(
+            @RequestBody Map<String, Object> body,
+            HttpServletRequest request) {
+        Long userId = requireUser(request).getId();
+        if (body == null) {
+            return error(HttpStatus.BAD_REQUEST, "Dữ liệu lưu câu trả lời không hợp lệ.");
+        }
+        String question = strVal(body.get("question")).trim();
+        String category = strVal(body.get("category")).trim();
+        String answerJapanese = strVal(body.get("answerJapanese")).trim();
+        String answerReading = strVal(body.get("answerReading")).trim();
+        String answerVietnamese = strVal(body.get("answerVietnamese")).trim();
+        String source = strVal(body.get("source")).trim().toUpperCase();
+        if (!Set.of("USER", "AI_EDITED", "AI_GENERATED", "MANUAL").contains(source)) {
+            source = "USER";
+        }
+        if (question.isBlank() || question.length() > 500 || category.length() > 80) {
+            return error(HttpStatus.BAD_REQUEST, "Câu hỏi hoặc chủ đề không hợp lệ.");
+        }
+        if (answerJapanese.isBlank() || answerJapanese.length() > 4000) {
+            return error(HttpStatus.BAD_REQUEST, "Hãy nhập câu trả lời tiếng Nhật (tối đa 4.000 ký tự) trước khi lưu.");
+        }
+
+        final Integer resolvedScore = (body.get("score") instanceof Number n)
+                ? Math.max(0, Math.min(100, n.intValue()))
+                : null;
+        String feedbackJson = null;
+        if (body.get("feedback") instanceof Map<?, ?> fbMap && !fbMap.isEmpty()) {
+            try {
+                feedbackJson = objectMapper.writeValueAsString(fbMap);
+            } catch (Exception ignored) {
+                feedbackJson = null;
+            }
+        }
+
+        InterviewPracticeRecord record = practiceRecordRepository.findByUserIdAndQuestionText(userId, question)
+                .orElseGet(() -> new InterviewPracticeRecord(userId, question, limit(category, 80), resolvedScore));
+        if (!category.isBlank()) {
+            record.setCategory(limit(category, 80));
+        }
+        record.setSavedAnswerJapanese(answerJapanese);
+        record.setSavedAnswerReading(answerReading.isBlank() ? null : limit(answerReading, 4000));
+        record.setSavedAnswerVietnamese(answerVietnamese.isBlank() ? null : limit(answerVietnamese, 4000));
+        record.setAnswerSource(source);
+        if (resolvedScore != null) {
+            record.setLastScore(resolvedScore);
+        }
+        if (feedbackJson != null) {
+            record.setSavedFeedbackJson(feedbackJson);
+        }
+        Instant now = Instant.now();
+        record.setPracticedAt(now);
+        record.setUpdatedAt(now);
+        record = practiceRecordRepository.save(record);
+
+        Map<String, Object> reward = rewardService.awardInterviewAnswerSavedPoints(userId, question, answerJapanese.length());
+
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("saved", toSavedAnswerMap(record));
+        response.put("progress", buildProgressPayload(userId));
+        response.put("pointsEarned", reward.getOrDefault("pointsEarned", 0));
+        response.put("pointsBalance", reward.getOrDefault("pointsBalance", 0));
+        return ResponseEntity.ok(response);
     }
 
     @GetMapping("/api/questions")
@@ -191,9 +262,17 @@ public class InterviewController extends ApiControllerSupport {
 
     private Map<String, Object> buildProgressPayload(Long userId) {
         List<Map<String, String>> allQuestions = questionCatalog.getQuestions(null);
-        Set<String> completedSet = practiceRecordRepository.findAllByUserId(userId).stream()
+        List<InterviewPracticeRecord> records = practiceRecordRepository.findAllByUserId(userId);
+        Set<String> completedSet = records.stream()
                 .map(InterviewPracticeRecord::getQuestionText)
                 .collect(Collectors.toSet());
+
+        Map<String, Map<String, Object>> savedAnswers = new LinkedHashMap<>();
+        for (InterviewPracticeRecord rec : records) {
+            if (rec.getSavedAnswerJapanese() != null && !rec.getSavedAnswerJapanese().isBlank()) {
+                savedAnswers.put(rec.getQuestionText(), toSavedAnswerMap(rec));
+            }
+        }
 
         List<String> matchedCompleted = allQuestions.stream()
                 .map(q -> q.get("japanese"))
@@ -228,7 +307,39 @@ public class InterviewController extends ApiControllerSupport {
         payload.put("overallPercent", overallPercent);
         payload.put("stepPercent", stepPercent);
         payload.put("completedQuestions", matchedCompleted);
+        payload.put("savedAnswers", savedAnswers);
         payload.put("byCategory", byCategory);
         return payload;
+    }
+
+    private Map<String, Object> toSavedAnswerMap(InterviewPracticeRecord rec) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("question", rec.getQuestionText());
+        m.put("category", rec.getCategory() == null ? "" : rec.getCategory());
+        m.put("answerJapanese", rec.getSavedAnswerJapanese() == null ? "" : rec.getSavedAnswerJapanese());
+        m.put("answerReading", rec.getSavedAnswerReading() == null ? "" : rec.getSavedAnswerReading());
+        m.put("answerVietnamese", rec.getSavedAnswerVietnamese() == null ? "" : rec.getSavedAnswerVietnamese());
+        m.put("answerSource", rec.getAnswerSource() == null ? "USER" : rec.getAnswerSource());
+        m.put("lastScore", rec.getLastScore());
+        m.put("practicedAt", rec.getPracticedAt() == null ? "" : rec.getPracticedAt().toString());
+        m.put("updatedAt", rec.getUpdatedAt() != null
+                ? rec.getUpdatedAt().toString()
+                : (rec.getPracticedAt() == null ? "" : rec.getPracticedAt().toString()));
+        Map<String, Object> feedbackMap = null;
+        if (rec.getSavedFeedbackJson() != null && !rec.getSavedFeedbackJson().isBlank()) {
+            try {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> parsed = objectMapper.readValue(rec.getSavedFeedbackJson(), Map.class);
+                feedbackMap = parsed;
+            } catch (Exception ignored) {
+                feedbackMap = null;
+            }
+        }
+        m.put("feedback", feedbackMap);
+        return m;
+    }
+
+    private static String strVal(Object raw) {
+        return raw == null ? "" : String.valueOf(raw);
     }
 }

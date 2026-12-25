@@ -170,11 +170,14 @@ function bindKaiwaEvents() {
   $("#kaiwa-start-match-btn")?.addEventListener("click", startRandomKaiwaMatch);
   $("#kaiwa-cancel-match-btn")?.addEventListener("click", cancelRandomKaiwaMatch);
   $("#kaiwa-cancel-wait-btn")?.addEventListener("click", cancelWaitingApproval);
-  $("#kaiwa-refresh-rooms")?.addEventListener("click", (e) => loadKaiwaHub({ triggerBtn: e.currentTarget }));
+  $("#kaiwa-refresh-rooms")?.addEventListener("click", (e) => loadKaiwaHub({ triggerBtn: e.currentTarget, force: true }));
   $("#kaiwa-convert-pts-btn")?.addEventListener("click", convertRewardPointsToKaiwaCoins);
   $("#kaiwa-create-room-form")?.addEventListener("submit", createGroupKaiwaRoom);
   $("#kaiwa-join-code-form")?.addEventListener("submit", joinKaiwaRoomByCode);
-  $("#kaiwa-book-close")?.addEventListener("click", () => { $("#kaiwa-book-modal").hidden = true; });
+  $("#kaiwa-book-close")?.addEventListener("click", () => {
+    $("#kaiwa-book-modal").hidden = true;
+    window.kotobaScrollLock?.unlock("kaiwa-book-modal");
+  });
   $("#kaiwa-book-duration")?.addEventListener("change", updateBookingTotalText);
   $("#kaiwa-book-form")?.addEventListener("submit", submitCelebrityBooking);
 
@@ -497,10 +500,19 @@ async function ensureRtcConfig() {
   return kaiwaState.rtcConfig;
 }
 
+function resetKaiwaUi() {
+  kaiwaState.hub = null;
+  window.kotobaScrollLock?.unlock("kaiwa-book-modal");
+}
+window.resetKaiwaUi = resetKaiwaUi;
+
 async function loadKaiwaHub(opts = {}) {
   if (!state.authenticated) return;
   window.kotobaRealtime?.connect();
-  const { background = false, triggerBtn = null } = opts;
+  const { background = false, triggerBtn = null, force = false } = opts;
+  if (!force && !background && !triggerBtn && kaiwaState.hub) {
+    return kaiwaState.hub;
+  }
   const roomsEl = $("#kaiwa-rooms-list");
   if (!background) setBoxLoading(roomsEl, true);
   await withButtonLoading(triggerBtn, "Đang làm mới…", async () => {
@@ -514,6 +526,7 @@ async function loadKaiwaHub(opts = {}) {
       if (!background) setBoxLoading(roomsEl, false);
     }
   });
+  return kaiwaState.hub;
 }
 
 function renderKaiwaHub(hub) {
@@ -850,8 +863,8 @@ async function convertRewardPointsToKaiwaCoins() {
     try {
       await api("/api/kaiwa/wallet/convert-points", { method: "POST", body: JSON.stringify({ points: 50 }) });
       toast(`🪙 Đã đổi 50 điểm từ vựng → +50 Xu Kaiwa!`, "reward");
-      if (typeof loadRewardsSummary === "function") loadRewardsSummary();
-      await loadKaiwaHub({ background: true });
+      if (typeof loadRewardsSummary === "function") loadRewardsSummary(true);
+      await loadKaiwaHub({ background: true, force: true });
     } catch (error) {
       toast(error.message, "error");
     }
@@ -873,6 +886,7 @@ function openCelebrityBookModal(code) {
   $("#kaiwa-book-topic").value = celeb.specialty;
   updateBookingTotalText();
   $("#kaiwa-book-modal").hidden = false;
+  window.kotobaScrollLock?.lock("kaiwa-book-modal");
 }
 
 function updateBookingTotalText() {
@@ -895,6 +909,7 @@ async function submitCelebrityBooking(event) {
     try {
       const res = await api("/api/kaiwa/celebrities/book", { method: "POST", body: JSON.stringify(payload) });
       $("#kaiwa-book-modal").hidden = true;
+      window.kotobaScrollLock?.unlock("kaiwa-book-modal");
       toast(`⭐ Đặt lịch thành công (-${res.booking.feeCoins} Xu)! Đang kết nối cuộc gọi VIP…`, "reward");
       await enterKaiwaCallRoom(res.room, res.room.myUserId);
     } catch (error) {
@@ -2771,7 +2786,7 @@ async function saveQuickKaiwaVocab(event) {
       });
       form.reset();
       toast(`Đã lưu “${japanese}” vào sổ “Kaiwa Notes”!`, "success");
-      if (typeof loadVocabulary === "function") loadVocabulary();
+      if (typeof loadVocabulary === "function") loadVocabulary(true);
     } catch (error) {
       toast(error.message, "error");
     }

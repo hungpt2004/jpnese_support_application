@@ -1191,7 +1191,19 @@ function updateStudyRoomLiveClock() {
   }).format(new Date())}`;
 }
 
-async function loadStudyRooms(triggerBtn = null) {
+let _studyRoomsLoaded = false;
+let _studyRoomsCache = [];
+
+function resetStudyRoomsUi() {
+  _studyRoomsLoaded = false;
+  _studyRoomsCache = [];
+}
+window.resetStudyRoomsUi = resetStudyRoomsUi;
+
+async function loadStudyRooms(triggerBtn = null, force = false) {
+  if (!force && !triggerBtn && _studyRoomsLoaded) {
+    return _studyRoomsCache;
+  }
   const listEl = $("#study-room-list");
   const showInline = listEl && !listEl.children.length;
   if (showInline && typeof inlineLoadingMarkup === "function") {
@@ -1201,7 +1213,9 @@ async function loadStudyRooms(triggerBtn = null) {
   await withButtonLoading(triggerBtn, "Đang làm mới…", async () => {
     try {
       const rooms = await api("/api/study/rooms");
-      $("#study-room-list").innerHTML = rooms.map((room) => {
+      _studyRoomsCache = Array.isArray(rooms) ? rooms : [];
+      _studyRoomsLoaded = true;
+      $("#study-room-list").innerHTML = _studyRoomsCache.map((room) => {
         const country = room.mapCountry || "JP";
         const origin = stationById(country, room.originStation || (country === "VN" ? "hanoi" : "tokyo"));
         const dest = stationById(country, room.destinationStation || (country === "VN" ? "saigon" : "osaka"));
@@ -1216,13 +1230,14 @@ async function loadStudyRooms(triggerBtn = null) {
             <button type="button" class="button button-primary" data-join-study-room="${room.id}">Lên tàu →</button>
           </article>`;
       }).join("");
-      $("#study-room-empty").hidden = rooms.length > 0;
+      $("#study-room-empty").hidden = _studyRoomsCache.length > 0;
     } catch (error) {
       toast(error.message, "error");
     } finally {
       setBoxLoading(listEl, false);
     }
   });
+  return _studyRoomsCache;
 }
 
 async function createStudyRoom(event) {
@@ -1238,6 +1253,7 @@ async function createStudyRoom(event) {
   await withButtonLoading(submitBtn, "Đang tạo phòng…", async () => {
     try {
       const room = await api("/api/study/rooms", { method: "POST", body: JSON.stringify(values) });
+      _studyRoomsLoaded = false;
       await joinStudyRoom(room.id);
       formEl.reset();
       setCreateMapCountry(studyExtras.createCountry);
@@ -1484,5 +1500,5 @@ async function showStudyRoomLobby() {
   $("#study-room-live-time").textContent = "--:--:--";
   $("#study-room-detail").hidden = true;
   $("#study-room-lobby").hidden = false;
-  await loadStudyRooms();
+  await loadStudyRooms(null, true);
 }

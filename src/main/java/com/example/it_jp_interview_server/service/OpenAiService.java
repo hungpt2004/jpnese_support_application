@@ -137,13 +137,13 @@ public class OpenAiService {
         ExecutionResult execution = completeWithProvider(requestedModel, systemPrompt, userPrompt, 1200);
         JsonNode data = parseJsonObject(execution.content());
 
-        String answerJapanese = data.path("answerJapanese").asString("");
-        String answerVietnamese = data.path("answerVietnamese").asString("");
-        String reason = data.path("reason").asString("");
-        String handling = data.path("handling").asString("");
-        String story = data.path("story").asString("");
-        if (answerJapanese.isBlank() || answerVietnamese.isBlank() || reason.isBlank() || handling.isBlank() || story.isBlank()) {
-            throw new IllegalStateException("Cohere AI trả về câu trả lời thiếu nội dung. Vui lòng thử lại.");
+        String answerJapanese = data.path("answerJapanese").asString("").trim();
+        String answerVietnamese = data.path("answerVietnamese").asString("").trim();
+        String reason = data.path("reason").asString("").trim();
+        String handling = data.path("handling").asString("").trim();
+        String story = data.path("story").asString("").trim();
+        if (answerJapanese.isBlank()) {
+            throw new IllegalStateException("Cohere AI trả về câu trả lời trống. Vui lòng thử lại.");
         }
 
         Map<String, Object> result = new LinkedHashMap<>();
@@ -190,16 +190,22 @@ public class OpenAiService {
         ExecutionResult execution = completeWithProvider(requestedModel, systemPrompt, userPrompt, 1000);
         JsonNode data = parseJsonObject(execution.content());
         int score = Math.max(0, Math.min(100, data.path("score").asInt(70)));
-        String naturalJa = data.path("naturalVersionJa").asString("");
-        if (naturalJa.isBlank()) {
+        String strengths = data.path("strengths").asString("").trim();
+        String improvements = data.path("improvements").asString("").trim();
+        String keigoFeedback = data.path("keigoFeedback").asString("").trim();
+        String naturalJa = data.path("naturalVersionJa").asString("").trim();
+        if (naturalJa.isBlank() && strengths.isBlank() && improvements.isBlank()) {
             throw new IllegalStateException("AI chưa tạo được bản đánh giá hoàn chỉnh. Vui lòng thử lại.");
+        }
+        if (naturalJa.isBlank()) {
+            naturalJa = userAnswer;
         }
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("score", score);
-        result.put("strengths", data.path("strengths").asString(""));
-        result.put("improvements", data.path("improvements").asString(""));
-        result.put("keigoFeedback", data.path("keigoFeedback").asString(""));
+        result.put("strengths", strengths);
+        result.put("improvements", improvements);
+        result.put("keigoFeedback", keigoFeedback);
         result.put("naturalVersionJa", naturalJa);
         result.put("naturalVersionReading", data.path("naturalVersionReading").asString(""));
         result.put("naturalVersionVi", data.path("naturalVersionVi").asString(""));

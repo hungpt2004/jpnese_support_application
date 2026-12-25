@@ -1,7 +1,15 @@
 let _vocabInFlight = null;
-let _vocabLastLoadedAt = 0;
-const VOCAB_CACHE_TTL_MS = 10000;
+let _vocabLoaded = false;
 const VOCAB_ACTIVE_BOOK_STORAGE_KEY = "kotoba_active_vocab_book_v1";
+
+function resetVocabularyCache() {
+  _vocabLoaded = false;
+  _vocabInFlight = null;
+  window.kotobaScrollLock?.unlock("vocab-book-edit");
+  window.kotobaScrollLock?.unlock("vocab-entry-edit");
+  window.kotobaScrollLock?.unlock("fc-fullscreen");
+}
+window.resetVocabularyCache = resetVocabularyCache;
 
 function loadSavedActiveVocabBook() {
   try {
@@ -57,11 +65,12 @@ window.kotobaSetActiveVocabBook = setActiveVocabBook;
 
 async function loadVocabulary(force = false) {
   if (!state.authenticated) return;
-  if (!force && _vocabLastLoadedAt > 0 && (Date.now() - _vocabLastLoadedAt) < VOCAB_CACHE_TTL_MS
-      && Array.isArray(state.vocabulary) && Array.isArray(state.vocabularyBooks) && state.vocabularyBooks.length > 0
-      && fcProgress.loadedFromServer) {
-    renderVocabulary();
-    renderVocabularyBooks();
+  if (!force && _vocabLoaded && fcProgress.loadedFromServer) {
+    const listEl = $("#vocab-list");
+    if (listEl && !listEl.children.length && state.vocabulary.length) {
+      renderVocabulary();
+      renderVocabularyBooks();
+    }
     return;
   }
   if (_vocabInFlight) return _vocabInFlight;
@@ -80,7 +89,7 @@ async function loadVocabulary(force = false) {
       ]);
       state.vocabulary = entries;
       state.vocabularyBooks = books;
-      _vocabLastLoadedAt = Date.now();
+      _vocabLoaded = true;
       mergeFlashcardProgress(progressRes?.progressByBook || null);
 
       // Restore unified saved book context across all vocabulary tabs
@@ -447,6 +456,17 @@ async function updateVocabularyMastery(entryId, masteryStatus) {
       book.masteryPercent = res.masteryPercent;
     }
     renderVocabulary();
+    if (typeof res.pointsBalance === "number") {
+      if ($("#topbar-points-value")) $("#topbar-points-value").textContent = String(res.pointsBalance);
+      if ($("#home-points-balance")) $("#home-points-balance").textContent = String(res.pointsBalance);
+      if ($("#rewards-tab-points")) $("#rewards-tab-points").textContent = String(res.pointsBalance);
+      if ($("#game-reward-points")) $("#game-reward-points").textContent = `🪙 ${res.pointsBalance}`;
+    }
+    const earnedCoins = Number(res.pointsEarned) || 0;
+    if (earnedCoins > 0) {
+      window.markRewardsDirty?.();
+      toast(`🪙 +${earnedCoins} xu · Đã thuộc từ mới!`, "reward", 2200);
+    }
     renderVocabularyBooks();
     if (typeof updateSrsMasteryBar === "function") updateSrsMasteryBar();
     window.refreshDashboardStats?.({ triggerCelebration: true });
@@ -513,6 +533,7 @@ async function updateBookVisibility(event) {
         method: "POST",
         body: JSON.stringify({ isPublic: !wasPublic })
       });
+      window.invalidateCommunityBooksCache?.();
       await loadVocabulary(true);
       toast(wasPublic ? "Sổ từ đã chuyển sang riêng tư." : "Sổ từ đã được chia sẻ công khai.", "success");
     } catch (error) {
@@ -543,6 +564,7 @@ async function deleteVocabularyBook(event) {
         saveActiveVocabBook("");
       }
       state.vocabPage = 1;
+      window.invalidateCommunityBooksCache?.();
       await loadVocabulary(true);
       toast("Đã xóa sổ từ và các từ vựng trong sổ.", "success");
     } catch (error) {
@@ -2146,33 +2168,88 @@ function bindFlashcardSwipeGesture() {
 
     fcSwipe.dragging = true;
     fcSwipe.pointerId = e.pointerId;
+    fcSwipe.pointerType = e.pointerType || "mouse";
+    fcSwipe.gestureLock = fcSwipe.pointerType === "mouse" ? "horizontal" : null;
+    fcSwipe.captured = false;
     fcSwipe.startX = e.clientX;
     fcSwipe.startY = e.clientY;
     fcSwipe.startTs = performance.now();
     fcSwipe.dx = 0;
     fcSwipe.dy = 0;
-    card.classList.add("is-dragging");
-    try { card.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    if (fcSwipe.pointerType === "mouse") {
+      card.classList.add("is-dragging");
+      try {
+        card.setPointerCapture(e.pointerId);
+        fcSwipe.captured = true;
+      } catch { /* ignore */ }
+    }
   });
 
   card.addEventListener("pointermove", (e) => {
     if (!fcSwipe.dragging || e.pointerId !== fcSwipe.pointerId) return;
     fcSwipe.dx = e.clientX - fcSwipe.startX;
     fcSwipe.dy = e.clientY - fcSwipe.startY;
+
+    if (fcSwipe.gestureLock === null) {
+      const absX = Math.abs(fcSwipe.dx);
+      const absY = Math.abs(fcSwipe.dy);
+      if (absY > 10 && absY > absX * 1.15) {
+        // Yield immediately to native vertical page scrolling on touch devices
+        fcSwipe.gestureLock = "vertical";
+        fcSwipe.dragging = false;
+        card.classList.remove("is-dragging");
+        card.style.transform = "";
+        clearFeedback();
+        return;
+      }
+      if (absX > 10 && absX > absY * 1.15) {
+        fcSwipe.gestureLock = "horizontal";
+        card.classList.add("is-dragging");
+        try {
+          card.setPointerCapture(e.pointerId);
+          fcSwipe.captured = true;
+        } catch { /* ignore */ }
+      } else {
+        return;
+      }
+    }
+
     if (!fcSwipe.rafId) {
       fcSwipe.rafId = requestAnimationFrame(paintDragFrame);
     }
   });
 
-  const endDrag = (e) => {
+  const cancelDrag = (e) => {
     if (!fcSwipe.dragging || e.pointerId !== fcSwipe.pointerId) return;
     fcSwipe.dragging = false;
+    fcSwipe.gestureLock = null;
     if (fcSwipe.rafId) {
       cancelAnimationFrame(fcSwipe.rafId);
       fcSwipe.rafId = null;
     }
     card.classList.remove("is-dragging");
-    try { card.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+    if (fcSwipe.captured) {
+      try { card.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+      fcSwipe.captured = false;
+    }
+    card.style.transform = "";
+    clearFeedback();
+  };
+
+  const endDrag = (e) => {
+    if (!fcSwipe.dragging || e.pointerId !== fcSwipe.pointerId) return;
+    const locked = fcSwipe.gestureLock;
+    fcSwipe.dragging = false;
+    fcSwipe.gestureLock = null;
+    if (fcSwipe.rafId) {
+      cancelAnimationFrame(fcSwipe.rafId);
+      fcSwipe.rafId = null;
+    }
+    card.classList.remove("is-dragging");
+    if (fcSwipe.captured) {
+      try { card.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+      fcSwipe.captured = false;
+    }
 
     const dx = fcSwipe.dx;
     const dy = fcSwipe.dy;
@@ -2187,9 +2264,15 @@ function bindFlashcardSwipeGesture() {
       return;
     }
 
+    if (locked !== "horizontal") {
+      card.style.transform = "";
+      clearFeedback();
+      return;
+    }
+
     const intent = detectIntent(dx, dy);
     const velocity = totalMove / elapsed;
-    const commitDist = intent === "PARTIAL" ? Math.max(0, dy) : Math.abs(dx);
+    const commitDist = Math.abs(dx);
     if (intent && (commitDist >= 85 || (commitDist >= 42 && velocity >= 0.55))) {
       commitFlashcardSwipe(intent);
     } else {
@@ -2200,7 +2283,7 @@ function bindFlashcardSwipeGesture() {
   };
 
   card.addEventListener("pointerup", endDrag);
-  card.addEventListener("pointercancel", endDrag);
+  card.addEventListener("pointercancel", cancelDrag);
 }
 
 function commitFlashcardSwipe(masteryStatus) {
@@ -2292,6 +2375,17 @@ async function persistMasteryOptimistic(entryId, newStatus, rollbackStatus) {
       book.unlearnedCount = res.unlearnedCount;
       book.masteryPercent = res.masteryPercent;
     }
+    if (typeof res.pointsBalance === "number") {
+      if ($("#topbar-points-value")) $("#topbar-points-value").textContent = String(res.pointsBalance);
+      if ($("#home-points-balance")) $("#home-points-balance").textContent = String(res.pointsBalance);
+      if ($("#rewards-tab-points")) $("#rewards-tab-points").textContent = String(res.pointsBalance);
+      if ($("#game-reward-points")) $("#game-reward-points").textContent = `🪙 ${res.pointsBalance}`;
+    }
+    const earnedCoins = Number(res.pointsEarned) || 0;
+    if (earnedCoins > 0) {
+      window.markRewardsDirty?.();
+      toast(`🪙 +${earnedCoins} xu · Đã thuộc từ mới!`, "reward", 2200);
+    }
     renderVocabularyBooks();
     if (typeof updateSrsMasteryBar === "function") updateSrsMasteryBar();
     window.refreshDashboardStats?.({ triggerCelebration: true });
@@ -2378,6 +2472,11 @@ function syncFlashcardFullscreenBtn() {
   const active = document.fullscreenElement === panel || panel.classList.contains("is-flashcard-fullscreen");
   btn.textContent = active ? "🗗 Thu nhỏ" : "⛶ Toàn màn hình";
   btn.setAttribute("aria-pressed", String(active));
+  if (panel.classList.contains("is-flashcard-fullscreen")) {
+    window.kotobaScrollLock?.lock("fc-fullscreen");
+  } else {
+    window.kotobaScrollLock?.unlock("fc-fullscreen");
+  }
 }
 
 function toggleFlashcardFullscreen() {
@@ -2869,6 +2968,7 @@ function openEditBookModal(bookId) {
   $("#edit-book-name").value = book.name || "";
   $("#edit-book-description").value = book.description || "";
   modal.hidden = false;
+  window.kotobaScrollLock?.lock("vocab-book-edit");
   setTimeout(() => {
     const input = $("#edit-book-name");
     input?.focus();
@@ -2879,7 +2979,9 @@ function openEditBookModal(bookId) {
 function hideEditBookModal() {
   const modal = $("#vocab-book-edit-modal");
   if (modal) modal.hidden = true;
+  window.kotobaScrollLock?.unlock("vocab-book-edit");
 }
+window.hideEditBookModal = hideEditBookModal;
 
 async function saveEditedBook(event) {
   event.preventDefault();
@@ -2922,6 +3024,7 @@ async function saveEditedBook(event) {
           }
         });
       }
+      window.invalidateCommunityBooksCache?.();
       await loadVocabulary(true);
       if (typeof renderQuiz === "function") renderQuiz();
       if (state.vocabTab === "study" && typeof renderStudio === "function") renderStudio();
@@ -2960,6 +3063,7 @@ function openEditWordModal(entryId, focusField = "") {
   }
 
   modal.hidden = false;
+  window.kotobaScrollLock?.lock("vocab-entry-edit");
   setTimeout(() => {
     if (focusField === "hanViet") {
       $("#edit-word-hanviet")?.focus();
@@ -2974,7 +3078,9 @@ function openEditWordModal(entryId, focusField = "") {
 function hideEditWordModal() {
   const modal = $("#vocab-entry-edit-modal");
   if (modal) modal.hidden = true;
+  window.kotobaScrollLock?.unlock("vocab-entry-edit");
 }
+window.hideEditWordModal = hideEditWordModal;
 
 function suggestEditWordHanViet() {
   const jp = ($("#edit-word-japanese")?.value || "").trim();
@@ -3015,6 +3121,7 @@ async function runAiExampleGeneration({ japanese, reading, vietnamese, entryId, 
       });
       onFilled?.(res);
       syncWalletCoinsDisplay(res.pointsBalance);
+      window.markRewardsDirty?.();
       window.refreshDashboardStats?.({ triggerCelebration: false });
       toast(`✦ AI đã tạo câu ví dụ (−${res.coinsSpent || 100} xu · Còn ${res.pointsBalance} xu)`, "success", 3600);
     } catch (error) {

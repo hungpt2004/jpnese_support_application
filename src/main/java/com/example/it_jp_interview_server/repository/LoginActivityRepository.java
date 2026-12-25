@@ -10,4 +10,6 @@ public interface LoginActivityRepository extends JpaRepository<LoginActivity, Lo
     boolean existsByUserIdAndActivityDate(Long userId, LocalDate activityDate);
 
     List<LoginActivity> findAllByUserIdOrderByActivityDateAsc(Long userId);
+
+    List<LoginActivity> findAllByActivityDateGreaterThanEqualOrderByUserIdAscActivityDateAsc(LocalDate sinceDate);
 }

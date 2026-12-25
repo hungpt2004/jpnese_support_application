@@ -3,6 +3,7 @@ const notificationsUi = {
   unreadCount: 0,
   open: false,
   loading: false,
+  loaded: false,
   realtimeBound: false
 };
 
@@ -67,7 +68,11 @@ function setNotificationPopoverOpen(open) {
   if (btn) btn.setAttribute("aria-expanded", String(notificationsUi.open));
   if (popover) popover.hidden = !notificationsUi.open;
   if (notificationsUi.open) {
-    loadNotifications(false);
+    if (notificationsUi.loaded) {
+      renderNotificationList();
+    } else {
+      loadNotifications(false);
+    }
   }
 }
 
@@ -76,8 +81,9 @@ function toggleNotificationPopover() {
   setNotificationPopoverOpen(!notificationsUi.open);
 }
 
-async function loadNotifications(silent = true) {
+async function loadNotifications(silent = true, force = false) {
   if (!state.authenticated) return;
+  if (!force && notificationsUi.loaded && silent) return;
   const listEl = $("#notif-list");
   if (!silent && listEl && !notificationsUi.items.length) {
     listEl.innerHTML = inlineLoadingMarkup("Đang tải thông báo…");
@@ -86,6 +92,7 @@ async function loadNotifications(silent = true) {
   try {
     const res = await api("/api/notifications", { background: silent, etagCacheKey: "notifications-list" });
     notificationsUi.items = Array.isArray(res?.items) ? res.items : [];
+    notificationsUi.loaded = true;
     updateNotificationBadge(res?.unreadCount ?? 0);
     renderNotificationList();
   } catch (error) {
@@ -98,6 +105,7 @@ async function loadNotifications(silent = true) {
 function resetNotificationsUi() {
   notificationsUi.items = [];
   notificationsUi.unreadCount = 0;
+  notificationsUi.loaded = false;
   setNotificationPopoverOpen(false);
   updateNotificationBadge(0);
   const listEl = $("#notif-list");

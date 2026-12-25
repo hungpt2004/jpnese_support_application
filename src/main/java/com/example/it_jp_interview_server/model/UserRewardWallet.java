@@ -31,6 +31,11 @@ public class UserRewardWallet {
     @Column(length = 60)
     private String equippedBadge;
 
+    @Column(length = 200)
+    private String favoriteAnimeSeries;
+
+    private Long equippedCardId;
+
     @Column(nullable = false)
     private Instant updatedAt = Instant.now();
 
@@ -90,6 +95,24 @@ public class UserRewardWallet {
 
     public void setEquippedBadge(String badge) {
         this.equippedBadge = (badge == null || badge.isBlank()) ? null : badge;
+        this.updatedAt = Instant.now();
+    }
+
+    public String getFavoriteAnimeSeries() {
+        return favoriteAnimeSeries;
+    }
+
+    public void setFavoriteAnimeSeries(String favoriteAnimeSeries) {
+        this.favoriteAnimeSeries = (favoriteAnimeSeries == null || favoriteAnimeSeries.isBlank()) ? null : favoriteAnimeSeries.trim();
+        this.updatedAt = Instant.now();
+    }
+
+    public Long getEquippedCardId() {
+        return equippedCardId;
+    }
+
+    public void setEquippedCardId(Long equippedCardId) {
+        this.equippedCardId = equippedCardId;
         this.updatedAt = Instant.now();
     }
 }

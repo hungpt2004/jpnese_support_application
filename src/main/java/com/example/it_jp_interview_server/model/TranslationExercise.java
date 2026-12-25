@@ -58,6 +58,8 @@ public class TranslationExercise {
 
     private Integer coinsSpent = 0;
 
+    private Integer rewardCoinsAwarded = 0;
+
     @Lob
     @Column(nullable = false, columnDefinition = "TEXT")
     private String hintsJson = "[]";
@@ -206,6 +208,14 @@ public class TranslationExercise {
 
     public void setCoinsSpent(int coinsSpent) {
         this.coinsSpent = Math.max(0, coinsSpent);
+    }
+
+    public int getRewardCoinsAwarded() {
+        return rewardCoinsAwarded == null ? 0 : rewardCoinsAwarded;
+    }
+
+    public void setRewardCoinsAwarded(int rewardCoinsAwarded) {
+        this.rewardCoinsAwarded = Math.max(0, rewardCoinsAwarded);
     }
 
     public String getHintsJson() {

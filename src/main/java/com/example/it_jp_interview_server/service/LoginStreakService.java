@@ -21,15 +21,18 @@ public class LoginStreakService {
 
     private final AppUserRepository userRepository;
     private final LoginActivityRepository activityRepository;
+    private final LeaderboardRealtimePublisher realtimePublisher;
     private final ZoneId zoneId;
     private final Clock clock;
 
     public LoginStreakService(
             AppUserRepository userRepository,
             LoginActivityRepository activityRepository,
+            LeaderboardRealtimePublisher realtimePublisher,
             @Value("${app.streak.zone:Asia/Ho_Chi_Minh}") String zone) {
         this.userRepository = userRepository;
         this.activityRepository = activityRepository;
+        this.realtimePublisher = realtimePublisher;
         this.zoneId = ZoneId.of(zone);
         this.clock = Clock.system(zoneId);
     }
@@ -41,6 +44,7 @@ public class LoginStreakService {
         LocalDate today = LocalDate.now(clock);
         if (!activityRepository.existsByUserIdAndActivityDate(user.getId(), today)) {
             activityRepository.save(new LoginActivity(user.getId(), today, clock.instant()));
+            realtimePublisher.publishRankAndLeaderboardChange(user.getId(), "streak", "daily-streak");
         }
     }
 
