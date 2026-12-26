@@ -47,6 +47,10 @@ public class RewardService {
     public static final int KANJI_TEST_DAILY_CAP = 90;
     public static final int KANJI_TEST_MAX_PER_DAY = 6;
     public static final long KANJI_TEST_COOLDOWN_SECONDS = 15L;
+    public static final int JLPT_MOCK_MAX_PER_ATTEMPT = 25;
+    public static final int JLPT_MOCK_DAILY_CAP = 75;
+    public static final int JLPT_MOCK_MAX_PER_DAY = 4;
+    public static final long JLPT_MOCK_COOLDOWN_SECONDS = 20L;
     public static final int TRANSLATION_GRADE_MAX_PER_EXERCISE = 30;
     public static final int TRANSLATION_GRADE_DAILY_CAP = 80;
     public static final int TRANSLATION_GRADE_MAX_CLAIMS_PER_DAY = 4;
@@ -705,6 +709,65 @@ public class RewardService {
         out.put("cooldownBlocked", cooldownBlocked);
         out.put("capped", !cooldownBlocked && awarded < rawTotal);
         out.put("breakdown", breakdown.toString());
+        out.put("rank", rankFor(wallet.getTotalPointsEarned()));
+        return out;
+    }
+
+    /**
+     * Anti-inflation reward for completing a JLPT Mock Exam (Full or Section mode).
+     */
+    @Transactional
+    public Map<String, Object> awardJlptMockPoints(
+            Long userId,
+            String examId,
+            String level,
+            int answeredCount,
+            int correctCount,
+            int totalCount,
+            int scaledScore) {
+        UserRewardWallet wallet = getOrCreateWalletForUpdate(userId);
+        LocalDate today = LocalDate.now(zoneId);
+        int dailyEarnedBefore = eventRepository.sumPointsForDay(userId, today);
+        int remainingDaily = Math.max(0, DAILY_POINT_CAP - dailyEarnedBefore);
+
+        int safeTotal = Math.max(1, totalCount);
+        int safeCorrect = Math.max(0, Math.min(correctCount, safeTotal));
+        int safeAnswered = Math.max(0, Math.min(answeredCount, safeTotal));
+
+        Optional<RewardPointEvent> latest = eventRepository.findTopByUserIdAndGameModeOrderByCreatedAtDesc(userId, "jlpt-mock");
+        boolean cooldownBlocked = latest.isPresent()
+                && Duration.between(latest.get().getCreatedAt(), Instant.now()).getSeconds() < JLPT_MOCK_COOLDOWN_SECONDS;
+
+        long attemptsRewardedToday = eventRepository.countByUserIdAndGameModeAndEventDate(userId, "jlpt-mock", today);
+        int channelEarnedToday = eventRepository.sumPointsForDayByGameMode(userId, today, "jlpt-mock");
+        int remainingChannel = Math.max(0, JLPT_MOCK_DAILY_CAP - channelEarnedToday);
+
+        int rawTotal = 0;
+        if (safeAnswered >= 4 && safeCorrect > 0) {
+            int accuracyBonus = safeCorrect * 2;
+            int scoreBonus = scaledScore >= 140 ? 6 : (scaledScore >= 100 ? 4 : 2);
+            rawTotal = Math.min(JLPT_MOCK_MAX_PER_ATTEMPT, accuracyBonus + scoreBonus);
+        }
+
+        int awarded = (cooldownBlocked || attemptsRewardedToday >= JLPT_MOCK_MAX_PER_DAY)
+                ? 0
+                : Math.min(rawTotal, Math.min(remainingDaily, remainingChannel));
+
+        if (awarded > 0) {
+            wallet.addPoints(awarded, true);
+            walletRepository.save(wallet);
+            String reason = limitString("Thi thử JLPT " + (level == null ? "" : level) + " (" + examId + "): "
+                    + safeCorrect + "/" + safeTotal + " · " + scaledScore + "/180", 180);
+            eventRepository.save(new RewardPointEvent(userId, null, "jlpt-mock", awarded, reason, today));
+            realtimePublisher.publishRankAndLeaderboardChange(userId, "xp", "jlpt-mock");
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("pointsEarned", awarded);
+        out.put("pointsBalance", wallet.getPointsBalance());
+        out.put("totalPointsEarned", wallet.getTotalPointsEarned());
+        out.put("cooldownBlocked", cooldownBlocked);
+        out.put("capped", !cooldownBlocked && awarded < rawTotal);
         out.put("rank", rankFor(wallet.getTotalPointsEarned()));
         return out;
     }

@@ -1,0 +1,221 @@
+<section class="view" id="view-jlpt-mock">
+  <!-- PHASE 1: LOBBY (STUDY4 Exam Catalog + N5–N1 Structure Explorer + Recent Attempts) -->
+  <div id="jlpt-lobby-panel">
+    <div class="page-heading jlpt-page-head">
+      <div>
+        <p class="eyebrow"><span class="eyebrow-line"></span> JLPT 実戦模試 · POWERDRILL · 20日で合格 · STUDY4 MODE</p>
+        <h1>Thi thử JLPT N5–N1 <span class="heading-accent">模擬試験</span></h1>
+      </div>
+      <div class="jlpt-head-actions">
+        <button type="button" class="game-sound-btn js-sound-toggle" aria-pressed="true">🔊 Âm thanh: Bật</button>
+      </div>
+    </div>
+
+    <!-- Two Main Departments (Past Exams vs Book Drills) -->
+    <div class="jlpt-dept-tabs" role="tablist" aria-label="Phân hệ luyện đề JLPT">
+      <button type="button" class="jlpt-dept-tab is-active" data-jlpt-dept="PAST_EXAM">
+        <strong>1. Đề JLPT các năm (過去問)</strong>
+        <small>Luyện đề thi chính thức các kỳ thi N5–N1 (07/2025...)</small>
+      </button>
+      <button type="button" class="jlpt-dept-tab" data-jlpt-dept="BOOK_DRILL">
+        <strong>2. Luyện tập theo sách (教材ドリル)</strong>
+        <small>SpeedMaster Ngữ pháp · PowerDrill Ngữ pháp · PowerDrill GOI</small>
+      </button>
+    </div>
+
+    <!-- Book Series Filter Row (visible in BOOK_DRILL department) -->
+    <div class="jlpt-book-series-grid" id="jlpt-book-series-grid" hidden></div>
+
+    <!-- Level Tabs -->
+    <div class="jlpt-level-bar" id="jlpt-level-tabs" role="tablist" aria-label="Chọn cấp độ JLPT">
+      <button type="button" class="jlpt-lv-chip is-active" data-jlpt-level="ALL">Tất cả đề</button>
+      <button type="button" class="jlpt-lv-chip is-n5" data-jlpt-level="N5">N5 · Sơ cấp</button>
+      <button type="button" class="jlpt-lv-chip is-n4" data-jlpt-level="N4">N4 · Sơ trung</button>
+      <button type="button" class="jlpt-lv-chip is-n3" data-jlpt-level="N3">N3 · Trung cấp</button>
+      <button type="button" class="jlpt-lv-chip is-n2" data-jlpt-level="N2">N2 · Thương mại</button>
+      <button type="button" class="jlpt-lv-chip is-n1" data-jlpt-level="N1">N1 · Thượng cấp</button>
+    </div>
+
+    <!-- Level-specific JLPT Structure Card (visible in PAST_EXAM department) -->
+    <div class="card jlpt-structure-card" id="jlpt-structure-card"></div>
+
+    <!-- Exam Grid -->
+    <div class="jlpt-exam-grid" id="jlpt-exam-grid">
+      <div class="no-results">Đang tải kho đề thi JLPT PowerDrill &amp; 20日で合格...</div>
+    </div>
+
+    <!-- Recent Attempts History -->
+    <div class="card jlpt-history-card" id="jlpt-history-card" hidden>
+      <div class="jlpt-history-head">
+        <h3>📊 Lịch sử làm bài gần đây</h3>
+        <span class="jlpt-history-hint">Bấm vào bài đã làm để mở lại giải thích, highlight &amp; ghi chú cá nhân</span>
+      </div>
+      <div class="jlpt-history-list" id="jlpt-history-list"></div>
+    </div>
+  </div>
+
+  <!-- PHASE 2: STUDY4 EXAM CONFIGURATION PANEL -->
+  <div id="jlpt-config-panel" hidden>
+    <div class="jlpt-config-topbar">
+      <button type="button" class="button button-outline button-small" id="jlpt-config-back">← Quay lại danh sách đề</button>
+      <span class="jlpt-config-book-pill" id="jlpt-config-book-pill">PowerDrill</span>
+    </div>
+
+    <div class="card jlpt-config-card">
+      <div class="jlpt-config-header">
+        <span class="jlpt-lv-badge" id="jlpt-config-lv">N3</span>
+        <div>
+          <h2 id="jlpt-config-title">Đề thi JLPT</h2>
+          <p id="jlpt-config-desc"></p>
+        </div>
+      </div>
+
+      <div class="jlpt-config-blueprint" id="jlpt-config-blueprint"></div>
+
+      <div class="jlpt-mode-tabs" role="tablist">
+        <button type="button" class="jlpt-mode-tab is-active" data-jlpt-cfg-mode="SECTION">🎯 Luyện tập từng phần (STUDY4)</button>
+        <button type="button" class="jlpt-mode-tab" data-jlpt-cfg-mode="FULL">⏱ Làm Full Đề (Chuẩn kỳ thi thật)</button>
+      </div>
+
+      <div id="jlpt-cfg-section-box" class="jlpt-cfg-box">
+        <p class="jlpt-cfg-label">1. Chọn phần thi muốn luyện tập (Goi · Ngữ pháp · Đọc hiểu · Nghe hiểu):</p>
+        <div class="jlpt-parts-checkboxes" id="jlpt-parts-checkboxes">
+          <label class="jlpt-part-check">
+            <input type="checkbox" value="goi" checked>
+            <span class="jlpt-part-check-body">
+              <strong>文字・語彙 (GOI)</strong>
+              <small id="jlpt-part-cnt-goi">0 câu</small>
+            </span>
+          </label>
+          <label class="jlpt-part-check">
+            <input type="checkbox" value="bunpou" checked>
+            <span class="jlpt-part-check-body">
+              <strong>文法 (NGỮ PHÁP)</strong>
+              <small id="jlpt-part-cnt-bunpou">0 câu</small>
+            </span>
+          </label>
+          <label class="jlpt-part-check">
+            <input type="checkbox" value="dokkai" checked>
+            <span class="jlpt-part-check-body">
+              <strong>読解 (ĐỌC HIỂU)</strong>
+              <small id="jlpt-part-cnt-dokkai">0 câu</small>
+            </span>
+          </label>
+          <label class="jlpt-part-check">
+            <input type="checkbox" value="choukai" checked>
+            <span class="jlpt-part-check-body">
+              <strong>聴解 (NGHE HIỂU)</strong>
+              <small id="jlpt-part-cnt-choukai">0 câu</small>
+            </span>
+          </label>
+        </div>
+
+        <label class="jlpt-time-select-row">
+          <span>2. Giới hạn thời gian:</span>
+          <select id="jlpt-time-limit-select" class="deck-filter">
+            <option value="default">Theo quy chuẩn phần đã chọn</option>
+            <option value="15">15 phút (Luyện tốc độ)</option>
+            <option value="30">30 phút</option>
+            <option value="45">45 phút</option>
+            <option value="60">60 phút</option>
+            <option value="90">90 phút</option>
+            <option value="0">Không giới hạn thời gian</option>
+          </select>
+        </label>
+      </div>
+
+      <div id="jlpt-cfg-full-box" class="jlpt-cfg-box" hidden>
+        <div class="jlpt-full-notice">
+          <strong>🔥 Chế độ Thi Thử Full Đề (Simulation)</strong>
+          <p id="jlpt-full-notice-text">Thi toàn bộ 4 phần theo đúng phân ca và thang điểm 0–180 của cấp độ này. Đáp án, lời giải và Script Nghe sẽ mở khóa ngay sau khi nộp bài.</p>
+        </div>
+      </div>
+
+      <div class="jlpt-cfg-footer">
+        <button type="button" class="button button-primary" id="jlpt-start-exam-btn">▶ Bắt đầu làm bài ngay</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PHASE 3: ACTIVE EXAM WORKSPACE & STUDY4 REVIEW MODE -->
+  <div id="jlpt-runner-panel" hidden>
+    <!-- Top Sticky Runner Bar -->
+    <div class="jlpt-runner-topbar">
+      <div class="jlpt-runner-title-wrap">
+        <button type="button" class="button button-outline button-small" id="jlpt-runner-exit">← Thoát</button>
+        <span class="jlpt-lv-badge" id="jlpt-runner-lv">N3</span>
+        <div class="jlpt-runner-heading">
+          <strong id="jlpt-runner-title">Đề thi</strong>
+          <small id="jlpt-runner-mode-tag">Luyện từng phần</small>
+        </div>
+      </div>
+
+      <!-- Highlight Palette (STUDY4 style) -->
+      <div class="jlpt-hl-toolbar" id="jlpt-hl-toolbar" title="Quét chọn đoạn văn/câu hỏi rồi bấm màu để Highlight">
+        <span class="jlpt-hl-label">🖍 Highlight:</span>
+        <button type="button" class="jlpt-hl-swatch is-yellow is-active" data-hl-color="yellow" title="Highlight Vàng"></button>
+        <button type="button" class="jlpt-hl-swatch is-green" data-hl-color="green" title="Highlight Xanh lá"></button>
+        <button type="button" class="jlpt-hl-swatch is-pink" data-hl-color="pink" title="Highlight Hồng"></button>
+        <button type="button" class="jlpt-hl-swatch is-blue" data-hl-color="blue" title="Highlight Xanh dương"></button>
+        <button type="button" class="button button-outline button-small" id="jlpt-apply-hl-btn">Tô vùng vừa chọn</button>
+        <button type="button" class="button button-outline button-small" id="jlpt-clear-hl-btn" title="Xóa highlight ở mục đang xem">🧹</button>
+      </div>
+
+      <div class="jlpt-runner-controls">
+        <button type="button" class="game-sound-btn js-sound-toggle" aria-pressed="true">🔊 Âm thanh: Bật</button>
+        <span class="jlpt-timer-pill" id="jlpt-timer-pill">⏱ 30:00</span>
+        <button type="button" class="button button-primary button-small" id="jlpt-submit-btn">✓ Nộp bài</button>
+        <button type="button" class="button button-outline button-small" id="jlpt-save-tools-btn" hidden>💾 Lưu Note &amp; Highlight</button>
+      </div>
+    </div>
+
+    <!-- Result Summary Banner (Visible only in Review Mode) -->
+    <div class="card jlpt-result-banner" id="jlpt-result-banner" hidden></div>
+
+    <!-- STUDY4 2-Column Workspace -->
+    <div class="jlpt-workspace-grid">
+      <div class="jlpt-main-column">
+        <!-- Part Filter Tabs -->
+        <div class="jlpt-part-tabs" id="jlpt-part-tabs"></div>
+
+        <!-- Question Cards Container -->
+        <div class="jlpt-questions-stack" id="jlpt-questions-stack"></div>
+
+        <!-- Overall Exam Discussion Card -->
+        <div class="card jlpt-exam-discussion-card" id="jlpt-exam-discussion-card">
+          <div class="jlpt-disc-head">
+            <h3>💬 Thảo luận &amp; Hỏi đáp chung về đề thi (STUDY4 Comment)</h3>
+            <button type="button" class="button button-outline button-small" id="jlpt-refresh-exam-comments">↻ Tải lại</button>
+          </div>
+          <form class="jlpt-comment-form" id="jlpt-exam-comment-form">
+            <input type="text" id="jlpt-exam-comment-input" maxlength="1000" placeholder="Đặt câu hỏi hoặc chia sẻ mẹo giải đề này với mọi người...">
+            <button type="submit" class="button button-primary button-small">Gửi bình luận</button>
+          </form>
+          <div class="jlpt-comment-list" id="jlpt-exam-comment-list"></div>
+        </div>
+      </div>
+
+      <!-- Sticky Right Question Palette -->
+      <aside class="jlpt-palette-sidebar">
+        <div class="card jlpt-palette-card">
+          <div class="jlpt-palette-head">
+            <h4>Bảng câu hỏi</h4>
+            <span id="jlpt-palette-progress">0/0</span>
+          </div>
+          <div class="jlpt-review-filters" id="jlpt-review-filters" hidden>
+            <button type="button" class="jlpt-rf-chip is-active" data-review-filter="all">Tất cả</button>
+            <button type="button" class="jlpt-rf-chip" data-review-filter="wrong">Câu sai</button>
+            <button type="button" class="jlpt-rf-chip" data-review-filter="flagged">Cắm cờ</button>
+            <button type="button" class="jlpt-rf-chip" data-review-filter="noted">Có Note</button>
+          </div>
+          <div class="jlpt-palette-grid" id="jlpt-palette-grid"></div>
+          <div class="jlpt-palette-legend">
+            <span><i class="dot is-ans"></i> Đã chọn</span>
+            <span><i class="dot is-flag"></i> Cắm cờ</span>
+            <span><i class="dot is-note"></i> Có Note</span>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+</section>

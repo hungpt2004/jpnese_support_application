@@ -1,0 +1,134 @@
+<section class="view" id="view-grammar">
+  <div class="page-heading vocab-page-heading">
+    <div>
+      <p class="eyebrow"><span class="eyebrow-line"></span> 文法マスター · NGỮ PHÁP JLPT</p>
+      <h1>Ngữ pháp JLPT N5–N1 <span class="heading-accent">文</span></h1>
+    </div>
+    <div class="grammar-head-meta">
+      <span class="grammar-level-summary" id="grammar-level-summary">N2 · 150 mẫu thông dụng</span>
+    </div>
+  </div>
+
+  <!-- JLPT Level Tabs: N5 -> N1 -->
+  <div class="grammar-level-bar" id="grammar-level-tabs" role="tablist" aria-label="Chọn trình độ ngữ pháp JLPT">
+    <button type="button" class="grammar-level-tab is-soon" data-grammar-level="N5" role="tab" aria-selected="false">
+      <strong>N5</strong>
+      <small>Đang bổ sung</small>
+    </button>
+    <button type="button" class="grammar-level-tab is-soon" data-grammar-level="N4" role="tab" aria-selected="false">
+      <strong>N4</strong>
+      <small>Đang bổ sung</small>
+    </button>
+    <button type="button" class="grammar-level-tab is-soon" data-grammar-level="N3" role="tab" aria-selected="false">
+      <strong>N3</strong>
+      <small>Đang bổ sung</small>
+    </button>
+    <button type="button" class="grammar-level-tab is-active" data-grammar-level="N2" role="tab" aria-selected="true">
+      <strong>N2</strong>
+      <small id="grammar-n2-count-badge">156 mẫu</small>
+    </button>
+    <button type="button" class="grammar-level-tab" data-grammar-level="N1" role="tab" aria-selected="false">
+      <strong>N1</strong>
+      <small id="grammar-n1-count-badge">180 mẫu</small>
+    </button>
+  </div>
+
+  <!-- Placeholder panel for levels currently being curated (N5, N4, N3) -->
+  <div class="grammar-coming-soon" id="grammar-coming-soon" hidden>
+    <div class="grammar-coming-card">
+      <span class="grammar-coming-kanji" aria-hidden="true">編</span>
+      <span class="grammar-coming-badge" id="grammar-coming-level-badge">JLPT N5</span>
+      <h2 id="grammar-coming-title">Ngữ pháp N5 đang được bổ sung</h2>
+      <p id="grammar-coming-desc">
+        Bộ cấu trúc ngữ pháp chuẩn kèm hoàn cảnh sử dụng, ví dụ có dịch và mẫu dễ gây nhầm lẫn cho cấp độ này đang được biên soạn. Hiện tại bạn có thể học ngay toàn bộ <strong>156 mẫu N2</strong> và <strong>180 mẫu N1</strong> bên cạnh.
+      </p>
+      <button type="button" class="button button-primary" id="grammar-jump-n2-btn">Mở ngay 156 mẫu N2 →</button>
+    </div>
+  </div>
+
+  <!-- Populated Grammar Explorer (N2 & N1) -->
+  <div class="grammar-workspace" id="grammar-workspace">
+    <!-- List View (Search + 10-card Page + Pagination) -->
+    <div id="grammar-list-pane">
+      <div class="grammar-search-toolbar">
+        <div class="grammar-search-box">
+          <span class="grammar-search-icon" aria-hidden="true">⌕</span>
+          <input
+            type="search"
+            id="grammar-search-input"
+            autocomplete="off"
+            placeholder="Tìm theo tiếng Nhật hoặc Romaji (VD: にもかかわらず, nimokakawarazu, zaru, bakari)..."
+            aria-label="Tìm kiếm cấu trúc ngữ pháp bằng tiếng Nhật hoặc Romaji"
+          >
+          <button type="button" class="grammar-search-clear" id="grammar-search-clear" hidden aria-label="Xóa từ khóa">×</button>
+        </div>
+        <div class="grammar-result-meta" id="grammar-result-meta">Hiển thị 1–10 / 150 mẫu</div>
+      </div>
+
+      <div class="grammar-quick-chips" id="grammar-quick-chips" aria-label="Gợi ý tìm nhanh">
+        <span>Gợi ý:</span>
+        <button type="button" class="grammar-chip" data-grammar-chip="nimokakawarazu">nimokakawarazu</button>
+        <button type="button" class="grammar-chip" data-grammar-chip="にもかかわらず">にもかかわらず</button>
+        <button type="button" class="grammar-chip" data-grammar-chip="zaruoenai">zaruoenai</button>
+        <button type="button" class="grammar-chip" data-grammar-chip="wakeniwaikanai">wakeniwaikanai</button>
+        <button type="button" class="grammar-chip" data-grammar-chip="kagiri">kagiri</button>
+        <button type="button" class="grammar-chip" data-grammar-chip="monoda">monoda</button>
+      </div>
+
+      <div class="grammar-cards-grid" id="grammar-cards-grid" aria-live="polite"></div>
+
+      <div class="grammar-empty-state" id="grammar-empty-state" hidden>
+        <p>Không tìm thấy mẫu ngữ pháp nào khớp với "<strong id="grammar-empty-query"></strong>".</p>
+        <button type="button" class="button button-outline button-small" id="grammar-reset-search-btn">Xem tất cả 150 mẫu</button>
+      </div>
+
+      <nav class="grammar-pagination" id="grammar-pagination" aria-label="Phân trang ngữ pháp"></nav>
+    </div>
+
+    <!-- Inline Detail View (Replaces the list right in place inside #grammar-workspace) -->
+    <div class="grammar-inline-detail" id="grammar-inline-detail" hidden aria-live="polite">
+      <div class="grammar-inline-topbar">
+        <button type="button" class="button button-outline button-small" id="grammar-back-to-list">← Quay lại danh sách</button>
+        <div class="grammar-inline-pager">
+          <button type="button" class="button button-outline button-small" id="grammar-detail-prev">← Mẫu trước</button>
+          <span class="grammar-inline-pos" id="grammar-detail-pos">1 / 150</span>
+          <button type="button" class="button button-primary button-small" id="grammar-detail-next">Mẫu sau →</button>
+        </div>
+      </div>
+
+      <div class="grammar-inline-card">
+        <div class="grammar-inline-head">
+          <div class="grammar-inline-badges">
+            <span class="grammar-inline-num" id="grammar-detail-num">#01</span>
+            <span class="grammar-inline-lvl" id="grammar-detail-lvl">JLPT N2</span>
+            <span class="grammar-inline-romaji" id="grammar-detail-romaji"></span>
+          </div>
+          <h2 id="grammar-detail-title" lang="ja"></h2>
+          <p class="grammar-inline-meaning" id="grammar-detail-meaning"></p>
+        </div>
+
+        <div class="grammar-inline-sections">
+          <article class="grammar-detail-block is-structure">
+            <h3><span>1</span> Cấu trúc ngữ pháp</h3>
+            <div class="grammar-structure-pill" id="grammar-detail-structure" lang="ja"></div>
+          </article>
+
+          <article class="grammar-detail-block is-usage">
+            <h3><span>2</span> Hoàn cảnh sử dụng mẫu ngữ pháp</h3>
+            <p id="grammar-detail-usage"></p>
+          </article>
+
+          <article class="grammar-detail-block is-examples">
+            <h3><span>3</span> Câu ví dụ &amp; dịch nghĩa</h3>
+            <div class="grammar-examples-list" id="grammar-detail-examples"></div>
+          </article>
+
+          <article class="grammar-detail-block is-confusing">
+            <h3><span>4</span> Các mẫu ngữ pháp dễ bị nhầm lẫn</h3>
+            <div class="grammar-confusing-list" id="grammar-detail-confusing"></div>
+          </article>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>

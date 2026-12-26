@@ -56,3 +56,8 @@ Thumbs.db
 ### Reference PDFs ###
 /TÀI LIỆU ĐẶC BIỆT-BẺ KHÓA ĐỌC HIỂU N2.pdf
 /VŨ KHÍ CUỐI CÙNG - CÔNG THỨC NGHE HIỂU N1.pdf
+
+### Japanese learning data ###
+/src/main/resources/jlpt/*.json
+/src/main/resources/kanji/*.json
+/src/main/resources/static/modules/grammar/*.json

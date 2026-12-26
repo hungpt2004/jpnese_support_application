@@ -150,8 +150,265 @@
     return String(raw || "")
       .trim()
       .toLowerCase()
-      .replace(/[\u3000\s.,!?;:。、！？「」『』（）()]+/g, " ")
+      .replace(/[\u3000\s.,!?;:。、！？「」『』（）()\[\]{}"'""''–\-]+/g, " ")
       .trim();
+  }
+
+  function stripViAccents(raw) {
+    return String(raw || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/đ/g, "d")
+      .replace(/Đ/g, "D");
+  }
+
+  const VI_STOP_WORDS = new Set([
+    "bài", "cái", "chiếc", "cuốn", "quyển", "tờ", "bức", "tấm", "cục", "viên", "món",
+    "việc", "sự", "tính", "một", "những", "các", "của", "cho", "được", "bị", "là",
+    "này", "đó", "kia", "ấy", "nhé", "nha", "ạ", "để", "về", "trong", "với"
+  ]);
+
+  const VI_SYNONYM_PHRASES = [
+    [["xem lại", "nhìn lại", "rà soát", "kiểm tra lại", "xem xét lại"], "_syn_review_"],
+    [["hoàn thành", "hoàn tất", "làm xong", "kết thúc xong"], "_syn_complete_"],
+    [["bắt đầu", "khởi đầu", "mở đầu"], "_syn_start_"],
+    [["kết thúc", "chấm dứt"], "_syn_end_"],
+    [["chỉnh sửa", "sửa chữa", "tu sửa"], "_syn_fix_"],
+    [["gia tăng", "tăng lên", "tăng cường"], "_syn_increase_"],
+    [["cắt giảm", "giảm bớt", "hạ xuống"], "_syn_decrease_"],
+    [["hỗ trợ", "giúp đỡ", "trợ giúp"], "_syn_help_"],
+    [["tìm kiếm", "tra cứu"], "_syn_search_"],
+    [["nắm bắt", "hiểu rõ", "nắm được"], "_syn_understand_"],
+    [["lựa chọn", "chọn lựa"], "chọn"],
+    [["xác nhận", "kiểm tra", "check"], "_syn_verify_"],
+    [["trả lời", "phản hồi", "hồi đáp"], "_syn_reply_"],
+    [["thực hiện", "tiến hành", "làm thử"], "_syn_execute_"],
+    [["thay đổi", "biến đổi", "đổi mới"], "_syn_change_"],
+    [["duy trì", "giữ gìn", "bảo quản"], "_syn_maintain_"],
+    [["ghi nhớ", "nhớ kỹ"], "_syn_remember_"],
+    [["lo lắng", "bất an", "bận tâm"], "_syn_worry_"],
+    [["nhanh chóng", "mau lẹ"], "_syn_fast_"],
+    [["quan trọng", "trọng yếu"], "_syn_important_"],
+    [["cần thiết", "thiết yếu"], "_syn_necessary_"]
+  ];
+
+  const VI_SINGLE_SYNONYMS = {
+    "xem": "_syn_look_",
+    "nhìn": "_syn_look_",
+    "sửa": "_syn_fix_",
+    "giúp": "_syn_help_",
+    "hiểu": "_syn_understand_",
+    "nhớ": "_syn_remember_",
+    "đổi": "_syn_change_",
+    "giữ": "_syn_maintain_"
+  };
+
+  const VI_STOP_WORDS_BARE = new Set([...VI_STOP_WORDS].map(stripViAccents));
+  const VI_SINGLE_SYNONYMS_BARE = Object.fromEntries(
+    Object.entries(VI_SINGLE_SYNONYMS).map(([k, v]) => [stripViAccents(k), v])
+  );
+
+  function canonicalizeViPhrase(raw, stripAccents = false) {
+    let s = normalizeLoose(String(raw || "").replace(/\([^)]*\)/g, " "));
+    if (stripAccents) s = stripViAccents(s);
+    for (const [variants, canon] of VI_SYNONYM_PHRASES) {
+      for (const rawVar of variants) {
+        const v = stripAccents ? stripViAccents(rawVar) : rawVar;
+        if (s === v || s.includes(v)) {
+          s = s.split(v).join(` ${canon} `);
+        }
+      }
+    }
+    return normalizeLoose(s);
+  }
+
+  function extractCoreTokens(raw, { applySynonyms = true, stripAccents = false } = {}) {
+    let text = normalizeLoose(String(raw || "").replace(/\([^)]*\)/g, " "));
+    if (stripAccents) text = stripViAccents(text);
+    if (applySynonyms) text = canonicalizeViPhrase(text, stripAccents);
+    const synMap = stripAccents ? VI_SINGLE_SYNONYMS_BARE : VI_SINGLE_SYNONYMS;
+    const stopSet = stripAccents ? VI_STOP_WORDS_BARE : VI_STOP_WORDS;
+    const rawTokens = text.split(/\s+/).filter(Boolean).map((tok) => {
+      if (applySynonyms && synMap[tok]) return synMap[tok];
+      return tok;
+    });
+    const stripped = rawTokens.filter((t) => !stopSet.has(t));
+    return stripped.length >= 1 ? stripped : rawTokens;
+  }
+
+  function levenshteinDistance(a, b) {
+    const s = String(a || "");
+    const t = String(b || "");
+    if (s === t) return 0;
+    if (!s.length) return t.length;
+    if (!t.length) return s.length;
+    const dp = Array.from({ length: t.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= s.length; i++) {
+      let prev = dp[0];
+      dp[0] = i;
+      for (let j = 1; j <= t.length; j++) {
+        const temp = dp[j];
+        dp[j] = s[i - 1] === t[j - 1]
+          ? prev
+          : 1 + Math.min(prev, dp[j], dp[j - 1]);
+        prev = temp;
+      }
+    }
+    return dp[t.length];
+  }
+
+  function tokenPairMatches(tUser, tTarget, allowFuzzy) {
+    if (tUser === tTarget) return true;
+    if (stripViAccents(tUser) === stripViAccents(tTarget)) return true;
+    if (allowFuzzy && Math.min(tUser.length, tTarget.length) >= 4) {
+      return levenshteinDistance(stripViAccents(tUser), stripViAccents(tTarget)) <= 1;
+    }
+    return false;
+  }
+
+  function evaluateMeaningAnswer(expectedVietnamese, userInput) {
+    const rawUser = String(userInput || "").trim();
+    const normUser = normalizeLoose(rawUser);
+    if (!normUser) return { matched: false, exact: false, method: "none" };
+
+    const rawExpected = String(expectedVietnamese || "").trim();
+    if (!rawExpected) return { matched: false, exact: false, method: "none" };
+
+    const candidates = rawExpected
+      .split(/[,;/・、]+/)
+      .map((c) => c.trim())
+      .filter(Boolean);
+    const fullClean = rawExpected.replace(/[,;/・、]+/g, " ").trim();
+    if (fullClean && !candidates.includes(fullClean)) {
+      candidates.push(fullClean);
+    }
+
+    // 1. Exact or direct substring match (original behavior)
+    for (const cand of candidates) {
+      const nc = normalizeLoose(cand.replace(/\([^)]*\)/g, " "));
+      if (!nc) continue;
+      if (nc === normUser || (normUser.length >= 2 && nc.includes(normUser))) {
+        return { matched: true, exact: nc === normUser, method: nc === normUser ? "exact" : "normalized" };
+      }
+    }
+
+    // 2. Core-token & Vietnamese stop-word + synonym + fuzzy matching
+    const uCore = extractCoreTokens(rawUser, { applySynonyms: true });
+    const uCoreBare = extractCoreTokens(rawUser, { applySynonyms: true, stripAccents: true });
+
+    for (const cand of candidates) {
+      const tCore = extractCoreTokens(cand, { applySynonyms: true });
+      const tCoreBare = extractCoreTokens(cand, { applySynonyms: true, stripAccents: true });
+      if (!tCore.length || !uCore.length) continue;
+
+      if (uCore.join(" ") === tCore.join(" ") || (uCoreBare.join(" ") === tCoreBare.join(" ") && normUser.length >= 3)) {
+        return { matched: true, exact: false, method: "normalized", reason: "Khớp nghĩa chính (bỏ qua từ đệm/dấu câu)" };
+      }
+
+      const usedTarget = new Set();
+      let matched = 0;
+      for (const ut of uCore) {
+        const idx = tCore.findIndex((tt, j) => !usedTarget.has(j) && tokenPairMatches(ut, tt, uCore.length >= 2 || ut.length >= 4));
+        if (idx >= 0) {
+          usedTarget.add(idx);
+          matched++;
+        }
+      }
+      const recallTarget = matched / tCore.length;
+      const precisionUser = matched / uCore.length;
+      const minNeeded = tCore.length === 1 ? 1 : Math.max(2, Math.ceil(tCore.length * 0.72));
+      if (matched >= minNeeded && recallTarget >= 0.72 && precisionUser >= 0.65) {
+        return { matched: true, exact: false, method: "synonym", reason: "Gần nghĩa / từ khóa cốt lõi trùng khớp" };
+      }
+    }
+
+    // 3. Whole-string typo tolerance for single phrases (e.g. slight spelling slip)
+    const bareUser = stripViAccents(normUser);
+    if (bareUser.length >= 5) {
+      for (const cand of candidates) {
+        const bareCand = stripViAccents(normalizeLoose(cand.replace(/\([^)]*\)/g, " ")));
+        if (bareCand.length >= 5) {
+          const maxDist = Math.min(2, Math.floor(bareCand.length / 6));
+          if (levenshteinDistance(bareUser, bareCand) <= maxDist) {
+            return { matched: true, exact: false, method: "fuzzy", reason: "Chấp nhận sai chính tả nhẹ" };
+          }
+        }
+      }
+    }
+
+    return { matched: false, exact: false, method: "none" };
+  }
+
+  function detectInputScriptMismatch(qType, rawValue) {
+    const val = String(rawValue || "").trim();
+    if (!val) return "";
+    const hasKanaOrKanji = /[\u3040-\u30ff\u4e00-\u9faf]/.test(val);
+    const hasViDiacritic = /[àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ]/i.test(val);
+    const hasSpaceLatinWords = /[a-z]{2,}\s+[a-z]{2,}/i.test(val);
+    if (qType === "kh" && !hasKanaOrKanji && (hasViDiacritic || hasSpaceLatinWords)) {
+      return "⚠ Câu này yêu cầu gõ cách đọc Hiragana (VD: みなおす), không phải nghĩa tiếng Việt.";
+    }
+    if (qType === "write" && hasKanaOrKanji && !/[a-zA-Z]/.test(val)) {
+      return "💡 Câu này yêu cầu gõ nghĩa tiếng Việt.";
+    }
+    return "";
+  }
+
+  async function verifyMeaningsWithAi(items) {
+    const resultsMap = new Map();
+    if (!items || !items.length) return resultsMap;
+
+    const toFetch = [];
+    for (const it of items) {
+      const cacheKey = `${String(it.expectedMeaning || "").trim().toLowerCase()}||${String(it.userAnswer || "").trim().toLowerCase()}`;
+      if (studio.meaningCheckCache.has(cacheKey)) {
+        resultsMap.set(String(it.id), studio.meaningCheckCache.get(cacheKey));
+      } else {
+        toFetch.push({ ...it, _cacheKey: cacheKey });
+      }
+    }
+
+    if (!toFetch.length) return resultsMap;
+    try {
+      const payload = {
+        items: toFetch.map(({ id, japanese, expectedMeaning, userAnswer }) => ({
+          id: String(id),
+          japanese: String(japanese || ""),
+          expectedMeaning: String(expectedMeaning || ""),
+          userAnswer: String(userAnswer || "")
+        }))
+      };
+      const timeoutPromise = new Promise((_, reject) =>
+        setTimeout(() => reject(new Error("AI check timeout")), 4500)
+      );
+      const res = await Promise.race([
+        api("/api/vocabulary/check-meanings", {
+          method: "POST",
+          background: true,
+          body: JSON.stringify(payload)
+        }),
+        timeoutPromise
+      ]);
+      const arr = Array.isArray(res?.results) ? res.results : [];
+      for (const r of arr) {
+        const rid = String(r.id || "");
+        const verdict = {
+          correct: Boolean(r.correct),
+          exact: false,
+          method: "ai",
+          reason: String(r.reason || "").trim()
+        };
+        resultsMap.set(rid, verdict);
+        const orig = toFetch.find((x) => String(x.id) === rid);
+        if (orig) {
+          if (studio.meaningCheckCache.size >= 400) studio.meaningCheckCache.clear();
+          studio.meaningCheckCache.set(orig._cacheKey, verdict);
+        }
+      }
+    } catch {
+      // Graceful silent fallback: keep Layer 1 verdicts without delaying user
+    }
+    return resultsMap;
   }
 
   function buildCharDiffHtml(expected, actual) {
@@ -335,9 +592,35 @@
   /* =================================================================
      STUDIO STATE
      ================================================================= */
+  function readLearnPref(key, fallback) {
+    try {
+      const val = localStorage.getItem(key);
+      return val !== null ? val : fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  function writeLearnPref(key, value) {
+    try {
+      localStorage.setItem(key, String(value));
+    } catch {}
+  }
+
   const studio = {
     mode: "learn", // learn | dictation | kanji-hira | test
-    learnModeType: "mixed", // mixed (MCQ + Write) | mcq-only
+    learnModeType: readLearnPref("kotoba_learn_type", "mixed"), // mixed | mcq-only | write-only
+    learnCount: (() => {
+      const raw = readLearnPref("kotoba_learn_count", "15");
+      return raw === "all" ? "all" : (Number(raw) || 15);
+    })(),
+    learnTimePerQ: Number(readLearnPref("kotoba_learn_time", "0")) || 0, // 0 = unlimited
+    learnStrategy: readLearnPref("kotoba_learn_strategy", "smart"), // smart | unlearned | weakest | random
+    learnAutoSpeak: readLearnPref("kotoba_learn_autospeak", "on") !== "off",
+    learnSettingsOpen: false,
+    learnQTimerId: null,
+    learnQRemainingMs: 0,
+    learnQItemToken: "",
     scope: "all",  // all | starred | due
     rate: 1.0,
     // Learn mode
@@ -345,9 +628,14 @@
     learnActive: null,
     learnAnswered: false,
     learnLastCorrect: false,
+    learnTimedOut: false,
+    learnMatchNote: "",
+    learnCheckingMeaning: false,
+    learnPendingInput: "",
     learnOptions: [],
     learnCorrect: 0,
     learnWrong: 0,
+    learnStreak: 0,
     learnKey: "",
     learnHistory: [],
     learnReviewIndex: -1,
@@ -357,9 +645,7 @@
     learnAutoPaused: false,
     learnAutoHoverPaused: false,
     learnAutoWaitingBreakdown: false,
-    learnAutoEnabled: (() => {
-      try { return localStorage.getItem("kotoba_learn_auto_advance") !== "off"; } catch { return true; }
-    })(),
+    learnAutoEnabled: readLearnPref("kotoba_learn_auto_advance", "on") !== "off",
     // Dictation mode
     dictList: [],
     dictIndex: 0,
@@ -368,11 +654,13 @@
     dictCorrect: 0,
     dictKey: "",
     dictUserInput: "",
-    // Sentence breakdown cache & inflight
+    // Sentence breakdown cache & meaning check cache
     breakdownCache: new Map(),
     breakdownInFlight: new Set(),
     breakdownPrefetchTimerId: null,
+    meaningCheckCache: new Map(),
     // Kanji -> Hiragana mode
+    khMode: "type", // type | mcq
     khList: [],
     khIndex: 0,
     khAnswered: false,
@@ -382,6 +670,8 @@
     khCorrect: 0,
     khOnlyKanjiFallback: false,
     khKey: "",
+    khOptions: [],
+    khPickedReading: "",
     // Test mode
     testConfig: {
       count: 10,
@@ -389,7 +679,9 @@
     },
     testQuestions: [],
     testAnswers: {},
+    testVerdicts: {},
     testSubmitted: false,
+    testSubmitting: false,
     testScore: 0
   };
 
@@ -450,7 +742,7 @@
     } else if (studio.mode === "dictation") {
       bodyHtml = renderDictationMode(scopedEntries);
     } else if (studio.mode === "kanji-hira") {
-      bodyHtml = renderKanjiHiraMode(scopedEntries);
+      bodyHtml = renderKanjiHiraMode(scopedEntries, baseEntries);
     } else if (studio.mode === "test") {
       bodyHtml = renderTestMode(scopedEntries, baseEntries);
     }
@@ -753,7 +1045,16 @@
   }
 
   /* ---------------- MODE 1: QUIZLET PLUS ADAPTIVE LEARN ---------------- */
+  function stopLearnQuestionTimer() {
+    if (studio.learnQTimerId) {
+      clearInterval(studio.learnQTimerId);
+      studio.learnQTimerId = null;
+    }
+    studio.learnQRemainingMs = 0;
+  }
+
   function clearLearnAutoTimer() {
+    stopLearnQuestionTimer();
     if (studio.learnAutoTimerId) {
       clearInterval(studio.learnAutoTimerId);
       studio.learnAutoTimerId = null;
@@ -765,6 +1066,97 @@
     studio.learnAutoRemaining = 0;
     studio.learnAutoWaitingBreakdown = false;
     studio.learnAutoHoverPaused = false;
+  }
+
+  function updateLearnQuestionTimerDom() {
+    const totalMs = (Number(studio.learnTimePerQ) || 0) * 1000;
+    const fill = $("#learn-timer-bar-fill");
+    const pill = $("#learn-timer-pill");
+    if (!totalMs || !fill || !pill) return;
+    const pct = Math.max(0, Math.min(100, (studio.learnQRemainingMs / totalMs) * 100));
+    const sec = Math.max(0, Math.ceil(studio.learnQRemainingMs / 1000));
+    const danger = sec <= 3;
+    fill.style.width = `${pct}%`;
+    fill.classList.toggle("is-danger", danger);
+    pill.textContent = `⏳ ${sec}s`;
+    pill.classList.toggle("is-danger", danger);
+  }
+
+  function handleLearnTimeout() {
+    stopLearnQuestionTimer();
+    if (!studio.learnActive || studio.learnAnswered || state.vocabTab !== "study" || studio.mode !== "learn") return;
+    const item = studio.learnActive;
+    const e = item.entry;
+    studio.learnAnswered = true;
+    studio.learnLastCorrect = false;
+    studio.learnTimedOut = true;
+    studio.learnWrong++;
+    studio.learnStreak = 0;
+    const stage = studio.learnModeType === "mcq-only"
+      ? "mcq"
+      : (studio.learnModeType === "write-only" ? "write" : item.stage);
+    studio.learnHistory.push({ entry: e, stage, isCorrect: false, timedOut: true });
+    requeueLearnItemAfterTwo(item);
+    submitAnkiReview(e.id, "AGAIN", { silent: true });
+    window.kotobaSound?.playQuizOutcome(false, 0);
+    if (studio.learnAutoSpeak) speakWithRate(e.japanese, studio.rate);
+    ensureSentenceBreakdown(e);
+    renderStudio();
+  }
+
+  function ensureLearnQuestionTimer(itemToken) {
+    if (!studio.learnTimePerQ || studio.learnTimePerQ <= 0 || !studio.learnActive || studio.learnAnswered || studio.learnReviewIndex >= 0) {
+      stopLearnQuestionTimer();
+      return;
+    }
+    if (studio.learnQTimerId && studio.learnQItemToken === itemToken) {
+      updateLearnQuestionTimerDom();
+      return;
+    }
+    stopLearnQuestionTimer();
+    studio.learnQItemToken = itemToken;
+    studio.learnQRemainingMs = studio.learnTimePerQ * 1000;
+    updateLearnQuestionTimerDom();
+    studio.learnQTimerId = setInterval(() => {
+      if (state.vocabTab !== "study" || studio.mode !== "learn" || studio.learnAnswered || studio.learnReviewIndex >= 0 || !studio.learnActive) {
+        stopLearnQuestionTimer();
+        return;
+      }
+      studio.learnQRemainingMs = Math.max(0, studio.learnQRemainingMs - 100);
+      updateLearnQuestionTimerDom();
+      if (studio.learnQRemainingMs <= 0) {
+        handleLearnTimeout();
+      }
+    }, 100);
+  }
+
+  function selectLearnEntries(entries) {
+    const list = [...entries];
+    let ordered;
+    if (studio.learnStrategy === "unlearned") {
+      const notMastered = list.filter((e) => ankiBucket(e) !== "mastered");
+      ordered = shuffled(notMastered.length ? notMastered : list);
+    } else if (studio.learnStrategy === "weakest") {
+      ordered = shuffled(list).sort((a, b) => {
+        const wa = (a.starred ? 6 : 0) + Math.min(Number(a.srsLapses) || 0, 5) * 2 + (ankiBucket(a) === "due" ? 3 : 0) - (ankiBucket(a) === "mastered" ? 4 : 0);
+        const wb = (b.starred ? 6 : 0) + Math.min(Number(b.srsLapses) || 0, 5) * 2 + (ankiBucket(b) === "due" ? 3 : 0) - (ankiBucket(b) === "mastered" ? 4 : 0);
+        return wb - wa;
+      });
+    } else if (studio.learnStrategy === "random") {
+      ordered = shuffled(list);
+    } else {
+      // smart: Due / Unlearned / Starred first while keeping variation via initial shuffle
+      ordered = shuffled(list).sort((a, b) => {
+        const ba = ankiBucket(a);
+        const bb = ankiBucket(b);
+        const sa = (ba === "due" ? 5 : ba === "mastered" ? 0 : 3) + (a.starred ? 2 : 0) + Math.min(Number(a.srsLapses) || 0, 4);
+        const sb = (bb === "due" ? 5 : bb === "mastered" ? 0 : 3) + (b.starred ? 2 : 0) + Math.min(Number(b.srsLapses) || 0, 4);
+        return sb - sa;
+      });
+    }
+    if (studio.learnCount === "all") return ordered;
+    const limit = Math.max(1, Number(studio.learnCount) || 15);
+    return ordered.slice(0, Math.min(limit, ordered.length));
   }
 
   function updateLearnAutoCountdownLabel() {
@@ -858,15 +1250,23 @@
 
   function initLearnQueue(entries) {
     clearLearnAutoTimer();
-    studio.learnKey = studioKey();
-    studio.learnQueue = shuffled(entries).map((e) => ({ entry: e, stage: "mcq", mastered: false }));
+    studio.learnKey = `${studioKey()}:${studio.learnCount}:${studio.learnStrategy}:${studio.learnModeType}`;
+    const selected = selectLearnEntries(entries);
+    const initialStage = studio.learnModeType === "write-only" ? "write" : "mcq";
+    studio.learnQueue = selected.map((e) => ({ entry: e, stage: initialStage, mastered: false }));
     studio.learnCorrect = 0;
     studio.learnWrong = 0;
+    studio.learnStreak = 0;
     studio.learnAnswered = false;
     studio.learnLastCorrect = false;
+    studio.learnTimedOut = false;
+    studio.learnMatchNote = "";
+    studio.learnCheckingMeaning = false;
+    studio.learnPendingInput = "";
     studio.learnHistory = [];
     studio.learnReviewIndex = -1;
     studio.learnAutoPaused = false;
+    studio.learnQItemToken = "";
     pickNextLearnItem(entries);
   }
 
@@ -910,7 +1310,13 @@
     studio.learnActive = next || null;
     studio.learnAnswered = false;
     studio.learnLastCorrect = false;
-    if (next && next.stage === "mcq") {
+    studio.learnTimedOut = false;
+    studio.learnMatchNote = "";
+    studio.learnCheckingMeaning = false;
+    studio.learnPendingInput = "";
+    studio.learnQItemToken = "";
+    const needMcq = next && (studio.learnModeType === "mcq-only" || (studio.learnModeType === "mixed" && next.stage === "mcq"));
+    if (needMcq) {
       const distractors = shuffled(pool.filter((x) => x.id !== next.entry.id)).slice(0, 3);
       studio.learnOptions = shuffled([next.entry, ...distractors]);
     } else {
@@ -919,7 +1325,8 @@
   }
 
   function renderLearnMode(entries, allPool) {
-    if (studio.learnKey !== studioKey() || !studio.learnQueue.length) {
+    const expectedKey = `${studioKey()}:${studio.learnCount}:${studio.learnStrategy}:${studio.learnModeType}`;
+    if (studio.learnKey !== expectedKey || !studio.learnQueue.length) {
       initLearnQueue(entries);
     }
     const total = studio.learnQueue.length;
@@ -927,15 +1334,71 @@
     const writeCount = studio.learnQueue.filter((it) => !it.mastered && it.stage === "write").length;
     const pct = total ? Math.round(((masteredCount + writeCount * 0.5) / total) * 100) : 0;
 
+    const countSummary = studio.learnCount === "all" ? `Tất cả (${entries.length} từ)` : `${Math.min(Number(studio.learnCount) || 15, entries.length)} từ`;
+    const timeSummary = studio.learnTimePerQ > 0 ? `${studio.learnTimePerQ}s/câu` : "Không giới hạn giờ";
+
+    const settingsDrawerHtml = studio.learnSettingsOpen ? `
+      <div class="learn-settings-drawer" id="learn-settings-drawer">
+        <div class="learn-settings-grid">
+          <label class="learn-setting-field">
+            <span>Số lượng từ mỗi vòng</span>
+            <select id="learn-cfg-count">
+              <option value="10" ${String(studio.learnCount) === "10" ? "selected" : ""}>10 từ (Nhanh)</option>
+              <option value="15" ${String(studio.learnCount) === "15" ? "selected" : ""}>15 từ (Khuyên dùng)</option>
+              <option value="20" ${String(studio.learnCount) === "20" ? "selected" : ""}>20 từ (Tiêu chuẩn)</option>
+              <option value="30" ${String(studio.learnCount) === "30" ? "selected" : ""}>30 từ (Chuyên sâu)</option>
+              <option value="all" ${studio.learnCount === "all" ? "selected" : ""}>Tất cả (${entries.length} từ)</option>
+            </select>
+          </label>
+          <label class="learn-setting-field">
+            <span>Thời gian mỗi câu</span>
+            <select id="learn-cfg-time">
+              <option value="0" ${studio.learnTimePerQ === 0 ? "selected" : ""}>Không giới hạn</option>
+              <option value="8" ${studio.learnTimePerQ === 8 ? "selected" : ""}>8 giây (Phản xạ nhanh)</option>
+              <option value="12" ${studio.learnTimePerQ === 12 ? "selected" : ""}>12 giây (Vừa phải)</option>
+              <option value="20" ${studio.learnTimePerQ === 20 ? "selected" : ""}>20 giây (Thong thả)</option>
+              <option value="30" ${studio.learnTimePerQ === 30 ? "selected" : ""}>30 giây (Đọc kỹ)</option>
+            </select>
+          </label>
+          <label class="learn-setting-field">
+            <span>Chiến lược chọn từ</span>
+            <select id="learn-cfg-strategy">
+              <option value="smart" ${studio.learnStrategy === "smart" ? "selected" : ""}>Thông minh (Ưu tiên đến hạn &amp; ★)</option>
+              <option value="unlearned" ${studio.learnStrategy === "unlearned" ? "selected" : ""}>Chỉ từ chưa thuộc</option>
+              <option value="weakest" ${studio.learnStrategy === "weakest" ? "selected" : ""}>Từ hay sai &amp; Từ khó ★</option>
+              <option value="random" ${studio.learnStrategy === "random" ? "selected" : ""}>Trộn ngẫu nhiên hoàn toàn</option>
+            </select>
+          </label>
+          <label class="learn-setting-field">
+            <span>Âm thanh khi trả lời</span>
+            <select id="learn-cfg-autospeak">
+              <option value="on" ${studio.learnAutoSpeak ? "selected" : ""}>🔊 Tự đọc tiếng Nhật</option>
+              <option value="off" ${!studio.learnAutoSpeak ? "selected" : ""}>🔇 Chỉ bấm loa mới đọc</option>
+            </select>
+          </label>
+        </div>
+        <div class="learn-settings-foot">
+          <small>Từ sai sẽ tự lặp lại sau 2 lượt (Active Recall + Spaced Repetition) để ghi nhớ sâu.</small>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="button button-outline button-small" data-learn-settings-toggle>Đóng</button>
+            <button type="button" class="button button-primary button-small" data-learn-apply-settings>✓ Áp dụng &amp; Bắt đầu vòng mới</button>
+          </div>
+        </div>
+      </div>` : "";
+
     const modeSwitchHtml = `
       <div class="studio-learn-mode-switch" role="group" aria-label="Chế độ Học thích ứng">
-        <span class="learn-switch-label">Chế độ câu hỏi:</span>
-        <button type="button" class="learn-mode-pill ${studio.learnModeType === "mixed" ? "is-active" : ""}" data-learn-type="mixed">✍ Trắc nghiệm + Tự gõ nghĩa</button>
+        <span class="learn-switch-label">Hình thức:</span>
+        <button type="button" class="learn-mode-pill ${studio.learnModeType === "mixed" ? "is-active" : ""}" data-learn-type="mixed">✍ Trắc nghiệm + Tự gõ</button>
         <button type="button" class="learn-mode-pill ${studio.learnModeType === "mcq-only" ? "is-active" : ""}" data-learn-type="mcq-only">☑ Chỉ trắc nghiệm</button>
+        <button type="button" class="learn-mode-pill ${studio.learnModeType === "write-only" ? "is-active" : ""}" data-learn-type="write-only">⌨ Chỉ tự gõ</button>
         <button type="button" class="learn-mode-pill learn-auto-toggle ${studio.learnAutoEnabled ? "is-active" : ""}" data-learn-auto-toggle title="Bật/tắt tự chuyển sau 3 giây khi trả lời đúng">${studio.learnAutoEnabled ? "⏱ Tự chuyển 3s: Bật" : "⏱ Tự chuyển 3s: Tắt"}</button>
-      </div>`;
+        <button type="button" class="learn-mode-pill ${studio.learnSettingsOpen ? "is-active" : ""}" data-learn-settings-toggle title="Cấu hình số câu, thời gian & chiến lược học">⚙ Tùy chỉnh (${countSummary} · ${timeSummary})</button>
+      </div>
+      ${settingsDrawerHtml}`;
 
     if (!studio.learnActive && studio.learnReviewIndex < 0) {
+      stopLearnQuestionTimer();
       return `
         <div class="studio-complete-card">
           ${modeSwitchHtml}
@@ -954,6 +1417,7 @@
 
     // Reviewing a previous answered question
     if (studio.learnReviewIndex >= 0 && studio.learnHistory[studio.learnReviewIndex]) {
+      stopLearnQuestionTimer();
       const rec = studio.learnHistory[studio.learnReviewIndex];
       const re = rec.entry;
       const rhv = getHanVietDisplay(re);
@@ -971,7 +1435,7 @@
           </div>
           <div class="studio-feedback ${rec.isCorrect ? "is-ok" : "is-err"}" style="margin-top:0">
             <div class="studio-feedback-head">
-              <strong>${rec.isCorrect ? "✓ Bạn đã trả lời đúng câu này" : "✕ Bạn đã chọn sai câu này"}</strong>
+              <strong>${rec.isCorrect ? "✓ Bạn đã trả lời đúng câu này" : (rec.timedOut ? "⏰ Hết thời gian ở câu này" : "✕ Bạn đã chọn sai câu này")}</strong>
               <button type="button" class="fc-speak-btn" data-studio-speak="${escapeHtml(revParsed.ja || re.japanese)}" title="Nghe phát âm">🔊</button>
             </div>
             <div class="studio-answer-reveal">
@@ -989,10 +1453,21 @@
     const item = studio.learnActive;
     const e = item.entry;
     const hv = getHanVietDisplay(e);
-    const isMcq = studio.learnModeType === "mcq-only" || item.stage === "mcq";
+    const isMcq = studio.learnModeType === "mcq-only" || (studio.learnModeType === "mixed" && item.stage === "mcq");
     const stageBadge = studio.learnModeType === "mcq-only"
       ? "Chỉ trắc nghiệm · Chọn đáp án đúng"
-      : (isMcq ? "Bước 1/2 · Trắc nghiệm" : "Bước 2/2 · Tự gõ nghĩa");
+      : (studio.learnModeType === "write-only"
+        ? "Chỉ tự gõ · Ghi nhớ chủ động (Active Recall)"
+        : (isMcq ? "Bước 1/2 · Trắc nghiệm" : "Bước 2/2 · Tự gõ nghĩa"));
+
+    const itemToken = `${studio.learnKey}:${e.id}:${item.stage}:${studio.learnHistory.length}`;
+    const hasPerQTimer = studio.learnTimePerQ > 0;
+    const timerRowHtml = hasPerQTimer
+      ? `<div class="learn-timer-row">
+           <div class="learn-timer-bar-track"><div class="learn-timer-bar-fill" id="learn-timer-bar-fill" style="width:${studio.learnAnswered ? 0 : 100}%"></div></div>
+           <span class="learn-timer-pill" id="learn-timer-pill">${studio.learnAnswered ? "✓ Đã chốt" : `⏳ ${studio.learnTimePerQ}s`}</span>
+         </div>`
+      : "";
 
     let interactionHtml = "";
     if (isMcq) {
@@ -1017,8 +1492,8 @@
     } else {
       interactionHtml = `
         <form class="studio-input-form" id="studio-learn-write-form">
-          <input type="text" id="studio-learn-input" autocomplete="off" placeholder="Gõ nghĩa tiếng Việt hoặc cách đọc Hiragana..." ${studio.learnAnswered ? "disabled" : ""}>
-          <button type="submit" class="button button-primary" ${studio.learnAnswered ? "disabled" : ""}>Kiểm tra</button>
+          <input type="text" id="studio-learn-input" autocomplete="off" placeholder="Gõ nghĩa tiếng Việt hoặc cách đọc Hiragana..." value="${escapeHtml(studio.learnPendingInput || "")}" ${studio.learnAnswered || studio.learnCheckingMeaning ? "disabled" : ""}>
+          <button type="submit" class="button button-primary" ${studio.learnAnswered || studio.learnCheckingMeaning ? "disabled" : ""}>${studio.learnCheckingMeaning ? "Đang chấm gần nghĩa..." : "Kiểm tra"}</button>
         </form>`;
     }
 
@@ -1041,14 +1516,39 @@
       : `<button type="button" class="button button-primary button-small" data-learn-next>Tiếp theo →</button>`;
 
     if (!studio.learnAnswered && e) {
-      queueMicrotask(() => prefetchCurrentStudioBreakdown());
+      queueMicrotask(() => {
+        prefetchCurrentStudioBreakdown();
+        ensureLearnQuestionTimer(itemToken);
+      });
+    } else {
+      stopLearnQuestionTimer();
     }
+
+    const feedbackHeadline = studio.learnLastCorrect
+      ? (studio.learnMatchNote
+          ? studio.learnMatchNote
+          : (studio.learnModeType === "mcq-only"
+              ? "✓ Chính xác! Đã thuộc từ này"
+              : (studio.learnModeType === "write-only" || !isMcq
+                  ? "✓ Xuất sắc! Đã ghi nhớ sâu từ này"
+                  : "✓ Chính xác! Lên bước gõ tự nhớ")))
+      : (studio.learnTimedOut
+          ? "⏰ Hết thời gian — từ này sẽ quay lại sau 2 lượt"
+          : "✕ Chưa đúng — từ này sẽ quay lại sau 2 lượt");
+
+    const canOverrideLearn = studio.learnAnswered && !studio.learnLastCorrect && !studio.learnTimedOut && !isMcq;
+    const overrideLearnBtnHtml = canOverrideLearn
+      ? `<button type="button" class="button button-outline button-small learn-override-btn" data-learn-override title="Ghi nhận đáp án vừa gõ là đúng (Quizlet Override)">✓ Tôi đã trả lời đúng</button>`
+      : "";
 
     const feedbackHtml = studio.learnAnswered ? `
       <div class="studio-feedback ${studio.learnLastCorrect ? "is-ok" : "is-err"}">
         <div class="studio-feedback-head">
-          <strong>${studio.learnLastCorrect ? (studio.learnModeType === "mcq-only" ? "✓ Chính xác! Đã thuộc từ này" : (isMcq ? "✓ Chính xác! Lên bước gõ tự nhớ" : "✓ Xuất sắc! Đã ghi nhớ sâu từ này")) : "✕ Chưa đúng — từ này sẽ quay lại sau 2 lượt"}</strong>
-          ${autoControlsHtml}
+          <strong>${feedbackHeadline}</strong>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            ${overrideLearnBtnHtml}
+            ${autoControlsHtml}
+          </div>
         </div>
         <div class="studio-answer-reveal">
           <strong lang="ja">${escapeHtml(e.japanese)}</strong>
@@ -1067,10 +1567,11 @@
           <span class="studio-stage-pill">${stageBadge}</span>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
             ${studio.learnHistory.length ? `<button type="button" class="button button-outline button-small" data-learn-review-prev>← Xem lại câu trước (${studio.learnHistory.length})</button>` : ""}
-            <span>${masteredCount} / ${total} thuộc (${pct}%)</span>
+            <span>${masteredCount} / ${total} thuộc (${pct}%) · Chuỗi ${studio.learnStreak || 0}</span>
           </div>
         </div>
         <div class="fc-progress-track"><div class="fc-progress-fill" style="width:${pct}%"></div></div>
+        ${timerRowHtml}
         <div class="studio-prompt-box">
           <div class="studio-prompt-actions">
             <button type="button" class="fc-edit-card-btn" data-edit-word="${e.id}" title="Sửa card từ vựng này">✎</button>
@@ -1078,7 +1579,6 @@
             <button type="button" class="fc-speak-btn" data-studio-speak="${escapeHtml(e.japanese)}" title="Nghe phát âm">🔊</button>
           </div>
           <strong class="studio-big-word" lang="ja">${escapeHtml(e.japanese)}</strong>
-          ${isMcq && e.reading ? `<small class="studio-prompt-reading" lang="ja">${escapeHtml(e.reading)}</small>` : ""}
         </div>
         ${interactionHtml}
         ${feedbackHtml}
@@ -1199,7 +1699,7 @@
       </div>`;
   }
 
-  /* ---------------- MODE 3: KANJI -> HIRAGANA TYPING ---------------- */
+  /* ---------------- MODE 3: KANJI -> HIRAGANA (TYPE OR MCQ) ---------------- */
   function initKanjiHira(entries) {
     studio.khKey = studioKey();
     const withKanji = entries.filter((e) => hasKanji(e.japanese) && (e.reading || "").trim());
@@ -1216,21 +1716,56 @@
     studio.khStreak = 0;
     studio.khCorrect = 0;
     studio.khUserInput = "";
+    studio.khOptions = [];
+    studio.khPickedReading = "";
   }
 
-  function renderKanjiHiraMode(entries) {
+  function buildKanjiHiraOptions(entry, pool) {
+    const target = (entry.reading || entry.japanese || "").trim();
+    const targetNorm = normalizeToHiragana(target);
+    const seen = new Set([targetNorm]);
+    const distractors = [];
+    const candidatePool = shuffled((pool && pool.length ? pool : state.vocabulary).filter((x) => x.id !== entry.id));
+    for (const item of candidatePool) {
+      const r = (item.reading || "").trim();
+      const rn = normalizeToHiragana(r);
+      if (r && rn && !seen.has(rn)) {
+        seen.add(rn);
+        distractors.push(r);
+        if (distractors.length >= 3) break;
+      }
+    }
+    // Fallback plausible reading variations if custom deck has < 4 words
+    const chars = [...target];
+    const swapPairs = [["う","く"],["き","ぎ"],["し","じ"],["つ","づ"],["は","ば"],["か","が"],["ん","う"],["い","え"],["よ","ゆ"]];
+    for (const [a, b] of swapPairs) {
+      if (distractors.length >= 3) break;
+      let candidate = "";
+      if (target.includes(a)) candidate = target.replace(a, b);
+      else if (target.includes(b)) candidate = target.replace(b, a);
+      else if (chars.length >= 2) candidate = target + (target.endsWith("う") ? "" : "う");
+      const cn = normalizeToHiragana(candidate);
+      if (candidate && cn && !seen.has(cn)) {
+        seen.add(cn);
+        distractors.push(candidate);
+      }
+    }
+    return shuffled([target, ...distractors.slice(0, 3)]);
+  }
+
+  function renderKanjiHiraMode(entries, allPool = []) {
     if (studio.khKey !== studioKey() || !studio.khList.length) {
       initKanjiHira(entries);
     }
     if (!studio.khList.length) {
-      return `<div class="studio-empty"><h3>Sổ từ chưa có cách đọc Hiragana</h3><p>Hãy bổ sung cách đọc (reading) cho các từ để luyện gõ Kanji → Hiragana.</p></div>`;
+      return `<div class="studio-empty"><h3>Sổ từ chưa có cách đọc Hiragana</h3><p>Hãy bổ sung cách đọc (reading) cho các từ để luyện cách đọc Kanji → Hiragana.</p></div>`;
     }
     if (studio.khIndex >= studio.khList.length) {
       const pct = Math.round((studio.khCorrect / studio.khList.length) * 100);
       return `
         <div class="studio-complete-card">
           <p class="eyebrow">HOÀN THÀNH KANJI → HIRAGANA 漢→あ</p>
-          <h3>Bạn gõ đúng ${studio.khCorrect} / ${studio.khList.length} từ (${pct}%)</h3>
+          <h3>Bạn làm đúng ${studio.khCorrect} / ${studio.khList.length} từ (${pct}%)</h3>
           <button type="button" class="button button-primary" data-kh-restart>↺ Luyện lại vòng mới</button>
         </div>`;
     }
@@ -1240,14 +1775,55 @@
     const pct = Math.round(((studio.khIndex + 1) / studio.khList.length) * 100);
     const targetReading = (e.reading || e.japanese || "").trim();
 
+    const khModeSwitchHtml = `
+      <div class="studio-learn-mode-switch" role="group" aria-label="Chế độ Kanji sang Hiragana">
+        <span class="learn-switch-label">Hình thức kiểm tra:</span>
+        <button type="button" class="learn-mode-pill ${studio.khMode === "type" ? "is-active" : ""}" data-kh-mode="type">⌨ Tự gõ Hiragana</button>
+        <button type="button" class="learn-mode-pill ${studio.khMode === "mcq" ? "is-active" : ""}" data-kh-mode="mcq">☑ Trắc nghiệm cách đọc</button>
+      </div>`;
+
+    let interactionHtml = "";
+    if (studio.khMode === "mcq") {
+      if (!studio.khOptions.length) {
+        const pool = allPool.length >= 2 ? allPool : entries;
+        studio.khOptions = buildKanjiHiraOptions(e, pool);
+      }
+      interactionHtml = `
+        <div class="studio-mcq-grid">
+          ${studio.khOptions.map((opt, idx) => {
+            const isTarget = normalizeToHiragana(opt) === normalizeToHiragana(targetReading);
+            const isPicked = studio.khPickedReading === opt;
+            let cls = "";
+            if (studio.khAnswered) {
+              if (isTarget) cls = "is-correct";
+              else if (isPicked) cls = "is-wrong";
+              else cls = "is-dim";
+            }
+            return `<button type="button" class="studio-mcq-btn ${cls}" data-kh-mcq="${escapeHtml(opt)}" ${studio.khAnswered ? "disabled" : ""}>
+              <span class="mcq-num">${idx + 1}</span>
+              <span lang="ja">${escapeHtml(opt)}</span>
+            </button>`;
+          }).join("")}
+        </div>`;
+    } else {
+      interactionHtml = `
+        <form class="studio-input-form" id="studio-kh-form">
+          <input type="text" id="studio-kh-input" autocomplete="off" lang="ja" placeholder="Gõ cách đọc bằng Hiragana (VD: ようけんていぎ)..." value="${escapeHtml(studio.khUserInput || "")}" ${studio.khAnswered ? "disabled" : ""}>
+          <button type="submit" class="button button-primary" ${studio.khAnswered ? "disabled" : ""}>Kiểm tra</button>
+        </form>
+        <p class="test-input-script-warn" id="kh-script-warn" ${detectInputScriptMismatch("kh", studio.khUserInput) ? "" : "hidden"}>${escapeHtml(detectInputScriptMismatch("kh", studio.khUserInput))}</p>`;
+    }
+
     let feedbackHtml = "";
     if (studio.khAnswered) {
-      const diffHtml = studio.khLastCorrect ? "" : `<div class="char-diff-box"><span>Kiểm tra từng chữ:</span> ${buildCharDiffHtml(targetReading, studio.khUserInput)}</div>`;
+      const diffHtml = studio.khLastCorrect || studio.khMode === "mcq"
+        ? ""
+        : `<div class="char-diff-box"><span>Kiểm tra từng chữ:</span> ${buildCharDiffHtml(targetReading, studio.khUserInput)}</div>`;
       const iv = predictAnkiIntervals(e);
       feedbackHtml = `
         <div class="studio-feedback ${studio.khLastCorrect ? "is-ok" : "is-err"}">
           <div class="studio-feedback-head">
-            <strong>${studio.khLastCorrect ? `✓ Chính xác! Chuỗi đúng: ${studio.khStreak} 🔥` : "✕ Chưa đúng — xem chỗ sai bên dưới"}</strong>
+            <strong>${studio.khLastCorrect ? `✓ Chính xác! Chuỗi đúng: ${studio.khStreak} 🔥` : (studio.khMode === "mcq" ? `✕ Chưa đúng — đáp án đúng là ${escapeHtml(targetReading)}` : "✕ Chưa đúng — xem chỗ sai bên dưới")}</strong>
             <button type="button" class="button button-primary button-small" data-kh-next>Từ tiếp theo →</button>
           </div>
           ${diffHtml}
@@ -1269,8 +1845,9 @@
 
     return `
       <div class="studio-card">
+        ${khModeSwitchHtml}
         <div class="studio-card-meta">
-          <span class="studio-stage-pill">漢→あ Gõ Kanji sang Hiragana${studio.khOnlyKanjiFallback ? " (cả bộ)" : ""}</span>
+          <span class="studio-stage-pill">漢→あ ${studio.khMode === "mcq" ? "Chọn cách đọc đúng (Kanji → Hiragana)" : "Gõ Kanji sang Hiragana"}${studio.khOnlyKanjiFallback ? " (cả bộ)" : ""}</span>
           <span>${studio.khIndex + 1} / ${studio.khList.length} · 🔥 Chuỗi ${studio.khStreak}</span>
         </div>
         <div class="fc-progress-track"><div class="fc-progress-fill" style="width:${pct}%"></div></div>
@@ -1285,10 +1862,7 @@
             <span>${escapeHtml(e.vietnamese || "Chưa có nghĩa")}</span>
           </div>` : ""}
         </div>
-        <form class="studio-input-form" id="studio-kh-form">
-          <input type="text" id="studio-kh-input" autocomplete="off" lang="ja" placeholder="Gõ cách đọc bằng Hiragana (VD: ようけんていぎ)..." value="${escapeHtml(studio.khUserInput || "")}" ${studio.khAnswered ? "disabled" : ""}>
-          <button type="submit" class="button button-primary" ${studio.khAnswered ? "disabled" : ""}>Kiểm tra</button>
-        </form>
+        ${interactionHtml}
         ${feedbackHtml}
       </div>`;
   }
@@ -1324,30 +1898,40 @@
 
     studio.testQuestions = questions;
     studio.testAnswers = {};
+    studio.testVerdicts = {};
     studio.testSubmitted = false;
+    studio.testSubmitting = false;
     studio.testScore = 0;
   }
 
-  function isTestQuestionCorrect(q, ans) {
+  function evaluateTestQuestionLocal(q, ans) {
     const a = String(ans || "").trim();
-    if (!a) return false;
+    if (!a) return { correct: false, exact: false, method: "none" };
     const e = q.entry;
-    if (q.type === "mcq") return a === String(e.id);
-    if (q.type === "tf") return a === String(q.isTrue);
+    if (q.type === "mcq") return { correct: a === String(e.id), exact: true, method: "exact" };
+    if (q.type === "tf") return { correct: a === String(q.isTrue), exact: true, method: "exact" };
     if (q.type === "dictation") {
       const n = normalizeToHiragana(a);
-      return n === normalizeToHiragana(e.japanese) || (e.reading && n === normalizeToHiragana(e.reading));
+      const ok = n === normalizeToHiragana(e.japanese) || Boolean(e.reading && n === normalizeToHiragana(e.reading));
+      return { correct: ok, exact: ok, method: ok ? "exact" : "none" };
     }
     if (q.type === "kh") {
       const target = e.reading || e.japanese;
-      return normalizeToHiragana(a) === normalizeToHiragana(target);
+      const ok = normalizeToHiragana(a) === normalizeToHiragana(target);
+      return { correct: ok, exact: ok, method: ok ? "exact" : "none" };
     }
     if (q.type === "write") {
-      const na = normalizeLoose(a);
-      const meanings = String(e.vietnamese || "").split(/[,;/]+/).map(normalizeLoose).filter(Boolean);
-      return meanings.some((m) => m === na || (na.length >= 2 && m.includes(na)));
+      const ev = evaluateMeaningAnswer(e.vietnamese, a);
+      return { correct: ev.matched, exact: ev.exact, method: ev.method, reason: ev.reason };
     }
-    return false;
+    return { correct: false, exact: false, method: "none" };
+  }
+
+  function isTestQuestionCorrect(q, ans) {
+    if (studio.testSubmitted && studio.testVerdicts[q.id]) {
+      return Boolean(studio.testVerdicts[q.id].correct);
+    }
+    return evaluateTestQuestionLocal(q, ans).correct;
   }
 
   function renderTestMode(entries, allPool) {
@@ -1401,9 +1985,19 @@
     const itemsHtml = studio.testQuestions.map((q, idx) => {
       const e = q.entry;
       const ans = studio.testAnswers[q.id] || "";
-      const correct = studio.testSubmitted ? isTestQuestionCorrect(q, ans) : null;
+      const verdict = studio.testSubmitted ? (studio.testVerdicts[q.id] || evaluateTestQuestionLocal(q, ans)) : null;
+      const correct = studio.testSubmitted ? Boolean(verdict?.correct) : null;
       const hv = getHanVietDisplay(e);
-      const typeLabel = q.type === "mcq" ? "Trắc nghiệm" : q.type === "tf" ? "Đúng / Sai" : q.type === "dictation" ? "Nghe chép chính tả" : q.type === "kh" ? "Kanji → Hiragana" : "Gõ nghĩa Việt";
+      const typeLabel = q.type === "mcq"
+        ? "Trắc nghiệm"
+        : q.type === "tf"
+          ? "Đúng / Sai"
+          : q.type === "dictation"
+            ? "🎧 Nghe chép chính tả"
+            : q.type === "kh"
+              ? "あ Kanji → Hiragana (Gõ cách đọc)"
+              : "🇻🇳 Gõ nghĩa tiếng Việt";
+      const typeBadgeCls = q.type === "kh" ? "is-kh" : q.type === "write" ? "is-write" : q.type === "dictation" ? "is-dict" : "";
 
       let controlHtml = "";
       if (q.type === "mcq") {
@@ -1429,8 +2023,15 @@
           }).join("")}
         </div>`;
       } else {
-        const placeholder = q.type === "dictation" ? "Nghe và gõ Kanji hoặc Hiragana..." : q.type === "kh" ? "Gõ cách đọc Hiragana..." : "Gõ nghĩa tiếng Việt...";
-        controlHtml = `<input type="text" class="test-text-input" data-test-input="${q.id}" value="${escapeHtml(ans)}" placeholder="${placeholder}" ${studio.testSubmitted ? "disabled" : ""}>`;
+        const placeholder = q.type === "dictation"
+          ? "Nghe và gõ Kanji hoặc Hiragana..."
+          : q.type === "kh"
+            ? "Gõ cách đọc Hiragana (VD: みなおす)..."
+            : "Gõ nghĩa tiếng Việt (chấp nhận gần nghĩa)...";
+        const warnText = !studio.testSubmitted ? detectInputScriptMismatch(q.type, ans) : "";
+        controlHtml = `
+          <input type="text" class="test-text-input" data-test-input="${q.id}" value="${escapeHtml(ans)}" placeholder="${placeholder}" ${studio.testSubmitted || studio.testSubmitting ? "disabled" : ""}>
+          <p class="test-input-script-warn" data-test-warn="${q.id}" ${warnText ? "" : "hidden"}>${escapeHtml(warnText)}</p>`;
       }
 
       const promptHtml = q.type === "dictation"
@@ -1439,18 +2040,30 @@
           ? `<div class="test-prompt-line"><strong lang="ja">${escapeHtml(e.japanese)}</strong> <span class="test-eq">＝</span> <em>${escapeHtml(q.shownMeaning)}</em></div>`
           : `<div class="test-prompt-line"><strong lang="ja">${escapeHtml(e.japanese)}</strong>${q.type !== "kh" && e.reading ? ` <small lang="ja">(${escapeHtml(e.reading)})</small>` : ""}</div>`;
 
+      const statusText = correct
+        ? (verdict?.exact === false
+            ? `✓ Gần đúng · Chấp nhận${verdict.reason ? ` (${escapeHtml(verdict.reason)})` : ""}`
+            : "✓ Đúng")
+        : "✕ Sai";
+      const overrideBtnHtml = studio.testSubmitted && !correct && q.type === "write"
+        ? `<button type="button" class="button button-outline button-small test-override-btn" data-test-override="${q.id}" title="Tự xác nhận đáp án của bạn đúng nghĩa">✓ Tôi đã trả lời đúng</button>`
+        : "";
+
       const keyHtml = studio.testSubmitted ? `
-        <div class="test-answer-key ${correct ? "is-ok" : "is-err"}">
-          <strong>${correct ? "✓ Đúng" : "✕ Sai"}</strong> ·
-          <span lang="ja">${escapeHtml(e.japanese)}</span>
-          ${e.reading ? `(<span lang="ja">${escapeHtml(e.reading)}</span>)` : ""}
-          ${hv ? `· <span class="fc-hanviet-badge">漢 ${escapeHtml(hv)}</span>` : ""}
-          · ${escapeHtml(e.vietnamese || "")}
+        <div class="test-answer-key ${correct ? (verdict?.exact === false ? "is-near" : "is-ok") : "is-err"}">
+          <div class="test-answer-key-main">
+            <strong>${statusText}</strong> ·
+            <span lang="ja">${escapeHtml(e.japanese)}</span>
+            ${e.reading ? `(<span lang="ja">${escapeHtml(e.reading)}</span>)` : ""}
+            ${hv ? `· <span class="fc-hanviet-badge">漢 ${escapeHtml(hv)}</span>` : ""}
+            · ${escapeHtml(e.vietnamese || "")}
+          </div>
+          ${overrideBtnHtml}
         </div>` : "";
 
       return `
         <article class="test-q-card ${studio.testSubmitted ? (correct ? "is-ok" : "is-err") : ""}">
-          <div class="test-q-head"><span>Câu ${idx + 1} · ${typeLabel}</span><button type="button" class="fc-star-btn ${e.starred ? "is-active" : ""}" data-studio-star="${e.id}">${e.starred ? "★" : "☆"}</button></div>
+          <div class="test-q-head"><span class="test-type-badge ${typeBadgeCls}">Câu ${idx + 1} · ${typeLabel}</span><button type="button" class="fc-star-btn ${e.starred ? "is-active" : ""}" data-studio-star="${e.id}">${e.starred ? "★" : "☆"}</button></div>
           ${promptHtml}
           ${controlHtml}
           ${keyHtml}
@@ -1462,8 +2075,8 @@
         ${resultBanner}
         <div class="test-sheet-list">${itemsHtml}</div>
         ${!studio.testSubmitted ? `<div class="test-submit-bar">
-          <button type="button" class="button button-outline" data-test-new>Đổi cấu hình đề</button>
-          <button type="button" class="button button-primary" data-test-submit>✓ Nộp bài &amp; Chấm điểm</button>
+          <button type="button" class="button button-outline" data-test-new ${studio.testSubmitting ? "disabled" : ""}>Đổi cấu hình đề</button>
+          <button type="button" class="button button-primary" data-test-submit ${studio.testSubmitting ? "disabled" : ""}>${studio.testSubmitting ? "⏳ Đang chấm &amp; kiểm tra gần nghĩa..." : "✓ Nộp bài &amp; Chấm điểm"}</button>
         </div>` : ""}
       </div>`;
   }
@@ -1523,17 +2136,55 @@
       return;
     }
 
-    // LEARN MODE TYPE SWITCH
+    // LEARN MODE SETTINGS DRAWER & TYPE SWITCH
+    if (event.target.closest("[data-learn-settings-toggle]")) {
+      studio.learnSettingsOpen = !studio.learnSettingsOpen;
+      renderStudio();
+      return;
+    }
+
+    if (event.target.closest("[data-learn-apply-settings]")) {
+      const countEl = $("#learn-cfg-count");
+      const timeEl = $("#learn-cfg-time");
+      const stratEl = $("#learn-cfg-strategy");
+      const speakEl = $("#learn-cfg-autospeak");
+      if (countEl) {
+        studio.learnCount = countEl.value === "all" ? "all" : (Number(countEl.value) || 15);
+        writeLearnPref("kotoba_learn_count", studio.learnCount);
+      }
+      if (timeEl) {
+        studio.learnTimePerQ = Number(timeEl.value) || 0;
+        writeLearnPref("kotoba_learn_time", studio.learnTimePerQ);
+      }
+      if (stratEl) {
+        studio.learnStrategy = stratEl.value || "smart";
+        writeLearnPref("kotoba_learn_strategy", studio.learnStrategy);
+      }
+      if (speakEl) {
+        studio.learnAutoSpeak = speakEl.value !== "off";
+        writeLearnPref("kotoba_learn_autospeak", studio.learnAutoSpeak ? "on" : "off");
+      }
+      studio.learnSettingsOpen = false;
+      initLearnQueue(getStudioEntries());
+      renderStudio();
+      toast("Đã áp dụng cấu hình Học thích ứng mới.", "success", 2200);
+      return;
+    }
+
     const learnTypeBtn = event.target.closest("[data-learn-type]");
     if (learnTypeBtn) {
-      const nextType = learnTypeBtn.dataset.learnType === "mcq-only" ? "mcq-only" : "mixed";
+      const rawType = learnTypeBtn.dataset.learnType;
+      const nextType = (rawType === "mcq-only" || rawType === "write-only") ? rawType : "mixed";
       if (studio.learnModeType !== nextType) {
         studio.learnModeType = nextType;
+        writeLearnPref("kotoba_learn_type", nextType);
         initLearnQueue(getStudioEntries());
         renderStudio();
         toast(nextType === "mcq-only"
           ? "Đã chuyển sang chế độ Chỉ trắc nghiệm."
-          : "Đã chuyển sang chế độ Trắc nghiệm + Tự gõ nghĩa.", "info", 2000);
+          : (nextType === "write-only"
+              ? "Đã chuyển sang chế độ Chỉ tự gõ nghĩa (nhớ chủ động)."
+              : "Đã chuyển sang chế độ Trắc nghiệm + Tự gõ nghĩa."), "info", 2000);
       }
       return;
     }
@@ -1594,13 +2245,16 @@
     // LEARN MODE
     const learnMcq = event.target.closest("[data-learn-mcq]");
     if (learnMcq && studio.learnActive && !studio.learnAnswered) {
+      stopLearnQuestionTimer();
       const e = studio.learnActive.entry;
       const ok = String(learnMcq.dataset.learnMcq) === String(e.id);
       studio.learnAnswered = true;
       studio.learnLastCorrect = ok;
+      studio.learnTimedOut = false;
       studio.learnHistory.push({ entry: e, stage: "mcq", isCorrect: ok });
       if (ok) {
         studio.learnCorrect++;
+        studio.learnStreak = (studio.learnStreak || 0) + 1;
         if (studio.learnModeType === "mcq-only") {
           studio.learnActive.mastered = true;
           submitAnkiReview(e.id, "GOOD", { silent: true });
@@ -1611,11 +2265,37 @@
         startLearnAutoAdvance(3);
       } else {
         studio.learnWrong++;
+        studio.learnStreak = 0;
         requeueLearnItemAfterTwo(studio.learnActive);
         submitAnkiReview(e.id, "AGAIN", { silent: true });
       }
+      window.kotobaSound?.playQuizOutcome(ok, studio.learnStreak);
+      if (studio.learnAutoSpeak) speakWithRate(e.japanese, studio.rate);
       ensureSentenceBreakdown(e);
       renderStudio();
+      return;
+    }
+
+    if (event.target.closest("[data-learn-override]")) {
+      if (studio.learnActive && studio.learnAnswered && !studio.learnLastCorrect) {
+        const e = studio.learnActive.entry;
+        studio.learnLastCorrect = true;
+        studio.learnMatchNote = "✓ Đã ghi nhận đúng theo tự chấm";
+        studio.learnActive.mastered = true;
+        studio.learnCorrect++;
+        studio.learnWrong = Math.max(0, studio.learnWrong - 1);
+        studio.learnStreak = (studio.learnStreak || 0) + 1;
+        const lastHist = studio.learnHistory[studio.learnHistory.length - 1];
+        if (lastHist && String(lastHist.entry.id) === String(e.id)) {
+          lastHist.isCorrect = true;
+          lastHist.overridden = true;
+        }
+        submitAnkiReview(e.id, "GOOD", { silent: true });
+        window.kotobaSound?.playQuizOutcome(true, studio.learnStreak);
+        startLearnAutoAdvance(3);
+        renderStudio();
+        toast("Đã ghi nhận câu trả lời là Đúng.", "success", 2000);
+      }
       return;
     }
 
@@ -1668,6 +2348,41 @@
     }
 
     // KANJI -> HIRAGANA MODE
+    const khModeBtn = event.target.closest("[data-kh-mode]");
+    if (khModeBtn) {
+      const nextMode = khModeBtn.dataset.khMode === "mcq" ? "mcq" : "type";
+      if (studio.khMode !== nextMode) {
+        studio.khMode = nextMode;
+        studio.khOptions = [];
+        studio.khPickedReading = "";
+        renderStudio();
+      }
+      return;
+    }
+
+    const khMcqBtn = event.target.closest("[data-kh-mcq]");
+    if (khMcqBtn && !studio.khAnswered && studio.khList[studio.khIndex]) {
+      const e = studio.khList[studio.khIndex];
+      const picked = khMcqBtn.dataset.khMcq || "";
+      const target = (e.reading || e.japanese || "").trim();
+      const ok = Boolean(picked) && normalizeToHiragana(picked) === normalizeToHiragana(target);
+      studio.khAnswered = true;
+      studio.khLastCorrect = ok;
+      studio.khPickedReading = picked;
+      if (ok) {
+        studio.khCorrect++;
+        studio.khStreak++;
+        window.recordVocabReward?.({ entryId: e.id, gameMode: "kanji-hira", combo: studio.khStreak });
+      } else {
+        studio.khStreak = 0;
+      }
+      window.kotobaSound?.playQuizOutcome(ok, studio.khStreak);
+      speakWithRate(e.japanese, studio.rate);
+      submitAnkiReview(e.id, ok ? "GOOD" : "AGAIN", { silent: true });
+      renderStudio();
+      return;
+    }
+
     if (event.target.closest("[data-kh-hint-toggle]")) {
       studio.khShowHint = !studio.khShowHint;
       renderStudio();
@@ -1678,11 +2393,13 @@
       studio.khIndex++;
       studio.khAnswered = false;
       studio.khUserInput = "";
+      studio.khOptions = [];
+      studio.khPickedReading = "";
       renderStudio();
       if (studio.khIndex >= studio.khList.length) {
         finishStudioActivity({
           gameMode: "kanji-hira",
-          title: "Hoàn thành luyện gõ Kanji → Hiragana!",
+          title: "Hoàn thành luyện Kanji → Hiragana!",
           correctCount: studio.khCorrect,
           totalCount: studio.khList.length,
           onRestart: () => {
@@ -1690,7 +2407,7 @@
             renderStudio();
           }
         });
-      } else {
+      } else if (studio.khMode === "type") {
         setTimeout(() => $("#studio-kh-input")?.focus(), 40);
       }
       return;
@@ -1729,50 +2446,111 @@
       return;
     }
 
+    const overrideTestBtn = event.target.closest("[data-test-override]");
+    if (overrideTestBtn && studio.testSubmitted) {
+      const qId = overrideTestBtn.dataset.testOverride;
+      const q = studio.testQuestions.find((item) => item.id === qId);
+      if (q && studio.testVerdicts[qId] && !studio.testVerdicts[qId].correct) {
+        studio.testVerdicts[qId] = {
+          correct: true,
+          exact: false,
+          method: "override",
+          reason: "Bạn ghi nhận đúng"
+        };
+        studio.testScore = studio.testQuestions.filter((item) => isTestQuestionCorrect(item, studio.testAnswers[item.id])).length;
+        submitAnkiReview(q.entry.id, "GOOD", { silent: true });
+        window.kotobaSound?.playQuizOutcome(true, 1);
+        renderStudio();
+        toast("Đã cập nhật câu hỏi thành Đúng.", "success", 1800);
+      }
+      return;
+    }
+
     if (event.target.closest("[data-test-submit]")) {
-      let score = 0;
-      const correctEntries = [];
-      studio.testQuestions.forEach((q) => {
-        const ok = isTestQuestionCorrect(q, studio.testAnswers[q.id]);
-        if (ok) {
-          score++;
-          correctEntries.push(q.entry);
+      if (studio.testSubmitting || studio.testSubmitted) return;
+      const finalizeTestGrading = () => {
+        let score = 0;
+        const correctEntries = [];
+        studio.testQuestions.forEach((q) => {
+          const ok = Boolean(studio.testVerdicts[q.id]?.correct);
+          if (ok) {
+            score++;
+            correctEntries.push(q.entry);
+          }
+          submitAnkiReview(q.entry.id, ok ? "GOOD" : "AGAIN", { silent: true });
+        });
+        studio.testScore = score;
+        studio.testSubmitting = false;
+        studio.testSubmitted = true;
+        renderStudio();
+        const total = studio.testQuestions.length;
+        if (total > 0) {
+          window.kotobaSound?.play(score / total >= 0.5 ? "victory" : "wrong");
         }
-        submitAnkiReview(q.entry.id, ok ? "GOOD" : "AGAIN", { silent: true });
-      });
-      studio.testScore = score;
-      studio.testSubmitted = true;
-      renderStudio();
-      const total = studio.testQuestions.length;
-      const rewardCalls = correctEntries.slice(0, 10).map((entry, idx) =>
-        window.recordVocabReward?.({ entryId: entry.id, gameMode: "quizlet-test", combo: idx + 1 })
-      );
-      Promise.all(rewardCalls).then(async (rewards) => {
-        const ptsFromAnswers = rewards.reduce((sum, r) => sum + (Number(r?.awardedPoints) || 0), 0);
-        const bonusRes = typeof recordGameSessionBonus === "function"
-          ? await recordGameSessionBonus({ gameMode: "quizlet-test", correctCount: score, totalCount: total })
-          : null;
-        const totalPts = ptsFromAnswers + (Number(bonusRes?.awardedPoints) || 0);
-        window.refreshDashboardStats?.({ triggerCelebration: true });
-        if (typeof window.showQuizCompletionCelebration === "function") {
-          window.showQuizCompletionCelebration({
-            eyebrow: "QUIZLET TEST · HOÀN THÀNH",
-            title: "Đã hoàn thành bài kiểm tra!",
-            correctCount: score,
-            totalCount: total,
-            xpEarned: totalPts,
-            pointsEarned: totalPts,
-            primaryLabel: "＋ Tạo đề mới",
-            onPrimary: () => {
-              studio.testQuestions = [];
-              studio.testSubmitted = false;
-              renderStudio();
-            },
-            secondaryLabel: "Xem chi tiết đáp án"
+        const rewardCalls = correctEntries.slice(0, 10).map((entry, idx) =>
+          window.recordVocabReward?.({ entryId: entry.id, gameMode: "quizlet-test", combo: idx + 1 })
+        );
+        Promise.all(rewardCalls).then(async (rewards) => {
+          const ptsFromAnswers = rewards.reduce((sum, r) => sum + (Number(r?.awardedPoints) || 0), 0);
+          const bonusRes = typeof recordGameSessionBonus === "function"
+            ? await recordGameSessionBonus({ gameMode: "quizlet-test", correctCount: score, totalCount: total })
+            : null;
+          const totalPts = ptsFromAnswers + (Number(bonusRes?.awardedPoints) || 0);
+          window.refreshDashboardStats?.({ triggerCelebration: true });
+          if (typeof window.showQuizCompletionCelebration === "function") {
+            window.showQuizCompletionCelebration({
+              eyebrow: "QUIZLET TEST · HOÀN THÀNH",
+              title: "Đã hoàn thành bài kiểm tra!",
+              correctCount: score,
+              totalCount: total,
+              xpEarned: totalPts,
+              pointsEarned: totalPts,
+              primaryLabel: "＋ Tạo đề mới",
+              onPrimary: () => {
+                studio.testQuestions = [];
+                studio.testVerdicts = {};
+                studio.testSubmitted = false;
+                renderStudio();
+              },
+              secondaryLabel: "Xem chi tiết đáp án"
+            });
+          }
+        });
+        toast(`Đã chấm xong: ${score}/${total} câu đúng!`, score / total >= 0.7 ? "success" : "info");
+      };
+
+      studio.testVerdicts = {};
+      const aiPending = [];
+      studio.testQuestions.forEach((q) => {
+        const rawAns = String(studio.testAnswers[q.id] || "").trim();
+        const localVerdict = evaluateTestQuestionLocal(q, rawAns);
+        studio.testVerdicts[q.id] = localVerdict;
+        if (!localVerdict.correct && q.type === "write" && rawAns.length >= 2 && (q.entry.vietnamese || "").trim() && !/[\u3040-\u30ff\u4e00-\u9faf]/.test(rawAns)) {
+          aiPending.push({
+            id: q.id,
+            japanese: q.entry.japanese || "",
+            expectedMeaning: q.entry.vietnamese || "",
+            userAnswer: rawAns
           });
         }
       });
-      toast(`Đã chấm xong: ${score}/${total} câu đúng!`, score / total >= 0.7 ? "success" : "info");
+
+      if (!aiPending.length) {
+        finalizeTestGrading();
+        return;
+      }
+
+      studio.testSubmitting = true;
+      renderStudio();
+      verifyMeaningsWithAi(aiPending).then((aiMap) => {
+        aiMap.forEach((v, qId) => {
+          if (v && v.correct) {
+            studio.testVerdicts[qId] = v;
+          }
+        });
+      }).finally(() => {
+        finalizeTestGrading();
+      });
       return;
     }
 
@@ -1798,32 +2576,77 @@
   function handleSubmit(event) {
     if (event.target.id === "studio-learn-write-form") {
       event.preventDefault();
-      if (!studio.learnActive || studio.learnAnswered) return;
+      if (!studio.learnActive || studio.learnAnswered || studio.learnCheckingMeaning) return;
+      stopLearnQuestionTimer();
       const val = ($("#studio-learn-input")?.value || "").trim();
-      const e = studio.learnActive.entry;
-      const normVal = normalizeLoose(val);
-      const meanings = String(e.vietnamese || "").split(/[,;/]+/).map(normalizeLoose).filter(Boolean);
-      const ok = Boolean(val) && (
-        meanings.some((m) => m === normVal || (normVal.length >= 2 && m.includes(normVal)))
-        || normalizeToHiragana(val) === normalizeToHiragana(e.reading || "")
+      studio.learnPendingInput = val;
+      const item = studio.learnActive;
+      const e = item.entry;
+      const meaningEval = evaluateMeaningAnswer(e.vietnamese, val);
+      const readingMatch = Boolean(val) && (
+        normalizeToHiragana(val) === normalizeToHiragana(e.reading || "")
         || normalizeToHiragana(val) === normalizeToHiragana(e.japanese || "")
       );
-      studio.learnAnswered = true;
-      studio.learnLastCorrect = ok;
-      studio.learnHistory.push({ entry: e, stage: "write", isCorrect: ok, userAnswer: val });
-      if (ok) {
-        studio.learnCorrect++;
-        studio.learnActive.mastered = true;
-        submitAnkiReview(e.id, "GOOD", { silent: true });
-        window.recordVocabReward?.({ entryId: e.id, gameMode: "adaptive-learn", combo: studio.learnCorrect });
-        startLearnAutoAdvance(3);
-      } else {
-        studio.learnWrong++;
-        requeueLearnItemAfterTwo(studio.learnActive);
-        submitAnkiReview(e.id, "AGAIN", { silent: true });
+
+      const finishLearnWrite = (ok, matchNote = "") => {
+        studio.learnCheckingMeaning = false;
+        studio.learnAnswered = true;
+        studio.learnLastCorrect = ok;
+        studio.learnTimedOut = false;
+        studio.learnMatchNote = matchNote;
+        studio.learnHistory.push({ entry: e, stage: "write", isCorrect: ok, userAnswer: val });
+        if (ok) {
+          studio.learnCorrect++;
+          studio.learnStreak = (studio.learnStreak || 0) + 1;
+          item.mastered = true;
+          submitAnkiReview(e.id, "GOOD", { silent: true });
+          window.recordVocabReward?.({ entryId: e.id, gameMode: "adaptive-learn", combo: studio.learnCorrect });
+          startLearnAutoAdvance(3);
+        } else {
+          studio.learnWrong++;
+          studio.learnStreak = 0;
+          requeueLearnItemAfterTwo(item);
+          submitAnkiReview(e.id, "AGAIN", { silent: true });
+        }
+        window.kotobaSound?.playQuizOutcome(ok, studio.learnStreak);
+        if (studio.learnAutoSpeak) speakWithRate(e.japanese, studio.rate);
+        ensureSentenceBreakdown(e);
+        renderStudio();
+      };
+
+      if (readingMatch || meaningEval.matched) {
+        const note = !readingMatch && meaningEval.matched && !meaningEval.exact
+          ? `✓ Gần đúng · Chấp nhận${meaningEval.reason ? ` (${meaningEval.reason})` : ""}`
+          : "";
+        finishLearnWrite(true, note);
+        return;
       }
-      ensureSentenceBreakdown(e);
-      renderStudio();
+
+      if (val.length >= 2 && (e.vietnamese || "").trim() && !/[\u3040-\u30ff\u4e00-\u9faf]/.test(val)) {
+        studio.learnCheckingMeaning = true;
+        renderStudio();
+        verifyMeaningsWithAi([{
+          id: String(e.id),
+          japanese: e.japanese || "",
+          expectedMeaning: e.vietnamese || "",
+          userAnswer: val
+        }]).then((aiMap) => {
+          if (studio.learnActive !== item || studio.learnAnswered) return;
+          const verdict = aiMap.get(String(e.id));
+          if (verdict?.correct) {
+            finishLearnWrite(true, `✓ Chấp nhận đồng nghĩa${verdict.reason ? ` (${verdict.reason})` : ""}`);
+          } else {
+            finishLearnWrite(false, "");
+          }
+        }).catch(() => {
+          if (studio.learnActive === item && !studio.learnAnswered) {
+            finishLearnWrite(false, "");
+          }
+        });
+        return;
+      }
+
+      finishLearnWrite(false, "");
       return;
     }
 
@@ -1847,8 +2670,12 @@
       studio.dictLastCorrect = ok;
       if (ok) {
         studio.dictCorrect++;
+        studio.dictStreak = (studio.dictStreak || 0) + 1;
         window.recordVocabReward?.({ entryId: e.id, gameMode: "dictation", combo: studio.dictCorrect });
+      } else {
+        studio.dictStreak = 0;
       }
+      window.kotobaSound?.playQuizOutcome(ok, studio.dictStreak);
       submitAnkiReview(e.id, ok ? "GOOD" : "AGAIN", { silent: true });
       ensureSentenceBreakdown(e);
       renderStudio();
@@ -1872,6 +2699,7 @@
       } else {
         studio.khStreak = 0;
       }
+      window.kotobaSound?.playQuizOutcome(ok, studio.khStreak);
       speakWithRate(e.japanese, studio.rate);
       submitAnkiReview(e.id, ok ? "GOOD" : "AGAIN", { silent: true });
       renderStudio();
@@ -1894,6 +2722,11 @@
       }
       return;
     }
+    if (event.target.id === "learn-cfg-autospeak") {
+      studio.learnAutoSpeak = event.target.value !== "off";
+      writeLearnPref("kotoba_learn_autospeak", studio.learnAutoSpeak ? "on" : "off");
+      return;
+    }
     if (event.target.id === "test-count-select") {
       studio.testConfig.count = event.target.value === "all" ? "all" : Number(event.target.value) || 10;
       return;
@@ -1907,7 +2740,25 @@
   function handleInput(event) {
     const ti = event.target.closest("[data-test-input]");
     if (ti && !studio.testSubmitted) {
-      studio.testAnswers[ti.dataset.testInput] = ti.value;
+      const qId = ti.dataset.testInput;
+      studio.testAnswers[qId] = ti.value;
+      const q = studio.testQuestions.find((item) => item.id === qId);
+      const warnEl = document.querySelector(`[data-test-warn="${qId}"]`);
+      if (q && warnEl) {
+        const msg = detectInputScriptMismatch(q.type, ti.value);
+        warnEl.textContent = msg;
+        warnEl.hidden = !msg;
+      }
+      return;
+    }
+    if (event.target.id === "studio-kh-input") {
+      studio.khUserInput = event.target.value;
+      const warnEl = $("#kh-script-warn");
+      if (warnEl) {
+        const msg = detectInputScriptMismatch("kh", event.target.value);
+        warnEl.textContent = msg;
+        warnEl.hidden = !msg;
+      }
     }
   }
 
@@ -1943,6 +2794,20 @@
         const opt = studio.learnOptions[idx];
         const btn = document.querySelector(`[data-learn-mcq="${opt.id}"]`);
         btn?.click();
+      }
+    }
+
+    if (studio.mode === "kanji-hira" && !typing) {
+      if (studio.khAnswered && (event.key === "Enter" || event.key === " ")) {
+        event.preventDefault();
+        document.querySelector("[data-kh-next]")?.click();
+        return;
+      }
+      if (studio.khMode === "mcq" && !studio.khAnswered) {
+        const idx = Number(event.key) - 1;
+        if (idx >= 0 && idx < studio.khOptions.length) {
+          document.querySelectorAll("[data-kh-mcq]")[idx]?.click();
+        }
       }
     }
   }

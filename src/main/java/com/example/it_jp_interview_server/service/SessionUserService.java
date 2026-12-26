@@ -15,6 +15,7 @@ import java.util.UUID;
 public class SessionUserService {
     private static final String USER_ID = "userId";
     private static final String USER_DISPLAY_NAME = "userDisplayName";
+    private static final String USER_EMAIL = "userEmail";
     private static final String USER_AVATAR_URL = "userAvatarUrl";
     private static final String CSRF_TOKEN = "csrfToken";
     private final AppUserRepository userRepository;
@@ -40,8 +41,23 @@ public class SessionUserService {
         AppUser user = userRepository.findById(userId).orElse(null);
         if (user == null) return null;
         session.setAttribute(USER_DISPLAY_NAME, user.getDisplayName());
+        session.setAttribute(USER_EMAIL, user.getEmail());
         session.setAttribute(USER_AVATAR_URL, safeAvatar(user.getAvatarUrl()));
         return user.getDisplayName();
+    }
+
+    public String cachedEmail(HttpSession session) {
+        if (session == null || !(session.getAttribute(USER_ID) instanceof Long userId)) return "";
+        Object cached = session.getAttribute(USER_EMAIL);
+        if (cached instanceof String email && !email.isBlank()) {
+            return email;
+        }
+        AppUser user = userRepository.findById(userId).orElse(null);
+        if (user == null) return "";
+        session.setAttribute(USER_DISPLAY_NAME, user.getDisplayName());
+        session.setAttribute(USER_EMAIL, user.getEmail());
+        session.setAttribute(USER_AVATAR_URL, safeAvatar(user.getAvatarUrl()));
+        return user.getEmail() == null ? "" : user.getEmail();
     }
 
     public String cachedAvatarUrl(HttpSession session) {
@@ -77,6 +93,7 @@ public class SessionUserService {
         session.setAttribute(USER_ID, user.getId());
         String avatar = safeAvatar(user.getAvatarUrl());
         session.setAttribute(USER_DISPLAY_NAME, user.getDisplayName());
+        session.setAttribute(USER_EMAIL, user.getEmail());
         session.setAttribute(USER_AVATAR_URL, avatar);
         return Map.of(
                 "authenticated", true,

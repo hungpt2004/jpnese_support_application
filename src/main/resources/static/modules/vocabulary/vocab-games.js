@@ -275,12 +275,20 @@ function bindVocabGameEvents() {
 
   const soundButton = $("#game-sound-toggle");
   if (soundButton) {
+    if (window.kotobaSound) {
+      gameState.soundEnabled = window.kotobaSound.isEnabled();
+      window.kotobaSound.syncButtons();
+    }
     soundButton.addEventListener("click", () => {
-      gameState.soundEnabled = !gameState.soundEnabled;
-      soundButton.setAttribute("aria-pressed", String(gameState.soundEnabled));
-      soundButton.classList.toggle("is-muted", !gameState.soundEnabled);
-      soundButton.textContent = gameState.soundEnabled ? "🔊 Âm thanh: Bật" : "🔇 Âm thanh: Tắt";
-      if (gameState.soundEnabled) playGameTone("click");
+      if (window.kotobaSound) {
+        gameState.soundEnabled = window.kotobaSound.toggle();
+      } else {
+        gameState.soundEnabled = !gameState.soundEnabled;
+        soundButton.setAttribute("aria-pressed", String(gameState.soundEnabled));
+        soundButton.classList.toggle("is-muted", !gameState.soundEnabled);
+        soundButton.textContent = gameState.soundEnabled ? "🔊 Âm thanh: Bật" : "🔇 Âm thanh: Tắt";
+        if (gameState.soundEnabled) playGameTone("click");
+      }
     });
   }
 

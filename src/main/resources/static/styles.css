@@ -1415,17 +1415,13 @@ textarea,
     cursor: pointer
 }
 
-.flashcard-mode > :not(.flashcard-panel) {
-    display: none !important
-}
-
 .flashcard-mode .flashcard-panel {
-    max-width: 850px;
-    min-height: calc(100vh - 150px);
-    margin: 0 auto;
+    max-width: none;
+    width: 100%;
+    margin: 12px auto 0;
     display: flex;
     flex-direction: column;
-    justify-content: center
+    justify-content: flex-start
 }
 
 .flashcard-mode .flashcard-top {
@@ -4215,17 +4211,12 @@ textarea,
     }
 }
 
-.quiz-mode > :not(.quiz-panel) {
-    display: none !important
-}
-
 .quiz-mode .quiz-panel {
     display: flex;
     flex-direction: column;
-    justify-content: center;
-    width: min(100%, 850px);
-    min-height: calc(100vh - 150px);
-    margin: 0 auto;
+    justify-content: flex-start;
+    width: 100%;
+    margin: 12px auto 0;
     text-align: center
 }
 

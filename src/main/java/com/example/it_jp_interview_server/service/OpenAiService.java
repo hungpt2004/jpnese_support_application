@@ -30,7 +30,10 @@ public class OpenAiService {
     private static final String FAST_NON_REASONING_MODEL = "command-a-03-2025";
     private static final long SENTENCE_BREAKDOWN_TTL_MS = 24L * 60 * 60 * 1000;
     private record CachedBreakdown(Map<String, Object> payload, long expiresAtMs) { }
+    private record CachedMeaningVerdict(boolean correct, String reason, long expiresAtMs) { }
     private final java.util.concurrent.ConcurrentHashMap<String, CachedBreakdown> sentenceBreakdownCache =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.ConcurrentHashMap<String, CachedMeaningVerdict> meaningCheckCache =
             new java.util.concurrent.ConcurrentHashMap<>();
     private static final ObjectMapper LENIENT_JSON_MAPPER = JsonMapper.builder()
             .enable(JsonReadFeature.ALLOW_UNESCAPED_CONTROL_CHARS)
@@ -625,6 +628,97 @@ public class OpenAiService {
         }
         sentenceBreakdownCache.put(cacheKey, new CachedBreakdown(result, System.currentTimeMillis() + SENTENCE_BREAKDOWN_TTL_MS));
         return result;
+    }
+
+    public List<Map<String, Object>> checkSemanticMeanings(List<Map<String, String>> items) throws Exception {
+        if (!isConfigured() || items == null || items.isEmpty()) {
+            return List.of();
+        }
+        long nowMs = System.currentTimeMillis();
+        Map<String, Map<String, Object>> finalById = new LinkedHashMap<>();
+        List<Map<String, String>> pending = new ArrayList<>();
+
+        for (Map<String, String> item : items) {
+            if (pending.size() + finalById.size() >= 20) break;
+            String id = safe(item.get("id"), 60);
+            String expected = safe(item.get("expectedMeaning"), 260);
+            String userAns = safe(item.get("userAnswer"), 260);
+            if (id.isBlank() || expected.isBlank() || userAns.isBlank()) continue;
+
+            String cacheKey = (expected + "||" + userAns).toLowerCase(Locale.ROOT);
+            CachedMeaningVerdict cached = meaningCheckCache.get(cacheKey);
+            if (cached != null && nowMs < cached.expiresAtMs()) {
+                Map<String, Object> r = new LinkedHashMap<>();
+                r.put("id", id);
+                r.put("correct", cached.correct());
+                r.put("reason", cached.reason());
+                finalById.put(id, r);
+            } else {
+                Map<String, String> clean = new LinkedHashMap<>();
+                clean.put("id", id);
+                clean.put("japanese", safe(item.get("japanese"), 120));
+                clean.put("expectedMeaning", expected);
+                clean.put("userAnswer", userAns);
+                pending.add(clean);
+            }
+        }
+
+        if (!pending.isEmpty()) {
+            String systemPrompt = "Bạn là giám khảo chấm từ vựng tiếng Nhật -> tiếng Việt công bằng, linh hoạt theo ngữ nghĩa. "
+                    + "Với mỗi mục (japanese, expectedMeaning, userAnswer), hãy quyết định userAnswer có ĐÚNG NGỮ NGHĨA với expectedMeaning (hoặc nghĩa phổ biến đúng của từ japanese) hay không.\n"
+                    + "CHẤP NHẬN LÀ ĐÚNG (correct: true) khi:\n"
+                    + "- Đồng nghĩa tự nhiên (vd: 'nhìn lại' vs 'xem lại', 'hoàn tất' vs 'hoàn thành').\n"
+                    + "- Thiếu/thừa từ đệm hoặc loại từ không đổi nghĩa (vd: 'hoàn thành báo cáo' vs 'hoàn thành bài báo cáo', 'cái bàn' vs 'bàn').\n"
+                    + "- Lỗi chính tả nhỏ hoặc thiếu dấu nhẹ nhưng rõ đúng từ.\n"
+                    + "CHẤM SAI (correct: false) khi: sai hẳn nghĩa, khác nghĩa gốc, quá chung chung vô nghĩa, hoặc gõ lan man không đúng trọng tâm.\n"
+                    + "Chỉ trả về DUY NHẤT 1 JSON object hợp lệ có dạng: "
+                    + "{\"results\":[{\"id\":\"...\",\"correct\":true,\"reason\":\"Gần nghĩa chấp nhận (ngắn dưới 12 từ)\"}]}";
+
+            Map<String, Object> promptBody = new LinkedHashMap<>();
+            promptBody.put("items", pending);
+            String userPrompt = objectMapper.writeValueAsString(promptBody);
+
+            ExecutionResult execution;
+            try {
+                execution = completeWithProvider(FAST_NON_REASONING_MODEL, systemPrompt, userPrompt, 700);
+            } catch (Exception fastEx) {
+                log.debug("Fast model {} unavailable for meaning check ({}), falling back",
+                        FAST_NON_REASONING_MODEL, fastEx.getMessage());
+                execution = completeWithProvider("", systemPrompt, userPrompt, 1200);
+            }
+
+            JsonNode root = parseJsonObject(execution.content());
+            JsonNode arr = root.path("results");
+            if (arr.isArray()) {
+                for (JsonNode node : arr) {
+                    String id = safe(node.path("id").asString(""), 60);
+                    if (id.isBlank()) continue;
+                    boolean correct = node.path("correct").asBoolean(false);
+                    String reason = safe(node.path("reason").asString(""), 120);
+                    Map<String, Object> r = new LinkedHashMap<>();
+                    r.put("id", id);
+                    r.put("correct", correct);
+                    r.put("reason", reason);
+                    finalById.put(id, r);
+
+                    pending.stream()
+                            .filter(p -> id.equals(p.get("id")))
+                            .findFirst()
+                            .ifPresent(p -> {
+                                String ck = (p.get("expectedMeaning") + "||" + p.get("userAnswer")).toLowerCase(Locale.ROOT);
+                                if (meaningCheckCache.size() >= 800) {
+                                    long cutoff = System.currentTimeMillis();
+                                    meaningCheckCache.entrySet().removeIf(e -> cutoff >= e.getValue().expiresAtMs());
+                                    if (meaningCheckCache.size() >= 800) meaningCheckCache.clear();
+                                }
+                                meaningCheckCache.put(ck, new CachedMeaningVerdict(
+                                        correct, reason, System.currentTimeMillis() + SENTENCE_BREAKDOWN_TTL_MS));
+                            });
+                }
+            }
+        }
+
+        return new ArrayList<>(finalById.values());
     }
 
     public Map<String, Object> generateTranslationExercise(

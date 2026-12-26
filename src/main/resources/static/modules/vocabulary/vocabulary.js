@@ -44,7 +44,9 @@ function setActiveVocabBook(bookName, { persist = true, rerender = true } = {}) 
   if (typeof fcProgress !== "undefined") {
     const nextBookKey = normalized || "__ALL__";
     if (prevBookKey !== nextBookKey) {
+      flushFlashcardProgressKeepalive();
       fcProgress.decidedInSession.delete(nextBookKey);
+      fcProgress.autoRestoredBooks.delete(nextBookKey);
     }
   }
   $("#flashcard")?.classList.remove("flipped");
@@ -104,6 +106,7 @@ async function loadVocabulary(force = false) {
       }
       state.deckFilter = activeBook;
       state.studyBook = activeBook;
+      fcProgress.autoRestoredBooks.delete(getFcBookKey());
 
       renderVocabulary();
       renderVocabularyBooks();
@@ -1084,11 +1087,15 @@ async function confirmVocabularyImport() {
 }
 
 function setVocabTab(tab) {
+  if (state.vocabTab === "cards" && tab !== "cards") {
+    flushFlashcardProgressKeepalive();
+  }
   state.vocabTab = tab;
   // Preserve active book context from Sổ từ into Flashcard, Học & Luyện thi, and Trò chơi!
   if (state.deckFilter && state.studyBook !== state.deckFilter) {
     state.studyBook = state.deckFilter;
     if (typeof fcSwipe !== "undefined") fcSwipe.bookKey = null;
+    fcProgress.autoRestoredBooks.delete(getFcBookKey());
   } else if (!state.studyBook && (tab === "cards" || tab === "quiz") && state.vocabularyBooks.length) {
     const firstNonEmpty = state.vocabularyBooks.find((b) => Number(b.entryCount) > 0) || state.vocabularyBooks[0];
     if (firstNonEmpty) {
@@ -1096,6 +1103,7 @@ function setVocabTab(tab) {
       state.deckFilter = firstNonEmpty.name;
       saveActiveVocabBook(firstNonEmpty.name);
       if (typeof fcSwipe !== "undefined") fcSwipe.bookKey = null;
+      fcProgress.autoRestoredBooks.delete(getFcBookKey());
     }
   }
   renderBookSelectors();
@@ -1462,6 +1470,7 @@ function bindVocabularyWorkspaceExtras() {
 
   document.addEventListener("fullscreenchange", syncFlashcardFullscreenBtn);
   window.addEventListener("pagehide", flushFlashcardProgressKeepalive);
+  window.addEventListener("beforeunload", flushFlashcardProgressKeepalive);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") flushFlashcardProgressKeepalive();
   });
@@ -1660,6 +1669,7 @@ const FC_PROGRESS_STORAGE_PREFIX = "kotoba_fc_progress_v1:";
 const fcProgress = {
   byBook: {},
   decidedInSession: new Set(),
+  autoRestoredBooks: new Set(),
   saveTimerId: null,
   pendingPayload: null,
   loadedFromServer: false
@@ -1669,20 +1679,33 @@ function getFcBookKey() {
   return (state.studyBook || "").trim() || "__ALL__";
 }
 
-function getFcLocalStorageKey() {
-  const identity = (state.email || state.name || "guest").trim().toLowerCase() || "guest";
+function getFcLocalStorageKey(customIdentity = null) {
+  const identity = String(customIdentity || state.email || state.name || "guest").trim().toLowerCase() || "guest";
   return `${FC_PROGRESS_STORAGE_PREFIX}${identity}`;
 }
 
 function readLocalFcProgressMap() {
-  try {
-    const raw = localStorage.getItem(getFcLocalStorageKey());
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === "object" ? parsed : {};
-  } catch {
-    return {};
+  const readByKey = (storageKey) => {
+    try {
+      const raw = localStorage.getItem(storageKey);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  };
+  const primary = readByKey(getFcLocalStorageKey());
+  // Backward-compatibility merge if an older session saved under displayName before /api/session included email
+  if (state.email && state.name && state.email.trim().toLowerCase() !== state.name.trim().toLowerCase()) {
+    const legacy = readByKey(getFcLocalStorageKey(state.name));
+    Object.keys(legacy).forEach((k) => {
+      if (!primary[k] || parseProgressTs(legacy[k]?.updatedAt) > parseProgressTs(primary[k]?.updatedAt)) {
+        primary[k] = legacy[k];
+      }
+    });
   }
+  return primary;
 }
 
 function writeLocalFcProgressMap(map) {
@@ -1731,6 +1754,7 @@ function mergeFlashcardProgress(serverMap) {
   const newerLocalToPush = [];
 
   for (const key of keys) {
+    if (String(key).startsWith("__KANJI__:")) continue;
     const localRec = normalizeSavedProgressRecord(key, localMap?.[key]);
     const serverRec = normalizeSavedProgressRecord(key, serverMap?.[key]);
     if (localRec && serverRec) {
@@ -1746,7 +1770,7 @@ function mergeFlashcardProgress(serverMap) {
       merged[key] = serverRec;
     } else if (localRec) {
       merged[key] = localRec;
-      if (!localRec.completed && localRec.currentIndex > 0) {
+      if (!localRec.completed && (localRec.currentIndex > 0 || localRec.currentEntryId != null)) {
         newerLocalToPush.push(localRec);
       }
     }
@@ -1801,11 +1825,11 @@ function buildFlashcardDeckEntriesForFilter(base, mode, savedOrderIds = null) {
 }
 
 function resolveSavedResumeState(bookKey) {
-  if (!bookKey || bookKey === "__ALL__") return null;
+  if (!bookKey) return null;
   const saved = fcProgress.byBook[bookKey];
   if (!saved || saved.completed) return null;
   const base = studyVocabulary();
-  if (base.length <= 1) return null;
+  if (!base.length) return null;
 
   let effectiveMode = saved.filterMode || "all";
   let deck = buildFlashcardDeckEntriesForFilter(base, effectiveMode, saved.orderIds);
@@ -1813,7 +1837,7 @@ function resolveSavedResumeState(bookKey) {
     effectiveMode = "all";
     deck = buildFlashcardDeckEntriesForFilter(base, "all", saved.orderIds);
   }
-  if (deck.length <= 1) return null;
+  if (!deck.length) return null;
 
   let resolvedIndex = -1;
   if (saved.currentEntryId != null) {
@@ -1822,7 +1846,10 @@ function resolveSavedResumeState(bookKey) {
   if (resolvedIndex < 0) {
     resolvedIndex = Math.max(0, Math.min(saved.currentIndex, deck.length - 1));
   }
-  if (resolvedIndex <= 0) return null;
+  const hasMeaningfulProgress = resolvedIndex > 0
+    || (saved.currentIndex > 0 && saved.currentEntryId != null)
+    || (effectiveMode !== "all" && saved.currentEntryId != null);
+  if (!hasMeaningfulProgress) return null;
 
   return {
     saved,
@@ -1831,6 +1858,25 @@ function resolveSavedResumeState(bookKey) {
     resolvedIndex,
     entry: deck[resolvedIndex]
   };
+}
+
+function applySavedVocabFlashcardIfNeeded() {
+  const bookKey = getFcBookKey();
+  if (!state.authenticated || !bookKey) return;
+  if (fcProgress.autoRestoredBooks.has(bookKey) || fcProgress.decidedInSession.has(bookKey)) return;
+  const resume = resolveSavedResumeState(bookKey);
+  if (!resume) return;
+
+  fcProgress.autoRestoredBooks.add(bookKey);
+  fcSwipe.roundFilterWeak = resume.effectiveMode === "weak";
+  fcSwipe.filterMode = resume.effectiveMode === "weak" ? "all" : resume.effectiveMode;
+  fcSwipe.bookKey = `${state.studyBook || "__ALL__"}:${resume.effectiveMode}`;
+  fcSwipe.orderIds = resume.deck.map((e) => String(e.id));
+  fcSwipe.shuffledActive = Array.isArray(resume.saved.orderIds) && resume.saved.orderIds.length > 0;
+  fcSwipe.roundCompleted = false;
+  fcSwipe.history = [];
+  state.cardIndex = resume.resolvedIndex;
+  $("#flashcard")?.classList.remove("flipped");
 }
 
 function filterModeLabelVi(mode) {
@@ -1862,7 +1908,7 @@ function renderFlashcardResumeBanner() {
   const banner = $("#fc-resume-banner");
   if (!banner) return;
   const bookKey = getFcBookKey();
-  if (!state.authenticated || !bookKey || bookKey === "__ALL__" || fcProgress.decidedInSession.has(bookKey) || fcSwipe.roundCompleted) {
+  if (!state.authenticated || !bookKey || fcProgress.decidedInSession.has(bookKey) || fcSwipe.roundCompleted) {
     banner.hidden = true;
     return;
   }
@@ -1878,17 +1924,17 @@ function renderFlashcardResumeBanner() {
   const subEl = $("#fc-resume-sub");
   const contBtn = $("#fc-resume-continue-btn");
   if (titleEl) {
-    titleEl.textContent = `Bạn đang học dở đến thẻ ${cardNo} / ${total} (${pct}%)`;
+    titleEl.textContent = `Đã khôi phục tại thẻ ${cardNo} / ${total} (${pct}%)`;
   }
   if (subEl) {
     const parts = [];
-    if (resume.entry?.japanese) parts.push(`Thẻ gần nhất: “${resume.entry.japanese}”`);
+    if (resume.entry?.japanese) parts.push(`Thẻ cuối cùng: “${resume.entry.japanese}”`);
     if (resume.effectiveMode !== "all") parts.push(`Bộ lọc: ${filterModeLabelVi(resume.effectiveMode)}`);
     const timeStr = formatSavedTimeVi(resume.saved.updatedAt);
     if (timeStr) parts.push(`Lưu lúc ${timeStr}`);
     subEl.textContent = parts.length
       ? parts.join(" · ")
-      : "Chọn tiếp tục từ vị trí đang học hoặc học lại từ đầu.";
+      : "Bạn muốn tiếp tục từ thẻ này hay học lại từ đầu?";
   }
   if (contBtn) {
     contBtn.textContent = `▶ Tiếp tục từ thẻ ${cardNo}`;
@@ -1896,14 +1942,15 @@ function renderFlashcardResumeBanner() {
   banner.hidden = false;
 }
 
-function scheduleSaveFlashcardProgress({ immediate = false } = {}) {
+function scheduleSaveFlashcardProgress({ immediate = false, overrideIndex = null, overrideCompleted = null } = {}) {
   const bookKey = getFcBookKey();
-  if (!bookKey || bookKey === "__ALL__") return;
+  if (!bookKey) return;
   const entries = getFlashcardDeck();
   if (!entries.length) return;
 
-  const isCompleted = Boolean(fcSwipe.roundCompleted);
-  const idx = isCompleted ? entries.length : Math.max(0, Math.min(state.cardIndex, entries.length - 1));
+  const isCompleted = overrideCompleted !== null ? Boolean(overrideCompleted) : Boolean(fcSwipe.roundCompleted);
+  const rawIdx = overrideIndex !== null ? Number(overrideIndex) : state.cardIndex;
+  const idx = isCompleted ? entries.length : Math.max(0, Math.min(rawIdx, entries.length - 1));
   const currentEntry = !isCompleted ? entries[idx] : null;
   const payload = {
     bookKey,
@@ -1938,7 +1985,7 @@ function scheduleSaveFlashcardProgress({ immediate = false } = {}) {
   if (immediate) {
     sendNow();
   } else {
-    fcProgress.saveTimerId = setTimeout(sendNow, 350);
+    fcProgress.saveTimerId = setTimeout(sendNow, 180);
   }
 }
 
@@ -1979,7 +2026,7 @@ async function flushFlashcardProgressBeforeLogout() {
 }
 
 function clearFlashcardProgressForBook(bookKey = getFcBookKey()) {
-  if (!bookKey || bookKey === "__ALL__") return;
+  if (!bookKey) return;
   clearTimeout(fcProgress.saveTimerId);
   if (fcProgress.pendingPayload?.bookKey === bookKey) {
     fcProgress.pendingPayload = null;
@@ -1998,6 +2045,7 @@ function resumeFlashcardFromSavedProgress() {
   const bookKey = getFcBookKey();
   const resume = resolveSavedResumeState(bookKey);
   fcProgress.decidedInSession.add(bookKey);
+  fcProgress.autoRestoredBooks.add(bookKey);
   if (!resume) {
     renderFlashcardResumeBanner();
     return;
@@ -2018,6 +2066,7 @@ function resumeFlashcardFromSavedProgress() {
 function restartFlashcardFromBeginning() {
   const bookKey = getFcBookKey();
   fcProgress.decidedInSession.add(bookKey);
+  fcProgress.autoRestoredBooks.add(bookKey);
   fcSwipe.filterMode = "all";
   fcSwipe.roundFilterWeak = false;
   fcSwipe.shuffledActive = false;
@@ -2037,12 +2086,14 @@ function resetFlashcardProgressUi() {
   fcProgress.pendingPayload = null;
   fcProgress.byBook = {};
   fcProgress.decidedInSession.clear();
+  fcProgress.autoRestoredBooks.clear();
   fcProgress.loadedFromServer = false;
   _vocabLastLoadedAt = 0;
   if ($("#fc-resume-banner")) $("#fc-resume-banner").hidden = true;
 }
 
 window.flushFlashcardProgressBeforeLogout = flushFlashcardProgressBeforeLogout;
+window.flushFlashcardProgressKeepalive = flushFlashcardProgressKeepalive;
 window.resetFlashcardProgressUi = resetFlashcardProgressUi;
 
 function getFlashcardDeck() {
@@ -2314,6 +2365,13 @@ function commitFlashcardSwipe(masteryStatus) {
   bumpCounterPill(targetStatus);
   syncFlashcardUndoButton();
 
+  // Persist target next card IMMEDIATELY before the 280ms swipe animation so closing tab never loses progress!
+  const willComplete = idx + 1 >= entries.length;
+  const nextIdx = willComplete ? entries.length : idx + 1;
+  fcProgress.decidedInSession.add(getFcBookKey());
+  fcProgress.autoRestoredBooks.add(getFcBookKey());
+  scheduleSaveFlashcardProgress({ immediate: willComplete, overrideIndex: nextIdx, overrideCompleted: willComplete });
+
   // Persist to backend asynchronously without blocking card transition
   persistMasteryOptimistic(entry.id, targetStatus, prevStatus);
 
@@ -2334,14 +2392,12 @@ function commitFlashcardSwipe(masteryStatus) {
     $("#fc-guide-right")?.classList.remove("is-lit");
     $("#fc-guide-down")?.classList.remove("is-lit");
 
-    if (idx + 1 >= entries.length) {
+    if (willComplete) {
       fcSwipe.roundCompleted = true;
     } else {
-      state.cardIndex = idx + 1;
+      state.cardIndex = nextIdx;
     }
-    fcProgress.decidedInSession.add(getFcBookKey());
     renderFlashcard();
-    scheduleSaveFlashcardProgress({ immediate: fcSwipe.roundCompleted });
     if (!fcSwipe.roundCompleted) {
       card.classList.add("is-entering");
       setTimeout(() => card.classList.remove("is-entering"), 300);
@@ -2545,6 +2601,13 @@ function commitFlashcardAnkiRate(rating) {
   bumpCounterPill(targetStatus);
   syncFlashcardUndoButton();
 
+  // Persist target next card IMMEDIATELY before the 280ms swipe animation
+  const willComplete = idx + 1 >= entries.length;
+  const nextIdx = willComplete ? entries.length : idx + 1;
+  fcProgress.decidedInSession.add(getFcBookKey());
+  fcProgress.autoRestoredBooks.add(getFcBookKey());
+  scheduleSaveFlashcardProgress({ immediate: willComplete, overrideIndex: nextIdx, overrideCompleted: willComplete });
+
   if (typeof window.kotobaSubmitAnkiReview === "function") {
     window.kotobaSubmitAnkiReview(entry.id, normalized, { silent: false });
   } else {
@@ -2564,11 +2627,9 @@ function commitFlashcardAnkiRate(rating) {
     $("#fc-guide-right")?.classList.remove("is-lit");
     $("#fc-guide-down")?.classList.remove("is-lit");
 
-    if (idx + 1 >= entries.length) fcSwipe.roundCompleted = true;
-    else state.cardIndex = idx + 1;
-    fcProgress.decidedInSession.add(getFcBookKey());
+    if (willComplete) fcSwipe.roundCompleted = true;
+    else state.cardIndex = nextIdx;
     renderFlashcard();
-    scheduleSaveFlashcardProgress({ immediate: fcSwipe.roundCompleted });
     if (!fcSwipe.roundCompleted) {
       card.classList.add("is-entering");
       setTimeout(() => card.classList.remove("is-entering"), 300);
@@ -2580,6 +2641,7 @@ function commitFlashcardAnkiRate(rating) {
 function renderFlashcard() {
   bindFlashcardSwipeGesture();
   syncFlashcardUndoButton();
+  applySavedVocabFlashcardIfNeeded();
 
   const entries = getFlashcardDeck();
   const baseAll = studyVocabulary();
@@ -2865,6 +2927,8 @@ function answerQuiz(event) {
   const correct = state.quizOptions.find((item) => item.correct)?.entry;
   if (!correct) return;
   state.quizLastAnswerCorrect = option.correct;
+  state.quizStreak = option.correct ? (state.quizStreak || 0) + 1 : 0;
+  window.kotobaSound?.playQuizOutcome(option.correct, state.quizStreak);
   const buttons = [...$("#quiz-options").querySelectorAll(".quiz-option")];
   buttons.forEach((item) => { item.disabled = true; });
   button.classList.add(option.correct ? "correct" : "incorrect");

@@ -79,9 +79,12 @@ class KanjiFeatureTests {
                 "Hội thoại thực tế must not remain inside Học tiếng Nhật");
         assertFalse(studyGroupHtml.contains("data-view=\"keigo\""),
                 "Mẹo nhỏ thi JLPT must not remain inside Học tiếng Nhật");
-        assertTrue(jlptPracticeGroupHtml.contains("data-view=\"conversation\""));
+        assertTrue(jlptPracticeGroupHtml.contains("data-view=\"jlpt-mock\""));
+        assertFalse(jlptPracticeGroupHtml.contains("data-view=\"conversation\""),
+                "Hội thoại thực tế was replaced with Thi thử JLPT");
         assertTrue(jlptPracticeGroupHtml.contains("data-view=\"keigo\""));
         assertTrue(indexHtml.contains("/js/kanji.js"));
+        assertTrue(indexHtml.contains("/js/jlpt-mock.js"));
 
         // 2. Verify GET /api/kanji/catalog serves all 2,211 JLPT N5-N1 Kanji with ETag / 304 support
         MvcResult catalogRes = mockMvc.perform(get("/api/kanji/catalog"))

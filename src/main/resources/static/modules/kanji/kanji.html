@@ -120,6 +120,18 @@
       <div class="fc-progress-fill" id="kanji-fc-progress-fill" style="width:0%"></div>
     </div>
 
+    <div class="fc-resume-banner" id="kanji-fc-resume-banner" role="region" aria-label="Khôi phục tiến trình Flashcard Kanji" hidden>
+      <div class="fc-resume-copy">
+        <span class="fc-resume-badge">Tiến trình Kanji đã lưu</span>
+        <strong id="kanji-fc-resume-title">Đã khôi phục tại thẻ 1 / 1</strong>
+        <small id="kanji-fc-resume-sub">Bạn muốn tiếp tục từ chữ Kanji này hay học lại từ đầu?</small>
+      </div>
+      <div class="fc-resume-actions">
+        <button type="button" class="button button-primary button-small" id="kanji-fc-resume-continue-btn">▶ Tiếp tục học</button>
+        <button type="button" class="button button-outline button-small" id="kanji-fc-resume-restart-btn">↺ Học lại từ đầu</button>
+      </div>
+    </div>
+
     <div class="kanji-fc-stage" id="kanji-fc-stage">
       <div class="kanji-fc-stack">
         <div class="kanji-fc-next-card" id="kanji-fc-next-card" aria-hidden="true" hidden>
@@ -186,15 +198,14 @@
 
     <div class="kanji-fc-controls-dock" id="kanji-fc-controls-dock">
       <div class="flashcard-mastery-bar" role="group" aria-label="Đánh dấu thuộc Kanji">
-        <button type="button" class="mastery-chip is-unlearned fc-action-btn" data-kanji-swipe="UNLEARNED">✕ Chưa thuộc <kbd>←</kbd></button>
+        <button type="button" class="mastery-chip is-unlearned fc-action-btn" data-kanji-swipe="UNLEARNED">✕ Chưa thuộc</button>
         <button type="button" class="button button-outline fc-flip-inline" id="kanji-fc-flip">↻ Lật thẻ</button>
-        <button type="button" class="mastery-chip is-mastered fc-action-btn" data-kanji-swipe="MASTERED">✓ Thuộc <kbd>→</kbd></button>
+        <button type="button" class="mastery-chip is-mastered fc-action-btn" data-kanji-swipe="MASTERED">✓ Thuộc</button>
       </div>
       <div class="kanji-fc-nav">
         <button type="button" class="button button-outline button-small" id="kanji-fc-prev">← Thẻ trước</button>
         <button type="button" class="button button-outline button-small" id="kanji-fc-next">Thẻ tiếp →</button>
       </div>
-      <p class="flashcard-kbd-hint"><kbd>←</kbd> Chưa thuộc · <kbd>→</kbd> Thuộc (tô xanh lưới) · <kbd>Space</kbd> Lật · <kbd>Z</kbd> Hoàn tác · <kbd>Enter</kbd> Chi tiết nét</p>
     </div>
   </div>
 
@@ -327,6 +338,7 @@
           <span class="kt-streak-pill" id="kt-streak-pill" hidden>🔥 Chuỗi 0</span>
         </div>
         <div class="kt-hud-right">
+          <button type="button" class="game-sound-btn js-sound-toggle" id="kt-sound-toggle" aria-pressed="true">🔊 Âm thanh: Bật</button>
           <span class="kt-timer-pill" id="kt-timer-pill">⏱ 10s</span>
           <button type="button" class="button button-outline button-small" id="kt-quit-btn">✕ Thoát</button>
         </div>

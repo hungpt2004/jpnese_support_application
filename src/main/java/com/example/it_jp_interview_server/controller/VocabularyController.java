@@ -298,6 +298,43 @@ public class VocabularyController extends ApiControllerSupport {
         return ResponseEntity.ok(fallback);
     }
 
+    @PostMapping("/api/vocabulary/check-meanings")
+    public ResponseEntity<?> checkMeanings(
+            @RequestBody Map<String, Object> body,
+            HttpServletRequest request) {
+        requireUser(request);
+        if (body == null || !(body.get("items") instanceof List<?> rawList) || rawList.isEmpty()) {
+            return ResponseEntity.ok(Map.of("aiAvailable", openAiService.isConfigured(), "results", List.of()));
+        }
+        List<Map<String, String>> items = new ArrayList<>();
+        for (Object obj : rawList) {
+            if (items.size() >= 20) break;
+            if (!(obj instanceof Map<?, ?> rawMap)) continue;
+            String id = limit(rawMap.get("id") != null ? String.valueOf(rawMap.get("id")) : "", 60);
+            String japanese = limit(rawMap.get("japanese") != null ? String.valueOf(rawMap.get("japanese")) : "", 120);
+            String expected = limit(rawMap.get("expectedMeaning") != null ? String.valueOf(rawMap.get("expectedMeaning")) : "", 260);
+            String userAnswer = limit(rawMap.get("userAnswer") != null ? String.valueOf(rawMap.get("userAnswer")) : "", 260);
+            if (!id.isBlank() && !expected.isBlank() && !userAnswer.isBlank()) {
+                items.add(Map.of(
+                        "id", id,
+                        "japanese", japanese,
+                        "expectedMeaning", expected,
+                        "userAnswer", userAnswer
+                ));
+            }
+        }
+        if (items.isEmpty() || !openAiService.isConfigured()) {
+            return ResponseEntity.ok(Map.of("aiAvailable", false, "results", List.of()));
+        }
+        try {
+            List<Map<String, Object>> results = openAiService.checkSemanticMeanings(items);
+            return ResponseEntity.ok(Map.of("aiAvailable", true, "results", results));
+        } catch (Exception ex) {
+            log.warn("Cohere semantic meaning check failed gracefully: {}", ex.getMessage());
+            return ResponseEntity.ok(Map.of("aiAvailable", false, "results", List.of()));
+        }
+    }
+
     private static String stripTrailingVietnameseHint(String raw) {
         if (raw == null || raw.isBlank()) return "";
         String trimmed = raw.trim();
@@ -687,7 +724,7 @@ public class VocabularyController extends ApiControllerSupport {
     private static String normalizeFlashcardFilter(String raw) {
         if (raw == null) return "all";
         return switch (raw.trim().toLowerCase(Locale.ROOT)) {
-            case "all", "unlearned", "starred", "due", "weak" -> raw.trim().toLowerCase(Locale.ROOT);
+            case "all", "unlearned", "mastered", "starred", "due", "weak" -> raw.trim().toLowerCase(Locale.ROOT);
             default -> "all";
         };
     }

@@ -39,10 +39,12 @@ public class AuthController extends ApiControllerSupport {
     public Map<String, Object> session(HttpServletRequest request) {
         HttpSession session = request.getSession(true);
         String name = sessionUserService.cachedDisplayName(session);
+        String email = name == null ? "" : sessionUserService.cachedEmail(session);
         String avatarUrl = name == null ? "" : sessionUserService.cachedAvatarUrl(session);
         return Map.of(
                 "authenticated", name != null,
                 "name", name == null ? "" : name,
+                "email", email,
                 "avatarUrl", avatarUrl,
                 "googleClientId", googleAuthService.getClientId(),
                 "csrfToken", sessionUserService.csrf(session)

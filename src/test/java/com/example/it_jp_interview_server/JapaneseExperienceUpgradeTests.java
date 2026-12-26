@@ -580,5 +580,157 @@ class JapaneseExperienceUpgradeTests {
                 .andExpect(jsonPath("$.entries.length()").value(10))
                 .andExpect(jsonPath("$.totalUsers").value(Matchers.greaterThanOrEqualTo(12)))
                 .andExpect(jsonPath("$.myEntry.displayName").value("EconomyTester"));
+
+        // 6. Lightweight analytics tracking endpoint accepts guest & logged-in visits/page-views/study duration
+        mockMvc.perform(post("/api/analytics/track")
+                        .session(session)
+                        .contentType(APPLICATION_JSON)
+                        .content("""
+                                {"visitorId":"vis123","sessionId":"sess123","events":[
+                                  {"eventType":"VISIT","pagePath":"/home","deviceType":"desktop"},
+                                  {"eventType":"PAGE_VIEW","pagePath":"/kanji","deviceType":"desktop"},
+                                  {"eventType":"STUDY_DURATION","pagePath":"/kanji","durationSeconds":90,"deviceType":"desktop"}
+                                ]}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accepted").value(3));
+    }
+
+    @Test
+    void sessionIncludesEmailAndFlashcardProgressPersistsBothVocabAndKanji() throws Exception {
+        String email = "fc-resume-" + System.nanoTime() + "@example.com";
+        MockHttpSession session = registerAndGetSession(email, "ResumeLearner");
+        String csrf = (String) session.getAttribute("csrfToken");
+
+        // 1. /api/session exposes email so localStorage identity key stays consistent across reloads
+        mockMvc.perform(get("/api/session").session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.authenticated").value(true))
+                .andExpect(jsonPath("$.email").value(email));
+
+        // 2. Save & reload Vocabulary flashcard progress (including __ALL__ and named book)
+        mockMvc.perform(post("/api/vocabulary/flashcard-progress")
+                        .session(session)
+                        .header("X-CSRF-TOKEN", csrf)
+                        .contentType(APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "bookKey", "SOUMATOME N2",
+                                "filterMode", "unlearned",
+                                "currentIndex", 46,
+                                "currentEntryId", 9912L,
+                                "totalCards", 1351,
+                                "completed", false
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.bookKey").value("SOUMATOME N2"))
+                .andExpect(jsonPath("$.currentIndex").value(46))
+                .andExpect(jsonPath("$.currentEntryId").value(9912));
+
+        // 3. Save & reload Kanji flashcard progress using __KANJI__:<level> key & Unicode codePoint
+        int kanjiCodePoint = "学".codePointAt(0);
+        mockMvc.perform(post("/api/vocabulary/flashcard-progress")
+                        .session(session)
+                        .header("X-CSRF-TOKEN", csrf)
+                        .contentType(APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "bookKey", "__KANJI__:5",
+                                "filterMode", "mastered",
+                                "currentIndex", 23,
+                                "currentEntryId", kanjiCodePoint,
+                                "totalCards", 79,
+                                "orderIds", List.of("日", "月", "学"),
+                                "completed", false
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.bookKey").value("__KANJI__:5"))
+                .andExpect(jsonPath("$.filterMode").value("mastered"))
+                .andExpect(jsonPath("$.currentIndex").value(23))
+                .andExpect(jsonPath("$.currentEntryId").value(kanjiCodePoint));
+
+        mockMvc.perform(get("/api/vocabulary/flashcard-progress").session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.progressByBook['SOUMATOME N2'].currentEntryId").value(9912))
+                .andExpect(jsonPath("$.progressByBook['__KANJI__:5'].currentEntryId").value(kanjiCodePoint))
+                .andExpect(jsonPath("$.progressByBook['__KANJI__:5'].filterMode").value("mastered"));
+
+        // 4. Verify frontend assets include auto-restore & Kanji resume banner hooks
+        String vocabJs = mockMvc.perform(get("/js/vocabulary.js").session(session))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        Assertions.assertTrue(vocabJs.contains("applySavedVocabFlashcardIfNeeded"));
+        Assertions.assertTrue(vocabJs.contains("overrideIndex"));
+
+        String kanjiJs = mockMvc.perform(get("/js/kanji.js").session(session))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        Assertions.assertTrue(kanjiJs.contains("applySavedKanjiFlashcardIfNeeded"));
+        Assertions.assertTrue(kanjiJs.contains("scheduleSaveKanjiFlashcardProgress"));
+        Assertions.assertTrue(kanjiJs.contains("flushKanjiFlashcardProgressKeepalive"));
+
+        String kanjiHtml = mockMvc.perform(get("/pages/kanji.html").session(session))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        Assertions.assertTrue(kanjiHtml.contains("kanji-fc-resume-banner"));
+        Assertions.assertTrue(kanjiHtml.contains("kanji-fc-resume-continue-btn"));
+        Assertions.assertTrue(kanjiHtml.contains("kanji-fc-resume-restart-btn"));
+    }
+
+    @Test
+    void grammarSectionServes150N2PatternsWithLevelsSearchPaginationAndDetailModal() throws Exception {
+        String indexHtml = mockMvc.perform(get("/index.html"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        Assertions.assertTrue(indexHtml.contains("data-view=\"grammar\""));
+        Assertions.assertTrue(indexHtml.contains("/js/grammar.js"));
+        Assertions.assertTrue(indexHtml.contains("/modules/grammar/grammar.css"));
+
+        String grammarHtml = mockMvc.perform(get("/pages/grammar.html"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        Assertions.assertTrue(grammarHtml.contains("id=\"view-grammar\""));
+        Assertions.assertTrue(grammarHtml.contains("data-grammar-level=\"N5\""));
+        Assertions.assertTrue(grammarHtml.contains("data-grammar-level=\"N2\""));
+        Assertions.assertTrue(grammarHtml.contains("data-grammar-level=\"N1\""));
+        Assertions.assertTrue(grammarHtml.contains("grammar-search-input"));
+        Assertions.assertTrue(grammarHtml.contains("grammar-list-pane"));
+        Assertions.assertTrue(grammarHtml.contains("grammar-inline-detail"));
+        Assertions.assertTrue(grammarHtml.contains("grammar-n1-count-badge"));
+
+        mockMvc.perform(get("/modules/grammar/grammar.js"))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/modules/grammar/grammar.css"))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/js/vocabulary.js"))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/pages/vocabulary.html"))
+                .andExpect(status().isOk());
+
+        String grammarJsonRaw = mockMvc.perform(get("/data/grammar-n2.json"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        JsonNode root = objectMapper.readTree(grammarJsonRaw);
+        Assertions.assertEquals("N2", root.path("level").asString());
+        Assertions.assertTrue(root.path("items").size() >= 150);
+        JsonNode item43 = root.path("items").get(42);
+        Assertions.assertEquals(43, item43.path("id").asInt());
+        Assertions.assertTrue(item43.path("pattern").asString().contains("にもかかわらず"));
+        Assertions.assertFalse(item43.path("structure").asString().isBlank());
+        Assertions.assertFalse(item43.path("usage").asString().isBlank());
+        Assertions.assertTrue(item43.path("examples").size() >= 1);
+        Assertions.assertTrue(item43.path("confusing").size() >= 1);
+
+        String grammarN1Raw = mockMvc.perform(get("/data/grammar-n1.json"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        JsonNode n1Root = objectMapper.readTree(grammarN1Raw);
+        Assertions.assertEquals("N1", n1Root.path("level").asString());
+        Assertions.assertEquals(180, n1Root.path("items").size());
+        JsonNode n1First = n1Root.path("items").get(0);
+        Assertions.assertEquals(1, n1First.path("id").asInt());
+        Assertions.assertTrue(n1First.path("pattern").asString().contains("がてら"));
+        Assertions.assertFalse(n1First.path("structure").asString().isBlank());
+        Assertions.assertFalse(n1First.path("usage").asString().isBlank());
+        Assertions.assertTrue(n1First.path("examples").size() >= 1);
+        Assertions.assertTrue(n1First.path("confusing").size() >= 1);
     }
 }

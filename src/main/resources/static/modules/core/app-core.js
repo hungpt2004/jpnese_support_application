@@ -247,10 +247,10 @@ async function api(path, options = {}) {
 }
 
 async function loadPageFragments() {
-  const pageNames = ["home", "ai-tutor", "study-rooms", "kaiwa", "vocabulary", "kanji", "translation", "community", "interview", "mail", "nippo", "conversation", "keigo"];
+  const pageNames = ["home", "ai-tutor", "study-rooms", "kaiwa", "vocabulary", "kanji", "grammar", "translation", "community", "interview", "mail", "nippo", "jlpt-mock", "keigo"];
   const resources = ["landing", "shared-ui", ...pageNames];
   const fragments = await Promise.all(resources.map(async (name) => {
-    const response = await fetch(`/pages/${name}.html?v=20261225-4`, { credentials: "same-origin" });
+    const response = await fetch(`/pages/${name}.html?v=20261226-11`, { credentials: "same-origin" });
     if (!response.ok) throw new Error(`Không thể tải giao diện ${name} (${response.status}).`);
     return [name, await response.text()];
   }));
@@ -413,9 +413,10 @@ function yieldAnimationFrame() {
 }
 
 async function init() {
-  // Fetch session & preload Kanji catalog in parallel with HTML fragments so opening Kanji is instant!
+  // Fetch session & preload Kanji + Grammar catalogs in parallel with HTML fragments so opening them is instant!
   const sessionPromise = api("/api/session").catch((error) => ({ __error: error }));
   if (typeof preloadKanjiCatalog === "function") preloadKanjiCatalog();
+  if (typeof preloadGrammarCatalog === "function") preloadGrammarCatalog();
   try {
     await loadPageFragments();
     // Yield 1 frame after mounting all HTML fragments so the boot spinner keeps rotating at 60fps without stutter
@@ -432,6 +433,7 @@ async function init() {
       toast(error.message);
     }
     bindEvents();
+    kotobaAnalytics.init();
     await yieldAnimationFrame();
   } finally {
     hideAppBootLoader();
@@ -731,6 +733,7 @@ function bindEvents() {
   if (typeof bindProfileAndGoogleAuthEvents === "function") bindProfileAndGoogleAuthEvents();
   if (typeof bindVocabularyWorkspaceExtras === "function") bindVocabularyWorkspaceExtras();
   if (typeof bindKanjiEvents === "function") bindKanjiEvents();
+  if (typeof bindGrammarEvents === "function") bindGrammarEvents();
   if (typeof bindVocabGameEvents === "function") bindVocabGameEvents();
   if (typeof bindStudyRoomExtras === "function") bindStudyRoomExtras();
   if (typeof bindKaiwaEvents === "function") bindKaiwaEvents();
@@ -816,16 +819,18 @@ function navigate(view) {
     showAuth();
     return;
   }
+  if (view === "conversation") view = "jlpt-mock";
   const titles = {
     home: "Tổng quan",
     vocabulary: "Từ vựng",
     kanji: "Học Kanji",
+    grammar: "Ngữ pháp JLPT",
     translation: "Luyện dịch Nhật–Việt",
     community: "Cộng đồng",
     interview: "Luyện phỏng vấn",
     mail: "Soạn mail Nhật",
     nippo: "Viết Nippo",
-    conversation: "Hội thoại thực tế",
+    "jlpt-mock": "Thi thử JLPT",
     "ai-tutor": "Gia sư AI",
     "study-rooms": "Phòng học chung",
     kaiwa: "Gọi Kaiwa Realtime",
@@ -838,6 +843,11 @@ function navigate(view) {
     _scrollPosByView.set(prevView, window.scrollY || window.pageYOffset || 0);
   }
   state.activeView = view;
+  if (viewChanged) {
+    window.flushFlashcardProgressKeepalive?.();
+    window.flushKanjiFlashcardProgressKeepalive?.();
+    kotobaAnalytics.trackPageView(`/${view}`);
+  }
 
   document.querySelectorAll(".view").forEach((section) => section.classList.toggle("active", section.id === `view-${view}`));
   document.querySelectorAll(".nav-link").forEach((link) => link.classList.toggle("active", link.dataset.view === view));
@@ -863,6 +873,8 @@ function navigate(view) {
     stopAllGameTimers();
   }
   if (view === "kanji" && typeof loadKanjiWorkspace === "function") loadKanjiWorkspace();
+  if (view === "grammar" && typeof loadGrammarWorkspace === "function") loadGrammarWorkspace();
+  if (view === "jlpt-mock" && typeof loadJlptMockWorkspace === "function") loadJlptMockWorkspace();
   if (view === "community") {
     const activeTab = typeof communityUi !== "undefined" ? (communityUi.activeTab || "forum") : "forum";
     selectCommunityTab(activeTab);
@@ -978,6 +990,7 @@ async function performLogout(triggerBtn = $("#logout-confirm-yes")) {
     try {
       if (state.aiGenerating) await stopAiReply();
       if (typeof flushFlashcardProgressBeforeLogout === "function") await flushFlashcardProgressBeforeLogout();
+      if (typeof window.flushKanjiFlashcardProgressBeforeLogout === "function") await window.flushKanjiFlashcardProgressBeforeLogout();
       await api("/api/auth/logout", { method: "POST" });
       if (typeof stopTrainAnimationLoop === "function") stopTrainAnimationLoop();
       navigate("home");
@@ -1099,3 +1112,291 @@ function renderLoginStreak(streak) {
     .map(({ column, label }) => `<span style="grid-column:${column}">${label}</span>`)
     .join("");
 }
+
+/* =====================================================================
+   LIGHTWEIGHT WEB ANALYTICS TELEMETRY (VISITS · PAGE VIEWS · STUDY TIME)
+   ===================================================================== */
+const kotobaAnalytics = (() => {
+  const VISITOR_KEY = "kotoba_visitor_id_v1";
+  const SESSION_KEY = "kotoba_visit_session_v1";
+  let currentPath = "/";
+  let segmentStartedAt = Date.now();
+  let lastInteractionAt = Date.now();
+  let initialized = false;
+  let timerId = null;
+
+  function makeId() {
+    if (window.crypto?.randomUUID) return window.crypto.randomUUID().replace(/-/g, "");
+    return `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+  }
+
+  function getVisitorId() {
+    try {
+      let id = localStorage.getItem(VISITOR_KEY);
+      if (!id) {
+        id = makeId();
+        localStorage.setItem(VISITOR_KEY, id);
+      }
+      return id;
+    } catch {
+      return makeId();
+    }
+  }
+
+  function getSessionId() {
+    try {
+      let id = sessionStorage.getItem(SESSION_KEY);
+      if (!id) {
+        id = makeId();
+        sessionStorage.setItem(SESSION_KEY, id);
+      }
+      return id;
+    } catch {
+      return makeId();
+    }
+  }
+
+  function detectDevice() {
+    const w = window.innerWidth || 1280;
+    if (w <= 680) return "mobile";
+    if (w <= 1024) return "tablet";
+    return "desktop";
+  }
+
+  function sendEvents(events, useBeacon = false) {
+    if (!Array.isArray(events) || !events.length) return;
+    const payload = JSON.stringify({
+      visitorId: getVisitorId(),
+      sessionId: getSessionId(),
+      events
+    });
+    if (useBeacon && typeof navigator.sendBeacon === "function") {
+      try {
+        navigator.sendBeacon("/api/analytics/track", new Blob([payload], { type: "application/json" }));
+        return;
+      } catch {
+        // fallback to fetch below
+      }
+    }
+    fetch("/api/analytics/track", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: payload,
+      keepalive: true
+    }).catch(() => {});
+  }
+
+  function flushStudyDuration(useBeacon = false) {
+    const now = Date.now();
+    const isVisible = document.visibilityState === "visible";
+    const idleMs = now - lastInteractionAt;
+    const elapsedSec = Math.floor((now - segmentStartedAt) / 1000);
+    segmentStartedAt = now;
+    if (!state.authenticated || elapsedSec < 5) return;
+    // Cap idle background tabs so study duration stays accurate
+    const cappedSec = (!isVisible || idleMs > 180_000) ? Math.min(elapsedSec, 60) : Math.min(elapsedSec, 300);
+    if (cappedSec < 5) return;
+    sendEvents([{
+      eventType: "STUDY_DURATION",
+      pagePath: currentPath,
+      durationSeconds: cappedSec,
+      deviceType: detectDevice()
+    }], useBeacon);
+  }
+
+  function trackPageView(path) {
+    const nextPath = String(path || "/").startsWith("/") ? String(path) : `/${path}`;
+    flushStudyDuration(false);
+    currentPath = nextPath;
+    segmentStartedAt = Date.now();
+    sendEvents([{
+      eventType: "PAGE_VIEW",
+      pagePath: currentPath,
+      deviceType: detectDevice()
+    }], false);
+  }
+
+  function init() {
+    if (initialized) return;
+    initialized = true;
+    const initialPath = state.authenticated ? `/${state.activeView || "home"}` : "/landing";
+    currentPath = initialPath;
+    segmentStartedAt = Date.now();
+    lastInteractionAt = Date.now();
+
+    const visitFlagKey = `${SESSION_KEY}_sent`;
+    const events = [];
+    let visitSent = false;
+    try { visitSent = sessionStorage.getItem(visitFlagKey) === "1"; } catch {}
+    if (!visitSent) {
+      events.push({ eventType: "VISIT", pagePath: initialPath, deviceType: detectDevice() });
+      try { sessionStorage.setItem(visitFlagKey, "1"); } catch {}
+    }
+    events.push({ eventType: "PAGE_VIEW", pagePath: initialPath, deviceType: detectDevice() });
+    sendEvents(events, false);
+
+    const markActive = () => { lastInteractionAt = Date.now(); };
+    window.addEventListener("pointerdown", markActive, { passive: true });
+    window.addEventListener("keydown", markActive, { passive: true });
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") {
+        flushStudyDuration(true);
+      } else {
+        segmentStartedAt = Date.now();
+        lastInteractionAt = Date.now();
+      }
+    });
+    window.addEventListener("pagehide", () => flushStudyDuration(true));
+    timerId = setInterval(() => {
+      if (document.visibilityState === "visible") flushStudyDuration(false);
+    }, 60_000);
+  }
+
+// Shared lightweight Web Audio API sound effects across Kanji, Vocabulary, Study Studio & JLPT Mock
+const kotobaSound = (() => {
+  const STORAGE_KEY = "kotoba_quiz_sound_v1";
+  let audioCtx = null;
+  let enabled = true;
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved === "false") enabled = false;
+  } catch {}
+
+  function ensureContext() {
+    if (audioCtx) {
+      if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+      return audioCtx;
+    }
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return null;
+    audioCtx = new Ctx();
+    return audioCtx;
+  }
+
+  function note(ctx, now, freq, startOffset, duration, wave = "triangle", peakGain = 0.085, endFreq = null) {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = wave;
+    osc.frequency.setValueAtTime(freq, now + startOffset);
+    if (endFreq && endFreq > 0) {
+      osc.frequency.exponentialRampToValueAtTime(endFreq, now + startOffset + duration);
+    }
+    gain.gain.setValueAtTime(0.0008, now + startOffset);
+    gain.gain.exponentialRampToValueAtTime(peakGain, now + startOffset + 0.014);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + startOffset + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now + startOffset);
+    osc.stop(now + startOffset + duration + 0.025);
+  }
+
+  function syncButtons() {
+    document.querySelectorAll(".js-sound-toggle, #game-sound-toggle").forEach((btn) => {
+      btn.setAttribute("aria-pressed", String(enabled));
+      btn.classList.toggle("is-muted", !enabled);
+      if (btn.id === "game-sound-toggle") {
+        btn.textContent = enabled ? "🔊 Âm thanh: Bật" : "🔇 Âm thanh: Tắt";
+      } else {
+        btn.textContent = enabled ? "🔊 Âm thanh: Bật" : "🔇 Tắt âm";
+      }
+    });
+    if (typeof gameState !== "undefined" && gameState && typeof gameState === "object") {
+      gameState.soundEnabled = enabled;
+    }
+  }
+
+  function play(type = "correct") {
+    if (!enabled) return;
+    try {
+      const ctx = ensureContext();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      if (type === "correct") {
+        note(ctx, now, 523.25, 0.00, 0.11, "triangle", 0.085); // C5
+        note(ctx, now, 659.25, 0.055, 0.13, "triangle", 0.09); // E5
+        note(ctx, now, 783.99, 0.11, 0.19, "sine", 0.07);     // G5 shimmer
+      } else if (type === "combo-2") {
+        note(ctx, now, 587.33, 0.00, 0.10, "triangle", 0.085); // D5
+        note(ctx, now, 739.99, 0.055, 0.12, "triangle", 0.09); // F#5
+        note(ctx, now, 880.00, 0.11, 0.18, "sine", 0.085);     // A5
+      } else if (type === "combo-4") {
+        note(ctx, now, 587.33, 0.00, 0.09, "triangle", 0.08);
+        note(ctx, now, 739.99, 0.05, 0.10, "triangle", 0.085);
+        note(ctx, now, 880.00, 0.10, 0.12, "triangle", 0.09);
+        note(ctx, now, 1174.66, 0.15, 0.22, "sine", 0.085);    // D6 sparkle
+      } else if (type === "combo-7") {
+        note(ctx, now, 659.25, 0.00, 0.08, "triangle", 0.08);  // E5
+        note(ctx, now, 830.61, 0.045, 0.09, "triangle", 0.085);// G#5
+        note(ctx, now, 987.77, 0.09, 0.11, "triangle", 0.09);  // B5
+        note(ctx, now, 1318.51, 0.135, 0.15, "sine", 0.095);   // E6
+        note(ctx, now, 1661.22, 0.18, 0.22, "sine", 0.065);    // G#6
+      } else if (type === "wrong") {
+        note(ctx, now, 220.00, 0.00, 0.12, "sine", 0.065, 196);
+        note(ctx, now, 174.61, 0.08, 0.16, "triangle", 0.055, 146);
+      } else if (type === "victory") {
+        note(ctx, now, 523.25, 0.00, 0.12, "triangle", 0.09);
+        note(ctx, now, 659.25, 0.08, 0.12, "triangle", 0.09);
+        note(ctx, now, 783.99, 0.16, 0.15, "triangle", 0.095);
+        note(ctx, now, 1046.50, 0.24, 0.34, "sine", 0.105);
+        note(ctx, now, 1318.51, 0.28, 0.30, "sine", 0.055);
+      } else if (type === "flag" || type === "note") {
+        note(ctx, now, 698.46, 0.00, 0.06, "sine", 0.045, 880);
+      } else {
+        note(ctx, now, 520.00, 0.00, 0.05, "sine", 0.04, 640);
+      }
+    } catch {
+      // Ignore Web Audio blocks when autoplay not yet unlocked
+    }
+  }
+
+  function playQuizOutcome(correct, streak = 0) {
+    if (!correct) {
+      play("wrong");
+      return;
+    }
+    const s = Number(streak) || 0;
+    if (s >= 7) play("combo-7");
+    else if (s >= 4) play("combo-4");
+    else if (s >= 2) play("combo-2");
+    else play("correct");
+  }
+
+  function setEnabled(next) {
+    enabled = Boolean(next);
+    try { localStorage.setItem(STORAGE_KEY, String(enabled)); } catch {}
+    syncButtons();
+    if (enabled) play("click");
+    return enabled;
+  }
+
+  function toggle() {
+    return setEnabled(!enabled);
+  }
+
+  document.addEventListener("click", (event) => {
+    if (event.target.closest(".js-sound-toggle")) {
+      toggle();
+    }
+  });
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", syncButtons);
+  } else {
+    setTimeout(syncButtons, 0);
+  }
+
+  return {
+    isEnabled: () => enabled,
+    setEnabled,
+    toggle,
+    syncButtons,
+    play,
+    playQuizOutcome
+  };
+})();
+window.kotobaSound = kotobaSound;
+
+  return { init, trackPageView, flushStudyDuration };
+})();
+window.kotobaAnalytics = kotobaAnalytics;

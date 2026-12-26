@@ -32,7 +32,8 @@ public class CsrfFilter extends OncePerRequestFilter {
         String path = request.getRequestURI();
         boolean authEntry = path.equals("/api/auth/login")
                 || path.equals("/api/auth/register")
-                || path.equals("/api/auth/google");
+                || path.equals("/api/auth/google")
+                || path.equals("/api/analytics/track");
         if (path.startsWith("/api/") && !SAFE_METHODS.contains(request.getMethod()) && !authEntry) {
             HttpSession session = request.getSession(false);
             String expected = session == null ? null : (String) session.getAttribute(CSRF_TOKEN);

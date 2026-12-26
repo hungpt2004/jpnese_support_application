@@ -666,6 +666,105 @@ class VocabularyEditTests {
         mockMvc.perform(get("/css/enhancements.css").session(session2))
                 .andExpect(status().isOk())
                 .andExpect(content().string(Matchers.containsString(".fc-resume-banner")))
-                .andExpect(content().string(Matchers.containsString(".fc-face.fc-back .fc-hanviet-badge")));
+                .andExpect(content().string(Matchers.containsString(".fc-face.fc-back .fc-hanviet-badge")))
+                .andExpect(content().string(Matchers.containsString(".test-input-script-warn")))
+                .andExpect(content().string(Matchers.containsString(".learn-override-btn")));
+    }
+
+    @Test
+    void semanticMeaningCheckAcceptsSynonymsCachesVerdictsAndServesSmartMatcher() throws Exception {
+        // Unauthenticated requests are rejected (403 without CSRF, 401 with unauthenticated CSRF session)
+        mockMvc.perform(post("/api/vocabulary/check-meanings")
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"items\":[{\"id\":\"q1\",\"japanese\":\"見直す\",\"expectedMeaning\":\"xem lại, nhìn lại\",\"userAnswer\":\"rà soát lại\"}]}"))
+                .andExpect(status().isForbidden());
+
+        MockHttpSession unauthSession = new MockHttpSession();
+        unauthSession.setAttribute("csrfToken", "anon-csrf");
+        mockMvc.perform(post("/api/vocabulary/check-meanings")
+                        .session(unauthSession)
+                        .header("X-CSRF-TOKEN", "anon-csrf")
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"items\":[{\"id\":\"q1\",\"japanese\":\"見直す\",\"expectedMeaning\":\"xem lại, nhìn lại\",\"userAnswer\":\"rà soát lại\"}]}"))
+                .andExpect(status().isUnauthorized());
+
+        String email = "semantic-check-" + System.nanoTime() + "@example.com";
+        MvcResult reg = mockMvc.perform(post("/api/auth/register")
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"email\":\"" + email + "\",\"name\":\"Tester\",\"password\":\"Password123!\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        MockHttpSession session = (MockHttpSession) reg.getRequest().getSession(false);
+        String csrf = (String) session.getAttribute("csrfToken");
+
+        AtomicInteger aiHits = new AtomicInteger(0);
+        HttpServer mockAi = HttpServer.create(new InetSocketAddress(0), 0);
+        mockAi.createContext("/compatibility/v1/chat/completions", exchange -> {
+            aiHits.incrementAndGet();
+            String respJson = objectMapper.writeValueAsString(Map.of(
+                    "choices", List.of(Map.of(
+                            "message", Map.of(
+                                    "content", "{\"results\":[{\"id\":\"q-sem-1\",\"correct\":true,\"reason\":\"Đồng nghĩa trực tiếp\"}]}"
+                            )
+                    ))
+            ));
+            byte[] bytes = respJson.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+        mockAi.start();
+
+        try {
+            aiAnalysisService.setBaseUrlForTesting("http://127.0.0.1:" + mockAi.getAddress().getPort() + "/compatibility/v1");
+            aiAnalysisService.setApiKeyForTesting("test-cohere-key");
+            aiAnalysisService.setModelForTesting("command-a-03-2025");
+
+            String payload = """
+                    {
+                      "items": [
+                        {
+                          "id": "q-sem-1",
+                          "japanese": "レポートを仕上げる",
+                          "expectedMeaning": "hoàn thành bài báo cáo",
+                          "userAnswer": "hoàn tất việc làm report"
+                        }
+                      ]
+                    }
+                    """;
+
+            mockMvc.perform(post("/api/vocabulary/check-meanings")
+                            .session(session)
+                            .header("X-CSRF-TOKEN", csrf)
+                            .contentType(APPLICATION_JSON)
+                            .content(payload))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.aiAvailable").value(true))
+                    .andExpect(jsonPath("$.results[0].id").value("q-sem-1"))
+                    .andExpect(jsonPath("$.results[0].correct").value(true));
+
+            // Second identical semantic check serves from cache without hitting Cohere again
+            mockMvc.perform(post("/api/vocabulary/check-meanings")
+                            .session(session)
+                            .header("X-CSRF-TOKEN", csrf)
+                            .contentType(APPLICATION_JSON)
+                            .content(payload))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.aiAvailable").value(true))
+                    .andExpect(jsonPath("$.results[0].correct").value(true));
+
+            assertEquals(1, aiHits.get());
+        } finally {
+            mockAi.stop(0);
+        }
+
+        // Verify smart client matcher & script warning helpers are served
+        mockMvc.perform(get("/js/quizlet-anki-studio.js").session(session))
+                .andExpect(status().isOk())
+                .andExpect(content().string(Matchers.containsString("evaluateMeaningAnswer")))
+                .andExpect(content().string(Matchers.containsString("detectInputScriptMismatch")))
+                .andExpect(content().string(Matchers.containsString("data-learn-override")))
+                .andExpect(content().string(Matchers.containsString("data-test-override")));
     }
 }
