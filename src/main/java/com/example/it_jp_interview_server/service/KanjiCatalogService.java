@@ -75,6 +75,7 @@ public class KanjiCatalogService {
             ObjectMapper objectMapper,
             ExternalHttpFetchService httpFetchService,
             VocabularyEntryRepository vocabularyRepository,
+            ProtectedDatasetService datasetService,
             @Value("${app.kanji.kanjivg-base-url:https://cdn.jsdelivr.net/gh/KanjiVG/kanjivg@master/kanji}") String kanjivgBaseUrl,
             @Value("${app.kanji.handwriting-url:https://inputtools.google.com/request?itc=ja-t-i0-handwrit&app=translate}") String handwritingUrl,
             @Value("${app.dictionary.jisho-base-url:https://jisho.org}") String jishoBaseUrl
@@ -86,8 +87,8 @@ public class KanjiCatalogService {
         this.handwritingUrl = handwritingUrl == null ? "" : handwritingUrl.trim();
         this.jishoBaseUrl = trimTrailingSlash(jishoBaseUrl);
 
-        List<Map<String, Object>> loadedCatalog = loadCatalogFromClasspath(objectMapper);
-        Map<String, List<Map<String, Object>>> loadedCompounds = loadCompoundsFromClasspath(objectMapper);
+        List<Map<String, Object>> loadedCatalog = loadCatalog(objectMapper, datasetService);
+        Map<String, List<Map<String, Object>>> loadedCompounds = loadCompounds(objectMapper, datasetService);
 
         this.catalogList = Collections.unmodifiableList(loadedCatalog);
         Map<String, Map<String, Object>> byChar = new LinkedHashMap<>(loadedCatalog.size() * 2);
@@ -551,22 +552,30 @@ public class KanjiCatalogService {
         return cleaned.substring(svgStart, svgEnd + 6).trim();
     }
 
-    private static List<Map<String, Object>> loadCatalogFromClasspath(ObjectMapper mapper) {
-        ClassPathResource res = new ClassPathResource("kanji/kanji_catalog.json");
-        try (InputStream in = res.getInputStream()) {
-            return mapper.readValue(in, new TypeReference<>() {});
-        } catch (IOException ex) {
-            log.warn("Could not load kanji/kanji_catalog.json: {}", ex.getMessage());
+    private static List<Map<String, Object>> loadCatalog(ObjectMapper mapper, ProtectedDatasetService datasetService) {
+        String json = datasetService.findContent("kanji/kanji_catalog.json", "kanji/kanji_catalog.json").orElse(null);
+        if (json == null || json.isBlank()) {
+            log.warn("Could not find kanji/kanji_catalog.json in classpath or MySQL.");
+            return List.of();
+        }
+        try {
+            return mapper.readValue(json, new TypeReference<>() {});
+        } catch (Exception ex) {
+            log.warn("Could not parse kanji/kanji_catalog.json: {}", ex.getMessage());
             return List.of();
         }
     }
 
-    private static Map<String, List<Map<String, Object>>> loadCompoundsFromClasspath(ObjectMapper mapper) {
-        ClassPathResource res = new ClassPathResource("kanji/kanji_compounds.json");
-        try (InputStream in = res.getInputStream()) {
-            return mapper.readValue(in, new TypeReference<>() {});
-        } catch (IOException ex) {
-            log.warn("Could not load kanji/kanji_compounds.json: {}", ex.getMessage());
+    private static Map<String, List<Map<String, Object>>> loadCompounds(ObjectMapper mapper, ProtectedDatasetService datasetService) {
+        String json = datasetService.findContent("kanji/kanji_compounds.json", "kanji/kanji_compounds.json").orElse(null);
+        if (json == null || json.isBlank()) {
+            log.warn("Could not find kanji/kanji_compounds.json in classpath or MySQL.");
+            return Map.of();
+        }
+        try {
+            return mapper.readValue(json, new TypeReference<>() {});
+        } catch (Exception ex) {
+            log.warn("Could not parse kanji/kanji_compounds.json: {}", ex.getMessage());
             return Map.of();
         }
     }

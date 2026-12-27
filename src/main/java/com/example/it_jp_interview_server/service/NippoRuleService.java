@@ -105,9 +105,14 @@ public class NippoRuleService {
     }
 
     private final PathMatchingResourcePatternResolver resourceResolver = new PathMatchingResourcePatternResolver();
+    private final ProtectedDatasetService datasetService;
     private volatile Path customRuleDir;
 
-    public NippoRuleService(@Value("${app.nippo.rule-dir:}") String configuredRuleDir) {
+    public NippoRuleService(
+            @Value("${app.nippo.rule-dir:}") String configuredRuleDir,
+            ProtectedDatasetService datasetService
+    ) {
+        this.datasetService = datasetService;
         if (configuredRuleDir != null && !configuredRuleDir.isBlank()) {
             this.customRuleDir = Paths.get(configuredRuleDir.trim());
         }
@@ -158,7 +163,10 @@ public class NippoRuleService {
         // 1. Load defaults bundled inside classpath JAR first
         loadFromClasspath(filesByTeacher);
 
-        // 2. Overlay local filesystem directory (nippo_rule/) so edits to .txt take effect immediately
+        // 2. Load rules stored in MySQL (`protected_datasets`) when nippo_rule is gitignored in production
+        loadFromDatabase(filesByTeacher);
+
+        // 3. Overlay local filesystem directory (nippo_rule/) so edits to .txt take effect immediately
         Path fsRoot = resolveFilesystemRoot();
         if (fsRoot != null) {
             loadFromFilesystem(fsRoot, filesByTeacher);
@@ -214,6 +222,23 @@ public class NippoRuleService {
         }
 
         return ordered;
+    }
+
+    private void loadFromDatabase(Map<String, Map<String, String>> filesByTeacher) {
+        if (datasetService == null) return;
+        for (ProtectedDatasetService.CachedDataset ds : datasetService.findByCategory("nippo_rule")) {
+            String key = ds.datasetKey();
+            if (key == null || !key.startsWith("nippo_rule/")) continue;
+            String tail = key.substring("nippo_rule/".length());
+            String[] parts = tail.split("/", 2);
+            if (parts.length < 2) continue;
+            String teacher = parts[0].trim().toLowerCase(Locale.ROOT);
+            String filename = parts[1].trim();
+            if (teacher.isBlank() || filename.isBlank()) continue;
+            filesByTeacher
+                    .computeIfAbsent(teacher, k -> new LinkedHashMap<>())
+                    .putIfAbsent(filename, ds.content());
+        }
     }
 
     private void loadFromClasspath(Map<String, Map<String, String>> filesByTeacher) {

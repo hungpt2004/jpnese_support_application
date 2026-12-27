@@ -51,13 +51,14 @@ public class KanjiTestService {
             KanjiCatalogService catalogService,
             KanjiMasteryRepository masteryRepository,
             RewardService rewardService,
-            LeaderboardRealtimePublisher realtimePublisher
+            LeaderboardRealtimePublisher realtimePublisher,
+            ProtectedDatasetService datasetService
     ) {
         this.catalogService = catalogService;
         this.masteryRepository = masteryRepository;
         this.rewardService = rewardService;
         this.realtimePublisher = realtimePublisher;
-        this.examplesByKanji = Collections.unmodifiableMap(loadExamplesFromClasspath(objectMapper));
+        this.examplesByKanji = Collections.unmodifiableMap(loadExamples(objectMapper, datasetService));
         this.readingPoolByLength = buildReadingPoolByLength(this.examplesByKanji, catalogService.getCatalogList());
         log.info("Loaded Kanji test example bank: {} Kanji with curated contextual sentences",
                 this.examplesByKanji.size());
@@ -586,12 +587,16 @@ public class KanjiTestService {
         return out;
     }
 
-    private static Map<String, List<Map<String, Object>>> loadExamplesFromClasspath(ObjectMapper mapper) {
-        ClassPathResource res = new ClassPathResource("kanji/kanji_examples.json");
-        try (InputStream in = res.getInputStream()) {
-            return mapper.readValue(in, new TypeReference<>() {});
-        } catch (IOException ex) {
-            log.warn("Could not load kanji/kanji_examples.json: {}", ex.getMessage());
+    private static Map<String, List<Map<String, Object>>> loadExamples(ObjectMapper mapper, ProtectedDatasetService datasetService) {
+        String json = datasetService.findContent("kanji/kanji_examples.json", "kanji/kanji_examples.json").orElse(null);
+        if (json == null || json.isBlank()) {
+            log.warn("Could not find kanji/kanji_examples.json in classpath or MySQL.");
+            return Map.of();
+        }
+        try {
+            return mapper.readValue(json, new TypeReference<>() {});
+        } catch (Exception ex) {
+            log.warn("Could not parse kanji/kanji_examples.json: {}", ex.getMessage());
             return Map.of();
         }
     }

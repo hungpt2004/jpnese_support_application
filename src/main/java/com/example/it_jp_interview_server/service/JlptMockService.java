@@ -50,7 +50,8 @@ public class JlptMockService {
             ObjectMapper objectMapper,
             JlptMockAttemptRepository attemptRepository,
             JlptExamCommentRepository commentRepository,
-            RewardService rewardService) {
+            RewardService rewardService,
+            ProtectedDatasetService datasetService) {
         this.objectMapper = objectMapper;
         this.attemptRepository = attemptRepository;
         this.commentRepository = commentRepository;
@@ -68,10 +69,10 @@ public class JlptMockService {
         );
 
         for (String resPath : resourcePaths) {
-            ClassPathResource resource = new ClassPathResource(resPath);
-            if (!resource.exists()) continue;
-            try (InputStream is = resource.getInputStream()) {
-                JsonNode root = objectMapper.readTree(is);
+            String rawJson = datasetService.findContent(resPath, resPath).orElse(null);
+            if (rawJson == null || rawJson.isBlank()) continue;
+            try {
+                JsonNode root = objectMapper.readTree(rawJson);
                 JsonNode structsNode = root.path("levelStructures");
                 if (structsNode.isObject()) {
                     Map<String, Object> converted = objectMapper.convertValue(structsNode, new TypeReference<>() {});
@@ -88,7 +89,7 @@ public class JlptMockService {
                         }
                     }
                 }
-            } catch (IOException ex) {
+            } catch (Exception ex) {
                 throw new IllegalStateException("Không thể đọc dữ liệu đề thi JLPT (" + resPath + ").", ex);
             }
         }
