@@ -1,11 +1,10 @@
 package com.example.it_jp_interview_server.config;
 
+import java.util.concurrent.TimeUnit;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.CacheControl;
 import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
-
-import java.util.concurrent.TimeUnit;
 
 /**
  * Resolves static module assets grouped by feature folder under {@code static/modules/}
@@ -48,7 +47,7 @@ public class StaticModuleResourceConfig implements WebMvcConfigurer {
                 .setCacheControl(STATIC_CACHE);
         registry.addResourceHandler("/pages/**")
                 .addResourceLocations(withLegacyFallback("classpath:/static/pages/"))
-                .setCacheControl(STATIC_CACHE);
+                .setCacheControl(REVALIDATE_CACHE);
     }
 
     private static String[] withLegacyFallback(String legacyLocation) {

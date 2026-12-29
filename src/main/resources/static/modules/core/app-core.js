@@ -174,12 +174,81 @@ window.inlineLoadingMarkup = inlineLoadingMarkup;
 
 const _apiEtagCache = new Map();
 const API_ETAG_CACHE_MAX = 120;
+const PERSIST_CACHE_PREFIX = "kotoba_api_cache_v1:";
+
+function apiCacheIdentityKey() {
+  const raw = state.email || state.name || "anon";
+  return String(raw).trim().toLowerCase() || "anon";
+}
+
+function readPersistentApiEntry(etagCacheKey) {
+  if (!etagCacheKey) return null;
+  try {
+    const raw = localStorage.getItem(`${PERSIST_CACHE_PREFIX}${apiCacheIdentityKey()}:${etagCacheKey}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || parsed.payload === undefined) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writePersistentApiEntry(etagCacheKey, entry) {
+  if (!etagCacheKey || !entry) return;
+  try {
+    const serialized = JSON.stringify({
+      etag: entry.etag || "",
+      payload: entry.payload,
+      savedAt: Date.now()
+    });
+    if (serialized.length > 650_000) return; // skip overly large responses
+    localStorage.setItem(`${PERSIST_CACHE_PREFIX}${apiCacheIdentityKey()}:${etagCacheKey}`, serialized);
+  } catch {
+    // quota full — ignore gracefully
+  }
+}
+
+function invalidateApiCache(...keys) {
+  for (const key of keys) {
+    if (!key) continue;
+    _apiEtagCache.delete(key);
+    try {
+      localStorage.removeItem(`${PERSIST_CACHE_PREFIX}${apiCacheIdentityKey()}:${key}`);
+    } catch {}
+  }
+}
+
+function invalidateCachesForMutation(path) {
+  const p = String(path || "");
+  if (p.startsWith("/api/vocabulary")) {
+    invalidateApiCache("vocab-list", "vocab-books", "fc-progress", "dashboard", "rewards-summary");
+  } else if (p.startsWith("/api/kanji")) {
+    invalidateApiCache("kanji-mastery", "dashboard", "rewards-summary");
+  } else if (p.startsWith("/api/rewards") || p.startsWith("/api/anime-cards")) {
+    invalidateApiCache("rewards-summary", "dashboard");
+  } else if (p.startsWith("/api/jlpt-mock")) {
+    invalidateApiCache("jlpt-mock-catalog", "dashboard", "rewards-summary");
+  } else if (p.startsWith("/api/profile")) {
+    invalidateApiCache("dashboard");
+  }
+}
 
 function clearApiClientCache() {
   _apiEtagCache.clear();
+  try {
+    const prefix = `${PERSIST_CACHE_PREFIX}${apiCacheIdentityKey()}:`;
+    const keysToRemove = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(prefix)) keysToRemove.push(k);
+    }
+    keysToRemove.forEach((k) => localStorage.removeItem(k));
+  } catch {}
 }
 
 window.clearApiClientCache = clearApiClientCache;
+window.invalidateApiCache = invalidateApiCache;
 
 async function api(path, options = {}) {
   const {
@@ -187,11 +256,24 @@ async function api(path, options = {}) {
     silentLoading = false,
     etagCacheKey = "",
     ttlMs = 0,
+    persistCache = false,
+    timeoutMs = 0,
     ...fetchOptions
   } = options;
   const method = (fetchOptions.method || "GET").toUpperCase();
   const useEtagCache = method === "GET" && Boolean(etagCacheKey);
-  const cachedEntry = useEtagCache ? _apiEtagCache.get(etagCacheKey) : null;
+  let cachedEntry = useEtagCache ? _apiEtagCache.get(etagCacheKey) : null;
+  if (!cachedEntry && useEtagCache && persistCache) {
+    const persisted = readPersistentApiEntry(etagCacheKey);
+    if (persisted) {
+      cachedEntry = {
+        etag: persisted.etag || "",
+        payload: persisted.payload,
+        expiresAt: ttlMs > 0 ? (Number(persisted.savedAt) || 0) + ttlMs : 0
+      };
+      _apiEtagCache.set(etagCacheKey, cachedEntry);
+    }
+  }
 
   if (cachedEntry && ttlMs > 0 && Date.now() < cachedEntry.expiresAt) {
     return cachedEntry.payload;
@@ -207,24 +289,36 @@ async function api(path, options = {}) {
   if (fetchOptions.body && !(fetchOptions.body instanceof FormData)) headers.set("Content-Type", "application/json");
   const trackLoading = !background && !silentLoading;
   if (trackLoading) beginGlobalApiLoading();
+  const controller = timeoutMs > 0 && typeof AbortController === "function" && !fetchOptions.signal
+    ? new AbortController()
+    : null;
+  const abortTimer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
   let response;
   try {
-    response = await fetch(path, { ...fetchOptions, headers, credentials: "same-origin" });
+    response = await fetch(path, {
+      ...fetchOptions,
+      headers,
+      credentials: "same-origin",
+      signal: controller ? controller.signal : fetchOptions.signal
+    });
   } catch (error) {
     if (error instanceof TypeError) {
       throw new Error("Không kết nối được máy chủ. Hãy kiểm tra ứng dụng Spring Boot đang chạy; xem log trong cửa sổ Run/Terminal của backend.");
     }
     throw error;
   } finally {
+    if (abortTimer) clearTimeout(abortTimer);
     if (trackLoading) endGlobalApiLoading();
   }
   if (response.status === 304 && cachedEntry) {
     const refreshedEtag = response.headers.get("ETag") || cachedEntry.etag;
-    _apiEtagCache.set(etagCacheKey, {
+    const renewed = {
       etag: refreshedEtag,
       payload: cachedEntry.payload,
       expiresAt: ttlMs > 0 ? Date.now() + ttlMs : 0
-    });
+    };
+    _apiEtagCache.set(etagCacheKey, renewed);
+    if (persistCache) writePersistentApiEntry(etagCacheKey, renewed);
     return cachedEntry.payload;
   }
   const payload = response.status === 204 ? null : await response.json().catch(() => ({}));
@@ -232,25 +326,180 @@ async function api(path, options = {}) {
     if (response.status === 401) showAuth();
     throw new Error(payload?.error || "Có lỗi xảy ra. Vui lòng thử lại.");
   }
+  if (!["GET", "HEAD"].includes(method)) {
+    invalidateCachesForMutation(path);
+  }
   if (useEtagCache) {
     const respEtag = response.headers.get("ETag") || "";
     if (_apiEtagCache.size >= API_ETAG_CACHE_MAX && !_apiEtagCache.has(etagCacheKey)) {
       _apiEtagCache.delete(_apiEtagCache.keys().next().value);
     }
-    _apiEtagCache.set(etagCacheKey, {
+    const stored = {
       etag: respEtag,
       payload,
       expiresAt: ttlMs > 0 ? Date.now() + ttlMs : 0
-    });
+    };
+    _apiEtagCache.set(etagCacheKey, stored);
+    if (persistCache) writePersistentApiEntry(etagCacheKey, stored);
   }
   return payload;
 }
+
+function portalModalsToBody() {
+  const selectors = [
+    ".modal-backdrop",
+    ".reward-modal-backdrop",
+    ".lc-modal-backdrop",
+    ".cel-backdrop"
+  ];
+  document.querySelectorAll(selectors.join(", ")).forEach((el) => {
+    if (el && el.parentElement !== document.body) {
+      document.body.appendChild(el);
+    }
+  });
+}
+window.kotobaPortalModalsToBody = portalModalsToBody;
+
+let _activeCustomDialogResolver = null;
+
+function openCustomKotobaDialog({
+  mode = "confirm",
+  eyebrow = "XÁC NHẬN",
+  title = "Xác nhận thao tác",
+  message = "",
+  confirmText = "Xác nhận",
+  cancelText = "Hủy",
+  tone = "primary",
+  inputLabel = "Nội dung",
+  defaultValue = "",
+  placeholder = "",
+  allowEmpty = false
+} = {}) {
+  portalModalsToBody();
+  const backdrop = $("#kotoba-dialog-modal");
+  if (!backdrop) {
+    return Promise.resolve(mode === "prompt" ? null : false);
+  }
+  if (_activeCustomDialogResolver) {
+    _activeCustomDialogResolver(mode === "prompt" ? null : false);
+    _activeCustomDialogResolver = null;
+  }
+
+  const card = backdrop.querySelector(".kotoba-dialog-card");
+  const iconEl = $("#kotoba-dialog-icon");
+  const eyebrowEl = $("#kotoba-dialog-eyebrow");
+  const titleEl = $("#kotoba-dialog-title");
+  const msgEl = $("#kotoba-dialog-message");
+  const inputWrap = $("#kotoba-dialog-input-wrap");
+  const inputLabelEl = $("#kotoba-dialog-input-label");
+  const inputEl = $("#kotoba-dialog-input");
+  const cancelBtn = $("#kotoba-dialog-cancel");
+  const confirmBtn = $("#kotoba-dialog-confirm");
+  const closeBtn = $("#kotoba-dialog-close");
+
+  if (card) card.classList.toggle("is-danger", tone === "danger");
+  if (iconEl) iconEl.textContent = mode === "prompt" ? "✎" : tone === "danger" ? "!" : "?";
+  if (eyebrowEl) eyebrowEl.textContent = eyebrow;
+  if (titleEl) titleEl.textContent = title;
+  if (msgEl) {
+    msgEl.textContent = message || "";
+    msgEl.hidden = !message;
+  }
+
+  if (inputWrap && inputEl) {
+    const isPrompt = mode === "prompt";
+    inputWrap.hidden = !isPrompt;
+    if (inputLabelEl) inputLabelEl.textContent = inputLabel;
+    inputEl.value = isPrompt ? String(defaultValue ?? "") : "";
+    inputEl.placeholder = placeholder || "";
+  }
+
+  if (cancelBtn) {
+    cancelBtn.textContent = cancelText || "Hủy";
+    cancelBtn.hidden = !cancelText;
+  }
+  if (confirmBtn) {
+    confirmBtn.textContent = confirmText || "Xác nhận";
+    confirmBtn.classList.toggle("button-danger", tone === "danger");
+    confirmBtn.classList.toggle("button-primary", tone !== "danger");
+  }
+
+  backdrop.hidden = false;
+  window.kotobaScrollLock?.lock("kotoba-dialog");
+
+  return new Promise((resolve) => {
+    const finish = (result) => {
+      cleanup();
+      backdrop.hidden = true;
+      window.kotobaScrollLock?.unlock("kotoba-dialog");
+      _activeCustomDialogResolver = null;
+      resolve(result);
+    };
+
+    const onConfirm = () => {
+      if (mode === "prompt") {
+        const val = inputEl ? inputEl.value : "";
+        if (!allowEmpty && !val.trim()) {
+          inputEl?.focus();
+          return;
+        }
+        finish(val);
+      } else {
+        finish(true);
+      }
+    };
+
+    const onCancel = () => finish(mode === "prompt" ? null : false);
+    const onBackdropClick = (e) => {
+      if (e.target === backdrop) onCancel();
+    };
+    const onKeyDown = (e) => {
+      if (backdrop.hidden) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onCancel();
+      } else if (e.key === "Enter" && mode === "prompt" && document.activeElement === inputEl) {
+        e.preventDefault();
+        onConfirm();
+      }
+    };
+
+    const cleanup = () => {
+      confirmBtn?.removeEventListener("click", onConfirm);
+      cancelBtn?.removeEventListener("click", onCancel);
+      closeBtn?.removeEventListener("click", onCancel);
+      backdrop.removeEventListener("click", onBackdropClick);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+
+    _activeCustomDialogResolver = finish;
+    confirmBtn?.addEventListener("click", onConfirm);
+    cancelBtn?.addEventListener("click", onCancel);
+    closeBtn?.addEventListener("click", onCancel);
+    backdrop.addEventListener("click", onBackdropClick);
+    document.addEventListener("keydown", onKeyDown);
+
+    requestAnimationFrame(() => {
+      if (mode === "prompt" && inputEl) {
+        inputEl.focus();
+        inputEl.select();
+      } else if (tone === "danger") {
+        cancelBtn?.focus();
+      } else {
+        confirmBtn?.focus();
+      }
+    });
+  });
+}
+
+window.kotobaConfirm = (options = {}) => openCustomKotobaDialog({ ...options, mode: "confirm" });
+window.kotobaPrompt = (options = {}) => openCustomKotobaDialog({ ...options, mode: "prompt" });
 
 async function loadPageFragments() {
   const pageNames = ["home", "ai-tutor", "study-rooms", "kaiwa", "vocabulary", "kanji", "grammar", "translation", "community", "interview", "mail", "nippo", "jlpt-mock", "keigo"];
   const resources = ["landing", "shared-ui", ...pageNames];
   const fragments = await Promise.all(resources.map(async (name) => {
-    const response = await fetch(`/pages/${name}.html?v=20261226-11`, { credentials: "same-origin" });
+    const response = await fetch(`/pages/${name}.html?v=20261230-1`, { credentials: "same-origin" });
     if (!response.ok) throw new Error(`Không thể tải giao diện ${name} (${response.status}).`);
     return [name, await response.text()];
   }));
@@ -258,6 +507,7 @@ async function loadPageFragments() {
   $("#landing-page-root").innerHTML = markup.landing;
   $("#shared-ui-root").innerHTML = markup["shared-ui"];
   $("#page-container").innerHTML = pageNames.map((name) => markup[name]).join("\n");
+  portalModalsToBody();
 }
 
 function setQuestionCategory(category) {
@@ -358,11 +608,10 @@ function setAuthenticated(session) {
     showApplication();
     window.kotobaRealtime?.connect();
     loadDashboard();
-    if (typeof loadRewardsSummary === "function") loadRewardsSummary();
     if (typeof loadNotifications === "function") loadNotifications(true);
     if (typeof setFloatingAiWidgetVisibility === "function") setFloatingAiWidgetVisibility(true);
     if (typeof loadAiChatQuota === "function") loadAiChatQuota();
-    if (typeof preloadKanjiWorkspace === "function") preloadKanjiWorkspace();
+    scheduleWorkspacePrefetch();
   }
   else {
     state.email = "";
@@ -412,14 +661,53 @@ function yieldAnimationFrame() {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()));
 }
 
+let _prefetchStarted = false;
+
+function scheduleWorkspacePrefetch() {
+  if (_prefetchStarted || !state.authenticated) return;
+  _prefetchStarted = true;
+
+  const runQueue = async () => {
+    const tasks = [
+      () => (typeof loadVocabulary === "function" ? loadVocabulary(false, { background: true }) : Promise.resolve()),
+      () => (typeof preloadKanjiWorkspace === "function" ? preloadKanjiWorkspace() : Promise.resolve()),
+      () => (typeof preloadGrammarCatalog === "function" ? preloadGrammarCatalog() : Promise.resolve()),
+      () => (typeof loadQuestions === "function" ? loadQuestions() : Promise.resolve()),
+      () => (typeof window.preloadMojipittanDictionary === "function" ? window.preloadMojipittanDictionary() : Promise.resolve()),
+      () => (typeof window.preloadJlptMockCatalog === "function" ? window.preloadJlptMockCatalog() : Promise.resolve()),
+      () => (typeof loadRewardsSummary === "function" ? loadRewardsSummary(false) : Promise.resolve())
+    ];
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < tasks.length && state.authenticated) {
+        const fn = tasks[cursor++];
+        try {
+          await Promise.race([
+            Promise.resolve().then(fn),
+            new Promise((resolve) => setTimeout(resolve, 3500))
+          ]);
+        } catch {
+          // silent background prefetch
+        }
+      }
+    };
+    await Promise.all([worker(), worker()]);
+  };
+
+  if (typeof window.requestIdleCallback === "function") {
+    window.requestIdleCallback(() => { runQueue(); }, { timeout: 350 });
+  } else {
+    setTimeout(runQueue, 120);
+  }
+}
+
 async function init() {
-  // Fetch session & preload Kanji + Grammar catalogs in parallel with HTML fragments so opening them is instant!
-  const sessionPromise = api("/api/session").catch((error) => ({ __error: error }));
-  if (typeof preloadKanjiCatalog === "function") preloadKanjiCatalog();
-  if (typeof preloadGrammarCatalog === "function") preloadGrammarCatalog();
+  restoreDesktopSidebarState();
+  // Critical path only (< 2s): load session + HTML shell fragments first; heavy catalogs stage in after paint
+  const sessionPromise = api("/api/session", { timeoutMs: 4000 }).catch((error) => ({ __error: error }));
   try {
     await loadPageFragments();
-    // Yield 1 frame after mounting all HTML fragments so the boot spinner keeps rotating at 60fps without stutter
+    // Yield 1 frame after mounting all HTML fragments so the boot spinner keeps rotating cleanly
     await yieldAnimationFrame();
     $("#today-label").textContent = new Intl.DateTimeFormat("vi-VN", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
     initScrollReveal();
@@ -428,7 +716,11 @@ async function init() {
       const session = await sessionPromise;
       if (session && session.__error) throw session.__error;
       setAuthenticated(session);
-      loadQuestions().catch(() => {});
+      if (!session?.authenticated) {
+        preloadKanjiCatalog?.();
+        preloadGrammarCatalog?.();
+        loadQuestions().catch(() => {});
+      }
     } catch (error) {
       toast(error.message);
     }
@@ -477,6 +769,16 @@ function bindEvents() {
   $("#mobile-nav-toggle")?.addEventListener("click", () => {
     const open = !document.body.classList.contains("mobile-nav-open");
     setMobileSidebarOpen(open);
+  });
+  $("#desktop-sidebar-toggle")?.addEventListener("click", () => {
+    toggleDesktopSidebarCollapsed();
+  });
+  $("#sidebar-collapse-btn")?.addEventListener("click", () => {
+    if (window.innerWidth <= 960) {
+      closeMobileSidebar();
+    } else {
+      toggleDesktopSidebarCollapsed();
+    }
   });
   $("#sidebar-backdrop")?.addEventListener("click", closeMobileSidebar);
   window.addEventListener("resize", () => {
@@ -795,6 +1097,38 @@ const kotobaScrollLock = {
 };
 window.kotobaScrollLock = kotobaScrollLock;
 
+const SIDEBAR_COLLAPSED_STORAGE_KEY = "kotoba_sidebar_collapsed_v1";
+
+function setDesktopSidebarCollapsed(collapsed) {
+  const isCollapsed = Boolean(collapsed);
+  document.body.classList.toggle("sidebar-collapsed", isCollapsed);
+  try {
+    localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, isCollapsed ? "1" : "0");
+  } catch {}
+  const topToggle = $("#desktop-sidebar-toggle");
+  const sideBtn = $("#sidebar-collapse-btn");
+  if (topToggle) {
+    topToggle.setAttribute("aria-expanded", String(!isCollapsed));
+    topToggle.title = isCollapsed ? "Mở thanh bên" : "Thu gọn thanh bên";
+  }
+  if (sideBtn) {
+    sideBtn.textContent = isCollapsed ? "»" : "«";
+    sideBtn.setAttribute("aria-label", isCollapsed ? "Mở thanh bên" : "Thu gọn thanh bên");
+  }
+}
+
+function toggleDesktopSidebarCollapsed() {
+  setDesktopSidebarCollapsed(!document.body.classList.contains("sidebar-collapsed"));
+}
+
+function restoreDesktopSidebarState() {
+  try {
+    if (localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === "1") {
+      setDesktopSidebarCollapsed(true);
+    }
+  } catch {}
+}
+
 function setMobileSidebarOpen(open) {
   const isOpen = Boolean(open);
   const wasOpen = document.body.classList.contains("mobile-nav-open");
@@ -1010,7 +1344,12 @@ async function performLogout(triggerBtn = $("#logout-confirm-yes")) {
 async function loadDashboard({ triggerCelebration = false, allowDailyFlame = true } = {}) {
   setBoxLoading($("#rank-profile-panel"), true);
   try {
-    const dashboard = await api("/api/dashboard");
+    const dashboard = await api("/api/dashboard", {
+      etagCacheKey: "dashboard",
+      persistCache: true,
+      ttlMs: 45_000,
+      timeoutMs: 4000
+    });
     if (typeof window.syncDashboardState === "function") {
       window.syncDashboardState(dashboard, { triggerCelebration, allowDailyFlame });
       return dashboard;

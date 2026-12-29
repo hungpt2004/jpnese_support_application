@@ -129,3 +129,56 @@
     <p class="ai-widget-footnote" id="ai-widget-quota-note">Miễn phí 10 lượt/ngày · Lượt thứ 11 trở đi tốn 100 xu/lượt.</p>
   </section>
 </div>
+
+<!-- Reusable Custom Confirm / Prompt Modal -->
+<div class="modal-backdrop kotoba-dialog-backdrop" id="kotoba-dialog-modal" hidden>
+  <section class="auth-modal kotoba-dialog-card" role="dialog" aria-modal="true" aria-labelledby="kotoba-dialog-title">
+    <button type="button" class="modal-close" id="kotoba-dialog-close" aria-label="Đóng">×</button>
+    <div class="kotoba-dialog-head">
+      <span class="kotoba-dialog-icon" id="kotoba-dialog-icon" aria-hidden="true">!</span>
+      <div>
+        <p class="eyebrow" id="kotoba-dialog-eyebrow">XÁC NHẬN</p>
+        <h2 id="kotoba-dialog-title">Xác nhận thao tác</h2>
+      </div>
+    </div>
+    <p class="kotoba-dialog-message" id="kotoba-dialog-message"></p>
+    <label class="kotoba-dialog-input-wrap" id="kotoba-dialog-input-wrap" hidden>
+      <span id="kotoba-dialog-input-label">Nội dung</span>
+      <input type="text" id="kotoba-dialog-input" maxlength="600" autocomplete="off">
+    </label>
+    <div class="kotoba-dialog-actions">
+      <button type="button" class="button button-outline" id="kotoba-dialog-cancel">Hủy</button>
+      <button type="button" class="button button-primary" id="kotoba-dialog-confirm">Xác nhận</button>
+    </div>
+  </section>
+</div>
+
+<!-- Focus Quiz & Cumulative Result Fullscreen Overlay (Quizlet/Mazii Style) -->
+<div class="focus-quiz-overlay" id="focus-quiz-overlay" role="dialog" aria-modal="true" aria-labelledby="fq-title" hidden>
+  <header class="fq-topbar">
+    <div class="fq-topbar-left">
+      <button type="button" class="fq-close-btn" id="fq-close-btn" aria-label="Đóng kiểm tra">×</button>
+      <div class="fq-title-block">
+        <strong id="fq-title">Kiểm tra từ vựng</strong>
+        <small id="fq-subtitle">Câu 1/10 · 0 đúng</small>
+      </div>
+    </div>
+    <div class="fq-topbar-right">
+      <span class="fq-flame-pill" id="fq-flame-pill">🔥 0</span>
+      <button type="button" class="fq-sound-btn" id="fq-sound-toggle" aria-pressed="true" title="Bật/tắt âm thanh">🔊</button>
+      <button type="button" class="fq-furi-switch is-on" id="fq-furigana-toggle" role="switch" aria-checked="true">
+        <span>Furigana</span>
+        <i class="fq-switch-track"><b></b></i>
+      </button>
+    </div>
+  </header>
+  <div class="fq-progress-track" aria-hidden="true"><div class="fq-progress-fill" id="fq-progress-fill" style="width:0%"></div></div>
+  <main class="fq-body">
+    <div class="fq-question-stage" id="fq-question-stage"></div>
+    <div class="fq-result-stage" id="fq-result-stage" hidden></div>
+  </main>
+  <footer class="fq-footer-dock" id="fq-footer-dock">
+    <button type="button" class="fq-prev-btn" id="fq-prev-btn" aria-label="Câu trước" disabled>‹</button>
+    <button type="button" class="fq-next-btn" id="fq-next-btn" disabled>Câu tiếp theo</button>
+  </footer>
+</div>

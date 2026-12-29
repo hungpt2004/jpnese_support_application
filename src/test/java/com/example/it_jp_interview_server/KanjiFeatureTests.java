@@ -1,7 +1,19 @@
 package com.example.it_jp_interview_server;
 
-import com.example.it_jp_interview_server.service.KanjiCatalogService;
+import com.example.it_jp_interview_server.ai.service.OpenAiService;
+import com.example.it_jp_interview_server.gamification.service.LeaderboardRealtimePublisher;
+import com.example.it_jp_interview_server.gamification.service.RewardService;
+import com.example.it_jp_interview_server.kanji.persistence.KanjiMasteryRepository;
+import com.example.it_jp_interview_server.kanji.service.KanjiCatalogService;
+import com.example.it_jp_interview_server.kanji.service.KanjiTestService;
+import com.example.it_jp_interview_server.shared.service.ProtectedDatasetService;
+
 import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -12,15 +24,6 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
-
-import java.net.InetSocketAddress;
-import java.nio.charset.StandardCharsets;
-import java.util.List;
-import java.util.Map;
-import java.util.concurrent.atomic.AtomicInteger;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -31,6 +34,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -44,6 +49,18 @@ class KanjiFeatureTests {
 
     @Autowired
     private KanjiCatalogService kanjiCatalogService;
+
+    @Autowired
+    private KanjiMasteryRepository kanjiMasteryRepository;
+
+    @Autowired
+    private RewardService rewardService;
+
+    @Autowired
+    private LeaderboardRealtimePublisher leaderboardRealtimePublisher;
+
+    @Autowired
+    private ProtectedDatasetService protectedDatasetService;
 
     @Value("${app.kanji.kanjivg-base-url:https://cdn.jsdelivr.net/gh/KanjiVG/kanjivg@master/kanji}")
     private String defaultKanjivgBaseUrl;
@@ -402,7 +419,8 @@ class KanjiFeatureTests {
         mockMvc.perform(get("/js/kanji.js"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(Matchers.containsString("kanjiFc.gestureLock")))
-                .andExpect(content().string(Matchers.containsString("kotobaScrollLock?.lock(\"kanji-detail\")")));
+                .andExpect(content().string(Matchers.containsString("#kanji-detail-panel")))
+                .andExpect(content().string(Matchers.containsString("syncKanjiCompoundBookSelect")));
 
         mockMvc.perform(get("/js/community.js"))
                 .andExpect(status().isOk())
@@ -450,5 +468,98 @@ class KanjiFeatureTests {
         mockMvc.perform(get("/js/kaiwa.js"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(Matchers.containsString("resetKaiwaUi")));
+    }
+
+    @Test
+    void kanjiTestSupportsBothBankAndAiGenerationModes() throws Exception {
+        mockMvc.perform(get("/pages/kanji.html"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(Matchers.containsString("data-kt-gen=\"ai\"")))
+                .andExpect(content().string(Matchers.containsString("id=\"kt-ai-badge\"")));
+
+        mockMvc.perform(get("/js/kanji.js"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(Matchers.containsString("generationMode")));
+
+        // Verify bank mode via HTTP endpoint
+        String email = "kanji-ai-tester-" + System.nanoTime() + "@example.com";
+        MvcResult reg = mockMvc.perform(post("/api/auth/register")
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"email\":\"" + email + "\",\"name\":\"Kanji AI Tester\",\"password\":\"Password123!\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        MockHttpSession session = (MockHttpSession) reg.getRequest().getSession(false);
+        String csrf = (String) session.getAttribute("csrfToken");
+
+        mockMvc.perform(post("/api/kanji/test/generate")
+                        .session(session)
+                        .header("X-CSRF-TOKEN", csrf)
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"source\":\"custom\",\"kanjiList\":[\"学\",\"語\"],\"questionCount\":2,\"readingScope\":\"mixed\",\"generationMode\":\"bank\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.generationMode").value("bank"))
+                .andExpect(jsonPath("$.totalQuestions").value(2))
+                .andExpect(jsonPath("$.questions[0].generatedBy").value("bank"))
+                .andExpect(jsonPath("$.questions[0].options.length()").value(4));
+
+        // Verify AI generation mode + validation + per-item bank fallback
+        OpenAiService stubAi = new OpenAiService(objectMapper, null, "test-ai-key", "", "") {
+            @Override
+            public List<Map<String, Object>> generateKanjiTestQuestions(List<Map<String, Object>> targets, String readingScope) {
+                Map<String, Object> gakuTarget = targets.stream()
+                        .filter(t -> "学".equals(String.valueOf(t.get("kanji"))))
+                        .findFirst()
+                        .orElse(targets.get(0));
+                String sid = String.valueOf(gakuTarget.get("id"));
+                // Return 1 valid AI item for 学 (with only 1 distractor to also verify smart distractor top-up)
+                return List.of(Map.of(
+                        "id", sid,
+                        "kanji", "学",
+                        "readingType", "on",
+                        "sentence", "大学で日本語を毎日勉強しています。",
+                        "targetSurface", "大学",
+                        "wordDictForm", "大学",
+                        "wordMeaningVi", "đại học",
+                        "sentenceTranslationVi", "Tôi học tiếng Nhật mỗi ngày ở trường đại học.",
+                        "correctAnswer", "だいがく",
+                        "distractors", List.of("たいがく")
+                ));
+            }
+        };
+
+        KanjiTestService aiEnabledService = new KanjiTestService(
+                objectMapper,
+                kanjiCatalogService,
+                kanjiMasteryRepository,
+                rewardService,
+                leaderboardRealtimePublisher,
+                protectedDatasetService,
+                stubAi
+        );
+
+        Map<String, Object> aiTest = aiEnabledService.generateTest(
+                1L, "custom", List.of("学", "語"), "5", 2, "mixed", "ai"
+        );
+        assertEquals("ai", aiTest.get("generationMode"));
+        assertEquals(1, aiTest.get("aiGeneratedCount"));
+        assertEquals(1, aiTest.get("bankFallbackCount"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> questions = (List<Map<String, Object>>) aiTest.get("questions");
+        assertEquals(2, questions.size());
+        Map<String, Object> gakuQ = questions.stream()
+                .filter(q -> "学".equals(q.get("kanji")))
+                .findFirst()
+                .orElseThrow();
+        Map<String, Object> goQ = questions.stream()
+                .filter(q -> "語".equals(q.get("kanji")))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("ai", gakuQ.get("generatedBy"));
+        assertEquals("だいがく", gakuQ.get("correctAnswer"));
+        @SuppressWarnings("unchecked")
+        List<String> opts = (List<String>) gakuQ.get("options");
+        assertEquals(4, opts.size());
+        assertTrue(opts.contains("だいがく"));
+        assertEquals("bank", goQ.get("generatedBy"));
     }
 }

@@ -1,0 +1,17 @@
+package com.example.it_jp_interview_server.shared.api;
+
+import java.net.URI;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+public class FaviconController {
+    @GetMapping("/favicon.ico")
+    public ResponseEntity<Void> favicon() {
+        return ResponseEntity.status(HttpStatus.FOUND)
+                .location(URI.create("/favicon.svg?v=20261212-3"))
+                .build();
+    }
+}

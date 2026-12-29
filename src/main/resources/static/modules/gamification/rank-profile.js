@@ -958,6 +958,7 @@
      ===================================================================== */
   function invalidateLeaderboardCache() {
     leaderboardState.cacheByCategory = {};
+    window.invalidateApiCache?.("lb-xp", "lb-kanji", "lb-vocab", "lb-streak");
   }
 
   function categoryMetricLabel(category, value) {
@@ -1110,8 +1111,13 @@
 
     const task = (async () => {
       try {
+        if (force) window.invalidateApiCache?.(`lb-${cat}`);
         const data = await api(`/api/leaderboard?category=${encodeURIComponent(cat)}&limit=10`, {
-          background: silent || !force
+          background: silent || !force,
+          etagCacheKey: `lb-${cat}`,
+          persistCache: true,
+          ttlMs: 25_000,
+          timeoutMs: 4000
         });
         leaderboardState.cacheByCategory[cat] = data;
         leaderboardState.lastUpdatedAt = Date.now();

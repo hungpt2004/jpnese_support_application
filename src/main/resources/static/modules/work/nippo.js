@@ -1025,7 +1025,15 @@ async function saveOrExportNippo(exportNow, useAi) {
 
 async function deleteCurrentNippo() {
   if (!nippoState.currentExists) return;
-  if (!confirm(`Xóa Nippo ngày ${nippoState.selectedDate}?`)) return;
+  const ok = await window.kotobaConfirm({
+    eyebrow: "XÁC NHẬN XÓA NIPPO",
+    title: `Xóa báo cáo ngày ${nippoState.selectedDate}?`,
+    message: "Báo cáo Nippo của ngày này sẽ bị xóa khỏi lịch sử lưu trữ.",
+    confirmText: "Xóa Nippo",
+    cancelText: "Hủy",
+    tone: "danger"
+  });
+  if (!ok) return;
   await withButtonLoading($("#nippo-delete-btn"), "Đang xóa…", async () => {
     try {
       await api(`/api/nippo/${encodeURIComponent(nippoState.selectedDate)}`, { method: "DELETE" });

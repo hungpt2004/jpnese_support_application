@@ -86,6 +86,7 @@
     questionCount: 10,
     timePerQuestion: 10, // seconds; 0 = unlimited
     readingScope: "mixed", // "mixed" | "on" | "kun" | "single"
+    generationMode: "bank", // "bank" | "ai"
     retryWrong: true,
     demoteWrongMastered: false,
     customSet: new Set(),
@@ -960,6 +961,7 @@
 
   function setKanjiMode(nextMode) {
     const valid = ["grid", "flashcard", "test"].includes(nextMode) ? nextMode : "grid";
+    closeKanjiDetail({ restoreScroll: false });
     if (kanjiState.mode === "flashcard" && valid !== "flashcard") {
       flushKanjiFlashcardProgressKeepalive();
     }
@@ -996,8 +998,15 @@
     const clearBtn = $("#kanji-search-clear");
     if (clearBtn) clearBtn.hidden = !(kanjiState.query || "").trim();
 
+    const detailOpen = Boolean(kanjiState.detailChar);
+    const detailPanel = $("#kanji-detail-panel");
     const controlPanel = $("#kanji-control-panel");
-    if (controlPanel) controlPanel.hidden = kanjiState.mode === "test";
+    const gridPanel = $("#kanji-grid-panel");
+    const fcPanel = $("#kanji-flashcard-panel");
+    const testPanel = $("#kanji-test-panel");
+
+    if (detailPanel) detailPanel.hidden = !detailOpen;
+    if (controlPanel) controlPanel.hidden = detailOpen || kanjiState.mode === "test";
 
     const pickToggleBtn = $("#kanji-grid-pick-toggle");
     if (pickToggleBtn) {
@@ -1015,12 +1024,11 @@
       summary.textContent = `${kanjiState.filtered.length.toLocaleString("vi-VN")} chữ (${lvLabel}) · Thuộc ${masteredInFiltered}`;
     }
 
-    const gridPanel = $("#kanji-grid-panel");
-    const fcPanel = $("#kanji-flashcard-panel");
-    const testPanel = $("#kanji-test-panel");
-    if (gridPanel) gridPanel.hidden = kanjiState.mode !== "grid";
-    if (fcPanel) fcPanel.hidden = kanjiState.mode !== "flashcard";
-    if (testPanel) testPanel.hidden = kanjiState.mode !== "test";
+    if (gridPanel) gridPanel.hidden = detailOpen || kanjiState.mode !== "grid";
+    if (fcPanel) fcPanel.hidden = detailOpen || kanjiState.mode !== "flashcard";
+    if (testPanel) testPanel.hidden = detailOpen || kanjiState.mode !== "test";
+
+    if (detailOpen) return;
 
     if (kanjiState.mode === "grid") {
       renderKanjiGrid();
@@ -1666,6 +1674,15 @@
     document.querySelectorAll("[data-kt-reading]").forEach((btn) => {
       btn.classList.toggle("is-active", btn.dataset.ktReading === kanjiTest.readingScope);
     });
+    document.querySelectorAll("[data-kt-gen]").forEach((btn) => {
+      btn.classList.toggle("is-active", btn.dataset.ktGen === kanjiTest.generationMode);
+    });
+    const genNote = $("#kt-gen-note");
+    if (genNote) {
+      genNote.textContent = kanjiTest.generationMode === "ai"
+        ? "✨ Chế độ AI Gen sẽ tạo câu tiếng Nhật mới, gạch chân từ mục tiêu, dịch nghĩa và 3 đáp án nhiễu kiểu JLPT (đặc biệt hữu ích cho N1 và chống lặp câu)."
+        : "📚 Kho chuẩn sử dụng 4.961 câu ví dụ sẵn có (mở bài tức thì). Chuyển sang ✨ AI Gen nếu muốn đề mới hoàn toàn.";
+    }
     if ($("#kt-retry-wrong")) $("#kt-retry-wrong").checked = kanjiTest.retryWrong;
     if ($("#kt-demote-wrong")) $("#kt-demote-wrong").checked = kanjiTest.demoteWrongMastered;
 
@@ -1683,27 +1700,33 @@
     let hintMsg = "";
     const timeText = kanjiTest.timePerQuestion > 0 ? `${kanjiTest.timePerQuestion} giây/câu` : "không giới hạn giờ";
 
+    const genSuffix = kanjiTest.generationMode === "ai" ? " · ✨ AI Gen" : "";
     if (kanjiTest.source === "mastered") {
       if (kanjiState.masteredSet.size === 0) {
         canStart = false;
         hintMsg = "Bạn chưa có chữ nào ở trạng thái Đã thuộc — hãy vuốt phải ở Flashcard Kanji hoặc chọn Tự chọn / Random theo cấp độ.";
       } else {
-        hintMsg = `Sẽ tạo ${kanjiTest.questionCount} câu ngẫu nhiên từ ${kanjiState.masteredSet.size} chữ đã thuộc (${timeText}).`;
+        hintMsg = `Sẽ tạo ${kanjiTest.questionCount} câu ngẫu nhiên từ ${kanjiState.masteredSet.size} chữ đã thuộc (${timeText}${genSuffix}).`;
       }
     } else if (kanjiTest.source === "custom") {
       if (kanjiTest.customSet.size === 0) {
         canStart = false;
         hintMsg = "Hãy chọn ít nhất 1 chữ Kanji ở bảng phía trên để tạo bài kiểm tra.";
       } else {
-        hintMsg = `Sẽ tạo ${kanjiTest.questionCount} câu từ ${kanjiTest.customSet.size} chữ bạn đã chọn (${timeText}).`;
+        hintMsg = `Sẽ tạo ${kanjiTest.questionCount} câu từ ${kanjiTest.customSet.size} chữ bạn đã chọn (${timeText}${genSuffix}).`;
       }
     } else {
       const lvLabel = kanjiTest.level === "all" ? "toàn bộ N5–N1" : `JLPT N${kanjiTest.level}`;
-      hintMsg = `Sẽ tạo ${kanjiTest.questionCount} câu ngẫu nhiên từ ${lvLabel} (${timeText}).`;
+      hintMsg = `Sẽ tạo ${kanjiTest.questionCount} câu ngẫu nhiên từ ${lvLabel} (${timeText}${genSuffix}).`;
     }
 
     if (hint) hint.textContent = hintMsg;
-    if (startBtn) startBtn.disabled = !canStart;
+    if (startBtn) {
+      startBtn.disabled = !canStart;
+      startBtn.textContent = kanjiTest.generationMode === "ai"
+        ? "✨ Tạo đề AI & Bắt đầu kiểm tra"
+        : "▶ Bắt đầu kiểm tra Kanji";
+    }
   }
 
   function renderCustomKanjiPicker() {
@@ -1758,24 +1781,38 @@
     const level = overrideConfig?.level || kanjiTest.level;
     const questionCount = overrideConfig?.questionCount || kanjiTest.questionCount;
     const readingScope = overrideConfig?.readingScope || kanjiTest.readingScope;
+    const generationMode = overrideConfig?.generationMode || kanjiTest.generationMode || "bank";
 
     const btn = $("#kanji-test-start-btn");
-    await withButtonLoading(btn, "Đang tạo đề kiểm tra…", async () => {
+    const loadingText = generationMode === "ai" ? "✨ AI đang tạo câu hỏi Kanji…" : "Đang tạo đề kiểm tra…";
+    await withButtonLoading(btn, loadingText, async () => {
       try {
         const res = await api("/api/kanji/test/generate", {
           method: "POST",
+          timeoutMs: generationMode === "ai" ? 45000 : 12000,
           body: JSON.stringify({
             source,
             kanjiList: customList,
             level,
             questionCount,
-            readingScope
+            readingScope,
+            generationMode
           })
         });
         const questions = Array.isArray(res?.questions) ? res.questions : [];
         if (!questions.length) {
           toast("Không tạo được câu hỏi phù hợp. Hãy thử đổi nguồn Kanji.", "error");
           return;
+        }
+        if (generationMode === "ai" && Number(res?.aiGeneratedCount) > 0) {
+          const fbCount = Number(res?.bankFallbackCount) || 0;
+          toast(
+            fbCount > 0
+              ? `✨ AI đã tạo ${res.aiGeneratedCount} câu mới (${fbCount} câu bổ sung từ kho chuẩn).`
+              : `✨ AI đã tạo ${res.aiGeneratedCount} câu hỏi Kanji mới!`,
+            "success",
+            2800
+          );
         }
         kanjiTest.questions = questions;
         kanjiTest.retryQueue = [];
@@ -1901,6 +1938,10 @@
     if (typeBadge) {
       typeBadge.textContent = q.readingTypeLabel || "Cách đọc Kanji";
       typeBadge.className = `kt-reading-type-badge is-${q.readingType || "on"}`;
+    }
+    const aiBadge = $("#kt-ai-badge");
+    if (aiBadge) {
+      aiBadge.hidden = q.generatedBy !== "ai";
     }
     if ($("#kt-focus-kanji")) $("#kt-focus-kanji").textContent = q.kanji;
     const lvEl = $("#kt-focus-level");
@@ -2236,15 +2277,55 @@
     if (prevItem?.k && prevItem.k !== nextItem?.k) prefetchKanjiAssets(prevItem.k);
   }
 
+  function ensureKanjiDetailPanel() {
+    let panel = $("#kanji-detail-panel");
+    if (panel) return panel;
+    const legacyModal = $("#kanji-detail-modal");
+    if (legacyModal) {
+      legacyModal.id = "kanji-detail-panel";
+      legacyModal.className = "kanji-inline-detail";
+      legacyModal.removeAttribute("role");
+      const closeBtn = $("#kanji-detail-close");
+      if (closeBtn) {
+        closeBtn.className = "button button-outline button-small";
+        closeBtn.textContent = "← Quay lại danh sách Kanji";
+      }
+      return legacyModal;
+    }
+    return null;
+  }
+
   async function openKanjiDetail(ch) {
     const kanji = String(ch || "").trim();
     if (!kanji) return;
+    let panel = ensureKanjiDetailPanel();
+    if (!panel) {
+      try {
+        const res = await fetch(`/pages/kanji.html?v=latest-${Date.now()}`, { credentials: "same-origin", cache: "no-store" });
+        if (res.ok) {
+          const tpl = document.createElement("template");
+          tpl.innerHTML = await res.text();
+          const fetchedPanel = tpl.content.querySelector("#kanji-detail-panel");
+          const kanjiView = $("#view-kanji");
+          if (fetchedPanel && kanjiView) {
+            kanjiView.appendChild(fetchedPanel);
+            panel = fetchedPanel;
+          }
+        }
+      } catch { /* ignore */ }
+    }
+    if (!panel) return;
+    if (!kanjiState.detailChar) {
+      kanjiState.prevScrollTop = window.scrollY || document.documentElement.scrollTop || 0;
+    }
     kanjiState.detailChar = kanji;
-
-    const modal = $("#kanji-detail-modal");
-    if (!modal) return;
-    modal.hidden = false;
-    window.kotobaScrollLock?.lock("kanji-detail");
+    renderKanjiWorkspace();
+    syncKanjiCompoundBookSelect();
+    if (typeof window.scrollInstantTo === "function") {
+      window.scrollInstantTo(0);
+    } else {
+      panel.scrollIntoView({ behavior: "auto", block: "start" });
+    }
 
     setPracticeMode(false);
     clearPracticeCanvas();
@@ -2321,13 +2402,25 @@
     setTimeout(() => prefetchNeighborKanji(kanji), 120);
   }
 
-  function closeKanjiDetail() {
+  function closeKanjiDetail({ restoreScroll = true } = {}) {
     stopStrokeAnimation();
     setPracticeMode(false);
-    const modal = $("#kanji-detail-modal");
-    if (modal) modal.hidden = true;
+    const wasOpen = Boolean(kanjiState.detailChar);
+    kanjiState.detailChar = "";
+    const panel = $("#kanji-detail-panel");
+    if (panel) panel.hidden = true;
     document.body.classList.remove("kanji-modal-open");
     window.kotobaScrollLock?.unlock("kanji-detail");
+    if (wasOpen) {
+      renderKanjiWorkspace();
+      if (restoreScroll && typeof kanjiState.prevScrollTop === "number") {
+        const y = kanjiState.prevScrollTop;
+        requestAnimationFrame(() => {
+          if (typeof window.scrollInstantTo === "function") window.scrollInstantTo(y);
+          else window.scrollTo(0, y);
+        });
+      }
+    }
   }
 
   function navigateKanjiDetail(delta) {
@@ -2346,6 +2439,9 @@
     const disable = idx < 0 || list.length < 2;
     if ($("#kanji-detail-prev")) $("#kanji-detail-prev").disabled = disable;
     if ($("#kanji-detail-next")) $("#kanji-detail-next").disabled = disable;
+    if ($("#kanji-detail-pos")) {
+      $("#kanji-detail-pos").textContent = idx >= 0 ? `${idx + 1} / ${list.length}` : `— / ${list.length}`;
+    }
   }
 
   function paintDetailHeader(detail) {
@@ -2529,6 +2625,33 @@
     }).join("");
   }
 
+  function syncKanjiCompoundBookSelect() {
+    const sel = $("#kanji-compound-book-select");
+    if (!sel) return;
+    const counts = new Map();
+    (state.vocabularyBooks || []).forEach((b) => {
+      const name = String(b?.name || "").trim();
+      if (name) counts.set(name, Number(b.entryCount) || 0);
+    });
+    (state.vocabulary || []).forEach((e) => {
+      const name = String(e?.setName || "Từ vựng của tôi").trim() || "Từ vựng của tôi";
+      if (!counts.has(name)) counts.set(name, 1);
+    });
+    const books = [...counts.entries()];
+    const prev = sel.value;
+    if (books.length) {
+      sel.innerHTML = books.map(([name, cnt]) =>
+        `<option value="${escapeHtml(name)}">${escapeHtml(name)} (${cnt} từ)</option>`
+      ).join("");
+    } else {
+      sel.innerHTML = `<option value="Từ vựng Kanji">Từ vựng Kanji (Sổ mới)</option>`;
+    }
+    const target = [prev, state.deckFilter, state.studyBook, books[0]?.[0], "Từ vựng Kanji"]
+      .find((name) => name && [...sel.options].some((o) => o.value === name));
+    if (target) sel.value = target;
+  }
+  window.syncKanjiCompoundBookSelect = syncKanjiCompoundBookSelect;
+
   async function saveCompoundToVocabBook(idx, button) {
     if (!state.authenticated) {
       showAuth();
@@ -2538,7 +2661,7 @@
     const comp = detail?.compounds?.[idx];
     if (!comp) return;
 
-    const targetBook = state.deckFilter || state.studyBook || (state.vocabularyBooks?.[0]?.name) || "Từ vựng Kanji";
+    const targetBook = String($("#kanji-compound-book-select")?.value || state.deckFilter || state.studyBook || (state.vocabularyBooks?.[0]?.name) || "Từ vựng Kanji").trim();
     await withButtonLoading(button, "Đang lưu…", async () => {
       try {
         await api("/api/vocabulary", {
@@ -3456,6 +3579,12 @@
         renderKanjiTestSetup();
         return;
       }
+      const ktGenBtn = event.target.closest("[data-kt-gen]");
+      if (ktGenBtn) {
+        kanjiTest.generationMode = ktGenBtn.dataset.ktGen === "ai" ? "ai" : "bank";
+        renderKanjiTestSetup();
+        return;
+      }
       const ktToggleChar = event.target.closest("[data-kt-toggle-char]");
       if (ktToggleChar) {
         const ch = ktToggleChar.dataset.ktToggleChar;
@@ -3543,7 +3672,7 @@
         toast(next ? `✓ Đã đánh dấu thuộc “${kanjiState.detailChar}” (tô xanh trên lưới).` : `Đã chuyển “${kanjiState.detailChar}” về Chưa thuộc.`, "info", 2000);
         return;
       }
-      if (event.target.closest("#kanji-detail-close") || event.target === $("#kanji-detail-modal")) {
+      if (event.target.closest("#kanji-detail-close")) {
         closeKanjiDetail();
         return;
       }
@@ -3600,8 +3729,10 @@
     });
 
     document.addEventListener("keydown", (event) => {
-      const modal = $("#kanji-detail-modal");
-      if (modal && !modal.hidden) {
+      const detailPanel = $("#kanji-detail-panel");
+      if (detailPanel && !detailPanel.hidden) {
+        const active = document.activeElement;
+        if (active && (["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName) || active.isContentEditable)) return;
         if (event.key === "Escape") closeKanjiDetail();
         else if (event.key === "ArrowLeft") { event.preventDefault(); navigateKanjiDetail(-1); }
         else if (event.key === "ArrowRight") { event.preventDefault(); navigateKanjiDetail(1); }

@@ -1,10 +1,17 @@
 package com.example.it_jp_interview_server;
 
-import com.example.it_jp_interview_server.model.AppUser;
-import com.example.it_jp_interview_server.repository.AppUserRepository;
-import com.example.it_jp_interview_server.service.AiAnalysisService;
-import com.example.it_jp_interview_server.service.NippoRuleService;
+import com.example.it_jp_interview_server.account.domain.AppUser;
+import com.example.it_jp_interview_server.account.persistence.AppUserRepository;
+import com.example.it_jp_interview_server.ai.service.AiAnalysisService;
+import com.example.it_jp_interview_server.career.service.NippoRuleService;
+import com.example.it_jp_interview_server.career.service.NippoService;
+
 import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -14,15 +21,6 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
-
-import java.net.InetSocketAddress;
-import java.nio.charset.StandardCharsets;
-import java.util.List;
-import java.util.Map;
-import java.util.concurrent.atomic.AtomicReference;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -31,6 +29,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -404,27 +404,27 @@ class NippoCohereRuleTests {
     void nippoComputesAchievementPercentFromGoalAndResultAndSupportsOptionalNextDayPlan() throws Exception {
         org.junit.jupiter.api.Assertions.assertEquals(
                 "80%",
-                com.example.it_jp_interview_server.service.NippoService.computeAchievementProgress("", "12/15 câu")
+                com.example.it_jp_interview_server.career.service.NippoService.computeAchievementProgress("", "12/15 câu")
         );
         org.junit.jupiter.api.Assertions.assertEquals(
                 "",
-                com.example.it_jp_interview_server.service.NippoService.computeAchievementProgress("15 câu", "")
+                com.example.it_jp_interview_server.career.service.NippoService.computeAchievementProgress("15 câu", "")
         );
         org.junit.jupiter.api.Assertions.assertEquals(
                 "80%",
-                com.example.it_jp_interview_server.service.NippoService.computeAchievementProgress("15 câu", "12 câu")
+                com.example.it_jp_interview_server.career.service.NippoService.computeAchievementProgress("15 câu", "12 câu")
         );
         org.junit.jupiter.api.Assertions.assertEquals(
                 "100%",
-                com.example.it_jp_interview_server.service.NippoService.computeAchievementProgress("Hoàn thành giáo án", "Đã hoàn thành toàn bộ")
+                com.example.it_jp_interview_server.career.service.NippoService.computeAchievementProgress("Hoàn thành giáo án", "Đã hoàn thành toàn bộ")
         );
         org.junit.jupiter.api.Assertions.assertEquals(
                 "0%",
-                com.example.it_jp_interview_server.service.NippoService.computeAchievementProgress("10 bài", "Chưa làm")
+                com.example.it_jp_interview_server.career.service.NippoService.computeAchievementProgress("10 bài", "Chưa làm")
         );
         org.junit.jupiter.api.Assertions.assertEquals(
                 "",
-                com.example.it_jp_interview_server.service.NippoService.computeAchievementProgress("Họp đầu giờ", "Đã trao đổi")
+                com.example.it_jp_interview_server.career.service.NippoService.computeAchievementProgress("Họp đầu giờ", "Đã trao đổi")
         );
 
         String email = "nippo-auto-" + System.nanoTime() + "@example.com";

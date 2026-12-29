@@ -49,6 +49,7 @@ function resetRewardsUi() {
 
 function markRewardsDirty() {
   rewardState.dirty = true;
+  window.invalidateApiCache?.("rewards-summary", "dashboard");
 }
 window.markRewardsDirty = markRewardsDirty;
 
@@ -65,7 +66,13 @@ async function loadRewardsSummary(force = false) {
   setBoxLoading($("#rewards-catalog-grid"), true);
   rewardState.inFlight = (async () => {
     try {
-      const summary = await api("/api/rewards/summary", { background: true });
+      if (force || rewardState.dirty) window.invalidateApiCache?.("rewards-summary");
+      const summary = await api("/api/rewards/summary", {
+        background: true,
+        etagCacheKey: "rewards-summary",
+        persistCache: true,
+        ttlMs: 120_000
+      });
       rewardState.summary = summary;
       rewardState.dirty = false;
       syncPointsDisplays(summary);
@@ -280,6 +287,9 @@ function openRewardContentModal(kind) {
   const modal = $("#reward-content-modal");
   const body = $("#reward-modal-body");
   if (!modal || !body) return;
+  if (modal.parentElement !== document.body) {
+    document.body.appendChild(modal);
+  }
   if (kind === "guide") {
     body.innerHTML = `
       <p class="eyebrow">QUÀ TẶNG ĐÃ MỞ KHÓA</p>

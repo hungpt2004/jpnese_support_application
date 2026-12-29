@@ -1,54 +1,53 @@
 package com.example.it_jp_interview_server;
 
-import com.example.it_jp_interview_server.repository.AppUserRepository;
-import com.example.it_jp_interview_server.repository.AiChatMessageRepository;
-import com.example.it_jp_interview_server.repository.AiConversationRepository;
-import com.example.it_jp_interview_server.repository.LoginActivityRepository;
-import com.example.it_jp_interview_server.repository.VocabularyBookRepository;
-import com.example.it_jp_interview_server.repository.VocabularyEntryRepository;
-import com.example.it_jp_interview_server.repository.StudyRoomMemberRepository;
-import com.example.it_jp_interview_server.repository.StudyRoomRepository;
-import com.example.it_jp_interview_server.repository.UserNotificationRepository;
-import com.example.it_jp_interview_server.repository.CommunityCommentRepository;
-import com.example.it_jp_interview_server.repository.CommunityFollowRepository;
-import com.example.it_jp_interview_server.repository.CommunityPostReactionRepository;
-import com.example.it_jp_interview_server.repository.CommunityPostRepository;
-import com.example.it_jp_interview_server.repository.CommunitySavedPostRepository;
-import com.example.it_jp_interview_server.service.AiAnalysisService;
-import com.example.it_jp_interview_server.service.AiConversationService;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
+import com.example.it_jp_interview_server.account.persistence.AppUserRepository;
+import com.example.it_jp_interview_server.account.persistence.LoginActivityRepository;
+import com.example.it_jp_interview_server.ai.persistence.AiChatMessageRepository;
+import com.example.it_jp_interview_server.ai.persistence.AiConversationRepository;
+import com.example.it_jp_interview_server.ai.service.AiAnalysisService;
+import com.example.it_jp_interview_server.ai.service.AiConversationService;
+import com.example.it_jp_interview_server.community.persistence.CommunityCommentRepository;
+import com.example.it_jp_interview_server.community.persistence.CommunityFollowRepository;
+import com.example.it_jp_interview_server.community.persistence.CommunityPostReactionRepository;
+import com.example.it_jp_interview_server.community.persistence.CommunityPostRepository;
+import com.example.it_jp_interview_server.community.persistence.CommunitySavedPostRepository;
+import com.example.it_jp_interview_server.gamification.persistence.UserNotificationRepository;
+import com.example.it_jp_interview_server.study.persistence.StudyRoomMemberRepository;
+import com.example.it_jp_interview_server.study.persistence.StudyRoomRepository;
+import com.example.it_jp_interview_server.vocabulary.persistence.VocabularyBookRepository;
+import com.example.it_jp_interview_server.vocabulary.persistence.VocabularyEntryRepository;
+
 import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.mock.web.MockHttpSession;
-import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-
-import java.net.InetSocketAddress;
-import java.nio.charset.StandardCharsets;
-import java.sql.Connection;
-import javax.sql.DataSource;
-import java.util.List;
-import java.util.concurrent.atomic.AtomicReference;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest
 @AutoConfigureMockMvc

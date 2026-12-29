@@ -19,8 +19,8 @@
     .ui-spinner{display:inline-block;width:15px;height:15px;flex-shrink:0;border-radius:50%;border:2px solid rgba(30,58,95,.2);border-top-color:currentColor;border-right-color:currentColor;will-change:transform;transform:translateZ(0);animation:kotobaSpin .72s linear infinite!important;animation-iteration-count:infinite!important}
     .ui-spinner-lg{width:24px;height:24px;border-width:2.5px;color:#1e3a5f}
   </style>
-  <link rel="stylesheet" href="/styles.css?v=20261226-5">
-  <link rel="stylesheet" href="/css/enhancements.css?v=20261226-8">
+  <link rel="stylesheet" href="/styles.css?v=20261229-1">
+  <link rel="stylesheet" href="/css/enhancements.css?v=20261230-1">
   <link rel="stylesheet" href="/modules/grammar/grammar.css?v=20261226-8">
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
@@ -38,10 +38,13 @@
   <div class="app-shell" hidden>
     <div class="sidebar-backdrop" id="sidebar-backdrop" hidden></div>
     <aside class="sidebar" id="app-sidebar">
-      <a class="brand" href="#" aria-label="Kotoba trang chủ">
-        <span class="brand-mark">言</span>
-        <span><strong>kotoba</strong><small>JAPANESE FOR EVERYONE</small></span>
-      </a>
+      <div class="sidebar-top-row">
+        <a class="brand" href="#" aria-label="Kotoba trang chủ">
+          <span class="brand-mark">言</span>
+          <span><strong>kotoba</strong><small>JAPANESE FOR EVERYONE</small></span>
+        </a>
+        <button type="button" class="sidebar-collapse-btn" id="sidebar-collapse-btn" aria-label="Thu gọn thanh bên" title="Thu gọn thanh bên">«</button>
+      </div>
       <div class="side-label">KHÔNG GIAN HỌC</div>
       <nav class="main-nav" aria-label="Điều hướng chính">
         <button class="nav-link active" data-view="home"><span>総</span> Tổng quan</button>
@@ -113,6 +116,7 @@
       <header class="topbar">
         <div class="topbar-left">
           <button type="button" class="mobile-nav-toggle" id="mobile-nav-toggle" aria-label="Mở menu điều hướng" aria-controls="app-sidebar" aria-expanded="false">☰</button>
+          <button type="button" class="desktop-sidebar-toggle" id="desktop-sidebar-toggle" aria-label="Thu gọn / mở rộng thanh bên" aria-controls="app-sidebar" aria-expanded="true" title="Thu gọn / mở rộng thanh bên">☰</button>
           <div class="breadcrumb"><span>Không gian học</span><span class="crumb-sep">/</span><strong id="breadcrumb-current">Tổng quan</strong></div>
         </div>
         <div class="topbar-actions">
@@ -157,26 +161,28 @@
 
   <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" defer></script>
   <script src="/js/realtime-client.js?v=20261226-1" defer></script>
-  <script src="/js/app-core.js?v=20261226-9" defer></script>
-  <script src="/js/celebrations.js?v=20261226-1" defer></script>
+  <script src="/js/app-core.js?v=20261230-1" defer></script>
+  <script src="/js/celebrations.js?v=20261229-1" defer></script>
   <script src="/js/notifications.js?v=20261226-1" defer></script>
-  <script src="/js/vocabulary.js?v=20261226-1" defer></script>
-  <script src="/js/kanji.js?v=20261226-1" defer></script>
+  <script src="/js/focus-quiz.js?v=20261230-1" defer></script>
+  <script src="/js/vocabulary.js?v=20261230-1" defer></script>
+  <script src="/js/kanji.js?v=20261229-4" defer></script>
   <script src="/js/grammar.js?v=20261226-11" defer></script>
-  <script src="/js/jlpt-mock.js?v=20261226-4" defer></script>
-  <script src="/js/quizlet-anki-studio.js?v=20261226-6" defer></script>
-  <script src="/js/rewards.js?v=20261226-1" defer></script>
-  <script src="/js/rank-profile.js?v=20261226-1" defer></script>
-  <script src="/js/vocab-games.js?v=20261226-1" defer></script>
+  <script src="/js/jlpt-mock.js?v=20261229-6" defer></script>
+  <script src="/js/quizlet-anki-studio.js?v=20261230-1" defer></script>
+  <script src="/js/rewards.js?v=20261229-6" defer></script>
+  <script src="/js/rank-profile.js?v=20261229-1" defer></script>
+  <script src="/js/mojipittan.js?v=20261229-5" defer></script>
+  <script src="/js/vocab-games.js?v=20261229-1" defer></script>
   <script src="/js/community-books.js?v=20261226-1" defer></script>
-  <script src="/js/community.js?v=20261226-1" defer></script>
+  <script src="/js/community.js?v=20261229-6" defer></script>
   <script src="/js/dictionary.js?v=20261226-1" defer></script>
-  <script src="/js/ai-tutor.js?v=20261226-1" defer></script>
+  <script src="/js/ai-tutor.js?v=20261229-1" defer></script>
   <script src="/js/ai-conversations.js?v=20261226-1" defer></script>
   <script src="/js/study-rooms.js?v=20261226-1" defer></script>
   <script src="/js/kaiwa.js?v=20261226-1" defer></script>
   <script src="/js/mail-composer.js?v=20261226-1" defer></script>
-  <script src="/js/nippo.js?v=20261226-1" defer></script>
+  <script src="/js/nippo.js?v=20261229-6" defer></script>
   <script src="/js/translation.js?v=20261226-1" defer></script>
   <script src="/js/interview.js?v=20261226-1" defer></script>
   <script src="/js/profile-auth.js?v=20261226-1" defer></script>

@@ -1,26 +1,14 @@
 package com.example.it_jp_interview_server;
 
-import com.example.it_jp_interview_server.model.DictionaryCacheEntry;
-import com.example.it_jp_interview_server.model.ExternalSyncState;
-import com.example.it_jp_interview_server.repository.DictionaryCacheEntryRepository;
-import com.example.it_jp_interview_server.repository.ExternalSyncStateRepository;
-import com.example.it_jp_interview_server.service.AiAnalysisService;
-import com.example.it_jp_interview_server.service.DictionarySyncService;
-import com.example.it_jp_interview_server.service.ExternalHttpFetchService;
-import com.sun.net.httpserver.HttpServer;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.http.HttpHeaders;
-import org.springframework.mock.web.MockHttpSession;
-import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.MvcResult;
-import tools.jackson.databind.ObjectMapper;
+import com.example.it_jp_interview_server.ai.service.AiAnalysisService;
+import com.example.it_jp_interview_server.vocabulary.domain.DictionaryCacheEntry;
+import com.example.it_jp_interview_server.vocabulary.domain.ExternalSyncState;
+import com.example.it_jp_interview_server.vocabulary.persistence.DictionaryCacheEntryRepository;
+import com.example.it_jp_interview_server.vocabulary.persistence.ExternalSyncStateRepository;
+import com.example.it_jp_interview_server.vocabulary.service.DictionarySyncService;
+import com.example.it_jp_interview_server.vocabulary.service.ExternalHttpFetchService;
 
+import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -34,7 +22,17 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
-
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpHeaders;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -46,6 +44,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest
 @AutoConfigureMockMvc

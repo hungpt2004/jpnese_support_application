@@ -1,14 +1,13 @@
 package com.example.it_jp_interview_server;
 
-import com.example.it_jp_interview_server.exception.ApiException;
-import com.example.it_jp_interview_server.service.CloudinaryUploadService;
-import org.junit.jupiter.api.Test;
+import com.example.it_jp_interview_server.community.service.CloudinaryUploadService;
+import com.example.it_jp_interview_server.shared.exception.ApiException;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.Map;
-
+import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;

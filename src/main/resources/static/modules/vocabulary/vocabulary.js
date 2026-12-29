@@ -65,7 +65,7 @@ function setActiveVocabBook(bookName, { persist = true, rerender = true } = {}) 
 
 window.kotobaSetActiveVocabBook = setActiveVocabBook;
 
-async function loadVocabulary(force = false) {
+async function loadVocabulary(force = false, opts = {}) {
   if (!state.authenticated) return;
   if (!force && _vocabLoaded && fcProgress.loadedFromServer) {
     const listEl = $("#vocab-list");
@@ -77,17 +77,23 @@ async function loadVocabulary(force = false) {
   }
   if (_vocabInFlight) return _vocabInFlight;
 
+  const isBg = Boolean(opts?.background);
   _vocabInFlight = (async () => {
     const listEl = $("#vocab-list");
-    const showInline = !state.vocabulary.length && listEl;
+    const showInline = !isBg && !state.vocabulary.length && listEl;
     if (showInline) listEl.innerHTML = inlineLoadingMarkup("Đang tải danh sách từ vựng…");
-    setBoxLoading(listEl, !showInline);
-    setBoxLoading($("#my-books-list"), true);
+    if (!isBg) {
+      setBoxLoading(listEl, !showInline);
+      setBoxLoading($("#my-books-list"), true);
+    }
+    if (force) {
+      window.invalidateApiCache?.("vocab-list", "vocab-books", "fc-progress");
+    }
     try {
       const [entries, books, progressRes] = await Promise.all([
-        api("/api/vocabulary", { etagCacheKey: "vocab-list" }),
-        api("/api/vocabulary/books"),
-        api("/api/vocabulary/flashcard-progress", { background: true }).catch(() => null)
+        api("/api/vocabulary", { etagCacheKey: "vocab-list", persistCache: true, ttlMs: 120_000, background: isBg, timeoutMs: 4000 }),
+        api("/api/vocabulary/books", { etagCacheKey: "vocab-books", persistCache: true, ttlMs: 120_000, background: isBg, timeoutMs: 4000 }),
+        api("/api/vocabulary/flashcard-progress", { etagCacheKey: "fc-progress", persistCache: true, ttlMs: 120_000, background: true, timeoutMs: 4000 }).catch(() => null)
       ]);
       state.vocabulary = entries;
       state.vocabularyBooks = books;
@@ -114,10 +120,12 @@ async function loadVocabulary(force = false) {
         window.renderQuizletAnkiStudio();
       }
     } catch (error) {
-      toast(error.message, "error");
+      if (!isBg) toast(error.message, "error");
     } finally {
-      setBoxLoading(listEl, false);
-      setBoxLoading($("#my-books-list"), false);
+      if (!isBg) {
+        setBoxLoading(listEl, false);
+        setBoxLoading($("#my-books-list"), false);
+      }
       _vocabInFlight = null;
     }
   })();
@@ -304,8 +312,26 @@ function renderVocabularyPagination(pageCount) {
   }));
 }
 
+function getMergedPersonalBooks() {
+  const counts = new Map();
+  (state.vocabularyBooks || []).forEach((book) => {
+    const name = String(book?.name || "").trim();
+    if (!name) return;
+    counts.set(name, Number(book.entryCount) || 0);
+  });
+  const liveCounts = new Map();
+  (state.vocabulary || []).forEach((entry) => {
+    const name = String(entry?.setName || "Từ vựng của tôi").trim() || "Từ vựng của tôi";
+    liveCounts.set(name, (liveCounts.get(name) || 0) + 1);
+  });
+  liveCounts.forEach((cnt, name) => {
+    if (!counts.has(name)) counts.set(name, cnt);
+  });
+  return [...counts.entries()].map(([name, entryCount]) => ({ name, entryCount }));
+}
+
 function renderBookSelectors() {
-  const books = state.vocabularyBooks;
+  const books = getMergedPersonalBooks();
   const selectOptions = books.map((book) => `<option value="${escapeHtml(book.name)}">${escapeHtml(book.name)} (${book.entryCount})</option>`).join("");
 
   ["manual", "file", "ai"].forEach((mode) => {
@@ -336,8 +362,8 @@ function renderBookSelectors() {
     }
   });
 
-  const studySelectOptions = books.map((book) => `<option value="${escapeHtml(book.name)}">${escapeHtml(book.name)}</option>`).join("");
-  const studyOptions = `<option value="">Chọn sổ từ để ôn tập</option>${studySelectOptions}`;
+  const studySelectOptions = books.map((book) => `<option value="${escapeHtml(book.name)}">${escapeHtml(book.name)} (${book.entryCount} từ)</option>`).join("");
+  const studyOptions = `<option value="">Chọn sổ từ cá nhân (${books.length} sổ)</option>${studySelectOptions}`;
   ["#flashcard-book-select", "#quiz-book-select"].forEach((selector) => {
     const studySelect = $(selector);
     if (!studySelect) return;
@@ -356,6 +382,9 @@ function renderBookSelectors() {
     selectionBook.innerHTML = studySelectOptions || `<option value="Từ vựng của tôi">Từ vựng của tôi</option>`;
     if ([...selectionBook.options].some((option) => option.value === previousValue)) selectionBook.value = previousValue;
   }
+
+  window.syncMojipittanBooks?.();
+  window.syncKanjiCompoundBookSelect?.();
 }
 
 function setBookTargetMode(addMode, targetMode) {
@@ -549,7 +578,16 @@ async function deleteVocabularyBook(event) {
   const button = event.target.closest("[data-book-delete]");
   if (!button) return;
   const book = state.vocabularyBooks.find((item) => String(item.id) === button.dataset.bookDelete);
-  if (!book || !confirm(`Xóa sổ "${book.name}" và toàn bộ từ vựng trong sổ này?`)) return;
+  if (!book) return;
+  const ok = await window.kotobaConfirm({
+    eyebrow: "XÁC NHẬN XÓA SỔ TỪ",
+    title: `Xóa sổ “${book.name}”?`,
+    message: "Toàn bộ từ vựng trong sổ này sẽ bị xóa vĩnh viễn và không thể khôi phục.",
+    confirmText: "Xóa sổ từ",
+    cancelText: "Giữ lại",
+    tone: "danger"
+  });
+  if (!ok) return;
   await withButtonLoading(button, "", async () => {
     try {
       await api(`/api/vocabulary/books/${encodeURIComponent(book.id)}`, { method: "DELETE" });
@@ -641,7 +679,15 @@ async function saveVocabulary(event) {
 }
 
 async function deleteVocabulary(id, triggerBtn = null) {
-  if (!confirm("Xóa từ vựng này khỏi sổ của bạn?")) return;
+  const ok = await window.kotobaConfirm({
+    eyebrow: "XÁC NHẬN XÓA TỪ VỰNG",
+    title: "Xóa từ vựng này?",
+    message: "Từ này sẽ bị xóa khỏi sổ từ cá nhân của bạn.",
+    confirmText: "Xóa từ",
+    cancelText: "Hủy",
+    tone: "danger"
+  });
+  if (!ok) return;
   await withButtonLoading(triggerBtn, "", async () => {
     toast("Đang xóa từ vựng…", "info", 0);
     try {
@@ -1420,6 +1466,8 @@ function bindVocabularyWorkspaceExtras() {
   document.addEventListener("click", (event) => {
     if (event.target.closest("#card-flip-btn")) {
       toggleFlashcardFlip();
+    } else if (event.target.closest("#fc-checkpoint-pill") || event.target.closest("#fc-checkpoint-tail-btn")) {
+      fcCheckpoint.launchQuiz();
     } else if (event.target.closest("#card-undo-btn")) {
       undoLastFlashcardSwipe();
     } else if (event.target.closest("#card-shuffle-btn")) {
@@ -1496,6 +1544,8 @@ function bindVocabularyWorkspaceExtras() {
     const vocabView = $("#view-vocabulary");
     if (!vocabView?.classList.contains("active") || state.vocabTab !== "cards") return;
     if ($("#auth-modal") && !$("#auth-modal").hidden) return;
+    if ($("#kotoba-dialog-modal") && !$("#kotoba-dialog-modal").hidden) return;
+    if (window.kotobaFocusQuiz?.isOpen?.()) return;
     if ($("#vocab-book-edit-modal") && !$("#vocab-book-edit-modal").hidden) return;
     if ($("#vocab-entry-edit-modal") && !$("#vocab-entry-edit-modal").hidden) return;
     const active = document.activeElement;
@@ -2365,6 +2415,14 @@ function commitFlashcardSwipe(masteryStatus) {
   bumpCounterPill(targetStatus);
   syncFlashcardUndoButton();
 
+  let triggeredCheckpoint = false;
+  if (targetStatus === "MASTERED") {
+    triggeredCheckpoint = fcCheckpoint.recordMastered(entry.id);
+  } else {
+    fcCheckpoint.removeEntry(entry.id);
+  }
+  fcCheckpoint.renderPill();
+
   // Persist target next card IMMEDIATELY before the 280ms swipe animation so closing tab never loses progress!
   const willComplete = idx + 1 >= entries.length;
   const nextIdx = willComplete ? entries.length : idx + 1;
@@ -2403,17 +2461,236 @@ function commitFlashcardSwipe(masteryStatus) {
       setTimeout(() => card.classList.remove("is-entering"), 300);
     }
     fcSwipe.animating = false;
+    if (triggeredCheckpoint) {
+      fcCheckpoint.launchQuiz();
+    }
   }, 280);
 }
+
+/* =====================================================================
+   CUMULATIVE 10-WORD FLASHCARD CHECKPOINT ENGINE (10 -> 20 -> 30 -> ...)
+   ===================================================================== */
+const FC_CHECKPOINT_BATCH_SIZE = 10;
+const FC_CHECKPOINT_STORAGE_PREFIX = "kotoba_fc_checkpoint_v1:";
+
+const fcCheckpoint = {
+  getStorageKey() {
+    const identity = String(state.email || state.name || "guest").trim().toLowerCase() || "guest";
+    return `${FC_CHECKPOINT_STORAGE_PREFIX}${identity}`;
+  },
+  readMap() {
+    try {
+      const raw = localStorage.getItem(this.getStorageKey());
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  },
+  writeMap(map) {
+    try {
+      localStorage.setItem(this.getStorageKey(), JSON.stringify(map || {}));
+    } catch { /* ignore */ }
+  },
+  getBookState(bookKey = getFcBookKey()) {
+    const map = this.readMap();
+    const raw = map[bookKey] || {};
+    const roundCount = Math.max(0, Number(raw.roundCount) || 0);
+    const pendingNewIds = Array.isArray(raw.pendingNewIds) ? [...new Set(raw.pendingNewIds.map(String))] : [];
+    const confirmedIds = Array.isArray(raw.confirmedIds) ? [...new Set(raw.confirmedIds.map(String))] : [];
+    return { roundCount, pendingNewIds, confirmedIds };
+  },
+  saveBookState(bookState, bookKey = getFcBookKey()) {
+    const map = this.readMap();
+    map[bookKey] = {
+      roundCount: Math.max(0, Number(bookState?.roundCount) || 0),
+      pendingNewIds: Array.isArray(bookState?.pendingNewIds) ? [...new Set(bookState.pendingNewIds.map(String))] : [],
+      confirmedIds: Array.isArray(bookState?.confirmedIds) ? [...new Set(bookState.confirmedIds.map(String))] : []
+    };
+    this.writeMap(map);
+  },
+  recordMastered(entryId) {
+    const sid = String(entryId);
+    const st = this.getBookState();
+    if (!st.confirmedIds.includes(sid) && !st.pendingNewIds.includes(sid)) {
+      st.pendingNewIds.push(sid);
+      this.saveBookState(st);
+    }
+    return st.pendingNewIds.length >= FC_CHECKPOINT_BATCH_SIZE;
+  },
+  removeEntry(entryId) {
+    const sid = String(entryId);
+    const st = this.getBookState();
+    st.pendingNewIds = st.pendingNewIds.filter((id) => id !== sid);
+    st.confirmedIds = st.confirmedIds.filter((id) => id !== sid);
+    this.saveBookState(st);
+  },
+  getValidBookPool(bookState = this.getBookState()) {
+    const base = studyVocabulary();
+    const byId = new Map(base.map((e) => [String(e.id), e]));
+    const newEntries = [];
+    const prevEntries = [];
+    const seen = new Set();
+
+    bookState.pendingNewIds.forEach((id) => {
+      const e = byId.get(id);
+      if (e && !seen.has(id)) {
+        seen.add(id);
+        newEntries.push(e);
+      }
+    });
+    bookState.confirmedIds.forEach((id) => {
+      const e = byId.get(id);
+      if (e && !seen.has(id) && (e.masteryStatus || "UNLEARNED").toUpperCase() === "MASTERED") {
+        seen.add(id);
+        prevEntries.push(e);
+      }
+    });
+    return { newEntries, prevEntries, cumulative: [...newEntries, ...prevEntries] };
+  },
+  renderPill() {
+    const pill = $("#fc-checkpoint-pill");
+    const st = this.getBookState();
+    const { newEntries, prevEntries, cumulative } = this.getValidBookPool(st);
+    const pendingCount = newEntries.length;
+    const prevCount = prevEntries.length;
+    if (pill) {
+      if (!studyVocabulary().length) {
+        pill.hidden = true;
+      } else {
+        pill.hidden = false;
+        const roundNo = st.roundCount + 1;
+        pill.textContent = prevCount > 0
+          ? `🎯 Kiểm tra lần ${roundNo}: ${pendingCount}/${FC_CHECKPOINT_BATCH_SIZE} mới (+${prevCount} cũ)`
+          : `🎯 Kiểm tra lần ${roundNo}: ${pendingCount}/${FC_CHECKPOINT_BATCH_SIZE} từ thuộc`;
+        pill.disabled = cumulative.length === 0;
+        pill.classList.toggle("is-ready", pendingCount >= FC_CHECKPOINT_BATCH_SIZE);
+      }
+    }
+    const tailBtn = $("#fc-checkpoint-tail-btn");
+    if (tailBtn) {
+      tailBtn.hidden = cumulative.length < 2;
+      tailBtn.textContent = `🎯 Kiểm tra cộng dồn ${cumulative.length} từ ngay`;
+    }
+  },
+  launchQuiz({ onlyEntries = null, isRetry = false } = {}) {
+    if (!window.kotobaFocusQuiz || typeof window.kotobaFocusQuiz.open !== "function") return;
+    const bookKey = getFcBookKey();
+    const bookName = state.studyBook || "Sổ từ của bạn";
+    const basePool = studyVocabulary();
+    const allVocabPool = basePool.length >= 4 ? basePool : state.vocabulary;
+    const st = this.getBookState(bookKey);
+    const { cumulative } = this.getValidBookPool(st);
+    const targetEntries = Array.isArray(onlyEntries) && onlyEntries.length
+      ? onlyEntries
+      : cumulative;
+    if (!targetEntries.length) {
+      toast("Hãy vuốt ✓ Thuộc ít nhất vài từ trước khi kiểm tra cộng dồn.", "info");
+      return;
+    }
+
+    const quizEntries = shuffled([...targetEntries]);
+    const roundNo = st.roundCount + 1;
+    const title = isRetry
+      ? `Ôn lại ${quizEntries.length} từ chưa nhớ · ${bookName}`
+      : `Kiểm tra cộng dồn Lần ${roundNo} · ${bookName}`;
+
+    window.kotobaFocusQuiz.open({
+      title,
+      bookName,
+      mode: isRetry ? "retry" : "checkpoint",
+      entries: quizEntries,
+      pool: allVocabPool,
+      onAnswer: ({ entry, isCorrect }) => {
+        if (!entry) return;
+        const sid = String(entry.id);
+        const curState = this.getBookState(bookKey);
+        if (isCorrect) {
+          const prevStatus = (entry.masteryStatus || "UNLEARNED").toUpperCase();
+          entry.masteryStatus = "MASTERED";
+          if (prevStatus !== "MASTERED") {
+            persistMasteryOptimistic(entry.id, "MASTERED", prevStatus);
+          }
+          if (!curState.confirmedIds.includes(sid)) curState.confirmedIds.push(sid);
+          curState.pendingNewIds = curState.pendingNewIds.filter((id) => id !== sid);
+          this.saveBookState(curState, bookKey);
+        } else {
+          // Rule: if user fails checkpoint, revert word back to UNLEARNED!
+          const prevStatus = (entry.masteryStatus || "UNLEARNED").toUpperCase();
+          entry.masteryStatus = "UNLEARNED";
+          if (prevStatus !== "UNLEARNED") {
+            persistMasteryOptimistic(entry.id, "UNLEARNED", prevStatus);
+          }
+          curState.confirmedIds = curState.confirmedIds.filter((id) => id !== sid);
+          curState.pendingNewIds = curState.pendingNewIds.filter((id) => id !== sid);
+          this.saveBookState(curState, bookKey);
+        }
+        renderFlashcard();
+        this.renderPill();
+      },
+      onComplete: ({ questions, answers }) => {
+        if (!isRetry) {
+          const finalState = this.getBookState(bookKey);
+          const testedIds = new Set(questions.map((q) => String(q.entry?.id)));
+          finalState.roundCount = finalState.roundCount + 1;
+          finalState.pendingNewIds = finalState.pendingNewIds.filter((id) => !testedIds.has(id));
+          questions.forEach((q) => {
+            const sid = String(q.entry?.id);
+            const ok = Boolean(answers[q.id]?.correct);
+            if (ok && !finalState.confirmedIds.includes(sid)) {
+              finalState.confirmedIds.push(sid);
+            }
+          });
+          this.saveBookState(finalState, bookKey);
+        }
+        renderFlashcard();
+        this.renderPill();
+        renderVocabularyBooks();
+      },
+      onRetryWrong: (wrongEntries) => {
+        this.launchQuiz({ onlyEntries: wrongEntries, isRetry: true });
+      },
+      onContinueStudy: () => {
+        renderFlashcard();
+        this.renderPill();
+      },
+      onReviewUnlearned: () => {
+        startFlashcardWeakRound();
+      },
+      getBookStats: () => {
+        const all = studyVocabulary();
+        const mStats = computeMasteryStats(all);
+        const cur = this.getBookState(bookKey);
+        const knownOrReviewed = new Set([...cur.confirmedIds, ...cur.pendingNewIds]);
+        const unseen = all.filter((e) =>
+          (e.masteryStatus || "UNLEARNED").toUpperCase() !== "MASTERED"
+          && !knownOrReviewed.has(String(e.id))
+          && !fcSwipe.history.some((h) => String(h.entryId) === String(e.id))
+        ).length;
+        return {
+          total: mStats.total,
+          mastered: mStats.mastered,
+          unlearned: Math.max(0, mStats.unlearned),
+          unseen: Math.min(mStats.unlearned, unseen)
+        };
+      }
+    });
+  }
+};
+
+window.kotobaLaunchCheckpointQuiz = () => fcCheckpoint.launchQuiz();
 
 function bumpCounterPill(status) {
   const cls = status === "MASTERED" ? ".fc-counter.is-mastered" : status === "PARTIAL" ? ".fc-counter.is-partial" : ".fc-counter.is-unlearned";
   const el = document.querySelector(cls);
   if (!el) return;
   el.classList.remove("is-bump");
-  void el.offsetWidth;
-  el.classList.add("is-bump");
-  setTimeout(() => el.classList.remove("is-bump"), 220);
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      el.classList.add("is-bump");
+      setTimeout(() => el.classList.remove("is-bump"), 220);
+    });
+  });
 }
 
 async function persistMasteryOptimistic(entryId, newStatus, rollbackStatus) {
@@ -2459,6 +2736,9 @@ function undoLastFlashcardSwipe() {
   const entry = state.vocabulary.find((item) => String(item.id) === String(last.entryId));
   if (entry) {
     entry.masteryStatus = last.prevStatus;
+    if (last.newStatus === "MASTERED" && last.prevStatus !== "MASTERED") {
+      fcCheckpoint.removeEntry(entry.id);
+    }
     persistMasteryOptimistic(entry.id, last.prevStatus, last.newStatus);
   }
   fcSwipe.roundCompleted = false;
@@ -2601,6 +2881,14 @@ function commitFlashcardAnkiRate(rating) {
   bumpCounterPill(targetStatus);
   syncFlashcardUndoButton();
 
+  let triggeredCheckpoint = false;
+  if (targetStatus === "MASTERED") {
+    triggeredCheckpoint = fcCheckpoint.recordMastered(entry.id);
+  } else {
+    fcCheckpoint.removeEntry(entry.id);
+  }
+  fcCheckpoint.renderPill();
+
   // Persist target next card IMMEDIATELY before the 280ms swipe animation
   const willComplete = idx + 1 >= entries.length;
   const nextIdx = willComplete ? entries.length : idx + 1;
@@ -2635,6 +2923,9 @@ function commitFlashcardAnkiRate(rating) {
       setTimeout(() => card.classList.remove("is-entering"), 300);
     }
     fcSwipe.animating = false;
+    if (triggeredCheckpoint) {
+      fcCheckpoint.launchQuiz();
+    }
   }, 280);
 }
 
@@ -2642,6 +2933,7 @@ function renderFlashcard() {
   bindFlashcardSwipeGesture();
   syncFlashcardUndoButton();
   applySavedVocabFlashcardIfNeeded();
+  fcCheckpoint.renderPill();
 
   const entries = getFlashcardDeck();
   const baseAll = studyVocabulary();

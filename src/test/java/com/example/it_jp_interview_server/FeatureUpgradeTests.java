@@ -1,23 +1,33 @@
 package com.example.it_jp_interview_server;
 
-import com.example.it_jp_interview_server.repository.AppUserRepository;
-import com.example.it_jp_interview_server.repository.InterviewPracticeRecordRepository;
-import com.example.it_jp_interview_server.repository.KaiwaBookingRepository;
-import com.example.it_jp_interview_server.repository.KaiwaRoomMemberRepository;
-import com.example.it_jp_interview_server.repository.KaiwaRoomRepository;
-import com.example.it_jp_interview_server.repository.NippoReportRepository;
-import com.example.it_jp_interview_server.repository.RewardPointEventRepository;
-import com.example.it_jp_interview_server.repository.RewardRedemptionRepository;
-import com.example.it_jp_interview_server.repository.StudyRoomMemberRepository;
-import com.example.it_jp_interview_server.repository.StudyRoomRepository;
-import com.example.it_jp_interview_server.repository.TranslationExerciseRepository;
-import com.example.it_jp_interview_server.repository.UserKaiwaWalletRepository;
-import com.example.it_jp_interview_server.repository.UserNotificationRepository;
-import com.example.it_jp_interview_server.repository.UserRewardWalletRepository;
-import com.example.it_jp_interview_server.repository.VocabularyEntryRepository;
-import com.example.it_jp_interview_server.service.AiAnalysisService;
-import com.example.it_jp_interview_server.service.OpenAiService;
+import com.example.it_jp_interview_server.account.persistence.AppUserRepository;
+import com.example.it_jp_interview_server.ai.service.AiAnalysisService;
+import com.example.it_jp_interview_server.ai.service.OpenAiService;
+import com.example.it_jp_interview_server.career.persistence.InterviewPracticeRecordRepository;
+import com.example.it_jp_interview_server.career.persistence.NippoReportRepository;
+import com.example.it_jp_interview_server.gamification.domain.UserRewardWallet;
+import com.example.it_jp_interview_server.gamification.persistence.RewardPointEventRepository;
+import com.example.it_jp_interview_server.gamification.persistence.RewardRedemptionRepository;
+import com.example.it_jp_interview_server.gamification.persistence.UserNotificationRepository;
+import com.example.it_jp_interview_server.gamification.persistence.UserRewardWalletRepository;
+import com.example.it_jp_interview_server.kaiwa.persistence.KaiwaBookingRepository;
+import com.example.it_jp_interview_server.kaiwa.persistence.KaiwaRoomMemberRepository;
+import com.example.it_jp_interview_server.kaiwa.persistence.KaiwaRoomRepository;
+import com.example.it_jp_interview_server.kaiwa.persistence.UserKaiwaWalletRepository;
+import com.example.it_jp_interview_server.study.persistence.StudyRoomMemberRepository;
+import com.example.it_jp_interview_server.study.persistence.StudyRoomRepository;
+import com.example.it_jp_interview_server.translation.persistence.TranslationExerciseRepository;
+import com.example.it_jp_interview_server.vocabulary.persistence.VocabularyEntryRepository;
+
 import com.sun.net.httpserver.HttpServer;
+import java.io.ByteArrayOutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,18 +37,6 @@ import org.springframework.mock.web.MockHttpSession;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
-
-import java.io.ByteArrayOutputStream;
-import java.net.InetSocketAddress;
-import java.nio.charset.StandardCharsets;
-import java.util.List;
-import java.util.Map;
-import java.util.concurrent.atomic.AtomicReference;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipOutputStream;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
@@ -49,6 +47,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -1100,7 +1100,7 @@ class FeatureUpgradeTests {
         // Verify steep thresholds: 500 XP unlocks Lv.2, 70000 XP unlocks Lv.10
         var user = appUserRepository.findByEmail("rank-hero@example.com").orElseThrow();
         var wallet = userRewardWalletRepository.findByUserId(user.getId())
-                .orElseGet(() -> new com.example.it_jp_interview_server.model.UserRewardWallet(user.getId()));
+                .orElseGet(() -> new com.example.it_jp_interview_server.gamification.domain.UserRewardWallet(user.getId()));
         wallet.addPoints(500, true);
         userRewardWalletRepository.save(wallet);
 

@@ -322,6 +322,15 @@
           </div>
         </div>
 
+        <div class="kt-setup-section">
+          <label class="kt-section-label">5. Nguồn tạo câu hỏi kiểm tra</label>
+          <div class="kt-chip-group" id="kt-gen-choices" role="radiogroup" aria-label="Nguồn tạo câu hỏi kiểm tra Kanji">
+            <button type="button" class="kt-opt-chip is-active" data-kt-gen="bank">📚 Kho câu chuẩn (Tức thì)</button>
+            <button type="button" class="kt-opt-chip" data-kt-gen="ai">✨ AI Gen đề mới (Ngữ cảnh thực tế · Bù N1)</button>
+          </div>
+          <p class="kt-gen-note" id="kt-gen-note">Kho chuẩn sử dụng 4.961 câu ví dụ sẵn có (mở bài ngay). Chế độ AI Gen tạo câu tiếng Nhật &amp; đáp án nhiễu hoàn toàn mới theo danh sách chữ đã chọn.</p>
+        </div>
+
         <div class="kt-setup-footer">
           <p class="kt-setup-hint" id="kt-setup-hint"></p>
           <button type="button" class="button button-primary kt-start-btn" id="kanji-test-start-btn">▶ Bắt đầu kiểm tra Kanji</button>
@@ -351,6 +360,7 @@
       <div class="kt-question-card">
         <div class="kt-question-meta">
           <span class="kt-reading-type-badge" id="kt-reading-type">Âm On (từ ghép)</span>
+          <span class="kt-ai-badge" id="kt-ai-badge" hidden>✨ AI Gen</span>
           <span class="kt-focus-kanji-pill">Kanji: <strong id="kt-focus-kanji" lang="ja">学</strong></span>
           <span class="kanji-lv-badge is-n5" id="kt-focus-level">N5</span>
         </div>
@@ -409,18 +419,21 @@
     </div>
   </div>
 
-  <!-- Kanji Detail Modal (Animated Stroke Order + On/Kun/Han-Viet + Compound Vocabulary) -->
-  <div class="modal-backdrop kanji-modal-backdrop" id="kanji-detail-modal" hidden>
-    <div class="kanji-detail-dialog" role="dialog" aria-modal="true" aria-labelledby="kanji-detail-title">
+  <!-- Inline Kanji Detail View (Matches Grammar inline detail, no clipped modal) -->
+  <div class="kanji-inline-detail" id="kanji-detail-panel" hidden aria-live="polite">
+    <div class="kanji-detail-dialog" aria-labelledby="kanji-detail-title">
       <div class="kanji-detail-topbar">
+        <button type="button" class="button button-outline button-small" id="kanji-detail-close">← Quay lại danh sách Kanji</button>
         <div class="kanji-detail-nav-group">
-          <button type="button" class="button button-outline button-small" id="kanji-detail-prev" title="Chữ Kanji trước">← Trước</button>
-          <button type="button" class="button button-outline button-small" id="kanji-detail-next" title="Chữ Kanji tiếp theo">Tiếp →</button>
           <span class="kanji-lv-badge" id="kanji-detail-level">JLPT N5</span>
           <span class="kanji-detail-stroke-pill" id="kanji-detail-strokes">8 nét</span>
           <button type="button" class="kanji-detail-mastery-btn" id="kanji-detail-mastery-btn" aria-pressed="false">○ Chưa thuộc</button>
+          <div class="kanji-inline-pager">
+            <button type="button" class="button button-outline button-small" id="kanji-detail-prev" title="Chữ Kanji trước">← Trước</button>
+            <span class="kanji-inline-pos" id="kanji-detail-pos">1 / 1</span>
+            <button type="button" class="button button-primary button-small" id="kanji-detail-next" title="Chữ Kanji tiếp theo">Tiếp →</button>
+          </div>
         </div>
-        <button type="button" class="modal-close kanji-detail-close" id="kanji-detail-close" aria-label="Đóng cửa sổ">×</button>
       </div>
 
       <div class="kanji-detail-top-grid">
@@ -483,7 +496,13 @@
       <div class="kanji-compounds-section">
         <div class="kanji-compounds-head">
           <h3 id="kanji-compounds-title">3. Từ vựng liên quan ghép từ chữ này</h3>
-          <span class="kanji-compounds-count" id="kanji-compounds-count">0 từ</span>
+          <div class="kanji-compounds-tools">
+            <label class="kanji-compounds-book-picker">
+              <span>Lưu vào sổ:</span>
+              <select id="kanji-compound-book-select" class="deck-filter" aria-label="Chọn sổ từ cá nhân để lưu từ ghép"></select>
+            </label>
+            <span class="kanji-compounds-count" id="kanji-compounds-count">0 từ</span>
+          </div>
         </div>
         <div class="kanji-compounds-grid" id="kanji-compounds-list"></div>
       </div>

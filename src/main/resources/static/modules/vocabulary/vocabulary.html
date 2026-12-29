@@ -217,6 +217,7 @@
       <div class="fc-counters-row" id="fc-counters-row">
         <span class="fc-counter is-unlearned">Chưa thuộc: <b id="fc-count-unlearned">0</b></span>
         <span class="fc-counter is-mastered">Thuộc: <b id="fc-count-mastered">0</b></span>
+        <button type="button" class="fc-checkpoint-pill" id="fc-checkpoint-pill" title="Mỗi 10 từ thuộc mới sẽ tự động mở bài kiểm tra cộng dồn (10 → 20 → 30…)">🎯 Kiểm tra cộng dồn: 0/10</button>
       </div>
       <div class="fc-filter-chips" role="group" aria-label="Lọc thẻ ôn tập">
         <button type="button" class="fc-filter-chip is-active" data-fc-filter="all">Tất cả</button>
@@ -300,6 +301,7 @@
         <div class="fc-sum-stat is-unlearned"><strong id="fc-sum-unlearned">0</strong><span>Chưa thuộc</span></div>
       </div>
       <div class="fc-summary-actions">
+        <button type="button" class="button button-primary" id="fc-checkpoint-tail-btn" hidden>🎯 Kiểm tra cộng dồn ngay</button>
         <button type="button" class="button button-primary" id="fc-review-weak-btn">↻ Ôn tiếp từ chưa thuộc</button>
         <button type="button" class="button button-outline" id="fc-restart-all-btn">↺ Ôn lại toàn bộ sổ từ</button>
       </div>
@@ -361,8 +363,22 @@
         <span class="srs-pill is-mastered">🟢 Thuộc (+50% điểm): <b>0</b></span>
       </div>
 
-      <div class="game-mode-grid" role="tablist" aria-label="Chọn 1 trong 4 trò chơi từ vựng">
-        <button type="button" class="game-mode-card is-active" data-game-mode="meteor-defense" data-game-theme="starwars">
+      <div class="game-mode-grid" role="tablist" aria-label="Chọn trò chơi từ vựng">
+        <button type="button" class="game-mode-card is-active" data-game-mode="mojipittan" data-game-theme="match">
+          <div class="game-card-cover">
+            <span class="game-card-tag">PUZZLE · GHÉP CHỮ</span>
+            <span class="game-mode-icon" aria-hidden="true">文</span>
+          </div>
+          <div class="game-card-body">
+            <strong>Kotoba Puzzle · もじぴったん</strong>
+            <small>Đặt từng chữ Hiragana nối từ ngang &amp; dọc tạo chuỗi Rensa.</small>
+          </div>
+          <div class="game-card-foot">
+            <span class="game-card-xp">+14 🪙 / chuỗi</span>
+            <span class="game-play-cta">▶ ĐANG CHƠI</span>
+          </div>
+        </button>
+        <button type="button" class="game-mode-card" data-game-mode="meteor-defense" data-game-theme="starwars" hidden>
           <div class="game-card-cover">
             <span class="game-card-tag">ARCADE · GÕ TỪ</span>
             <span class="game-mode-icon" aria-hidden="true">☄️</span>
@@ -376,7 +392,7 @@
             <span class="game-play-cta">PLAY ▶</span>
           </div>
         </button>
-        <button type="button" class="game-mode-card" data-game-mode="boss-battle" data-game-theme="duel">
+        <button type="button" class="game-mode-card" data-game-mode="boss-battle" data-game-theme="duel" hidden>
           <div class="game-card-cover">
             <span class="game-card-tag">RPG · ĐỐI KHÁNG</span>
             <span class="game-mode-icon" aria-hidden="true">⚔️</span>
@@ -390,7 +406,7 @@
             <span class="game-play-cta">PLAY ▶</span>
           </div>
         </button>
-        <button type="button" class="game-mode-card" data-game-mode="speed-quiz" data-game-theme="speed">
+        <button type="button" class="game-mode-card" data-game-mode="speed-quiz" data-game-theme="speed" hidden>
           <div class="game-card-cover">
             <span class="game-card-tag">BLITZ · TỐC ĐỘ</span>
             <span class="game-mode-icon" aria-hidden="true">⚡</span>
@@ -407,7 +423,7 @@
         <button type="button" class="game-mode-card" data-game-mode="match-pairs" data-game-theme="match">
           <div class="game-card-cover">
             <span class="game-card-tag">MATCH · CẶP THẺ</span>
-            <span class="game-mode-icon" aria-hidden="true">🧩</span>
+            <span class="game-mode-icon" aria-hidden="true">組</span>
           </div>
           <div class="game-card-body">
             <strong>Ghép thẻ siêu tốc</strong>
@@ -432,8 +448,98 @@
       <div class="game-stage-card" id="game-stage-card">
         <div class="confetti-layer" id="game-confetti"></div>
 
-        <!-- NEW GAME 1: Thiên Thạch Hán Tự (Star Wars Tactical Outpost) -->
-        <div id="game-stage-meteor">
+        <!-- NEW PRIMARY GAME: Kotoba no Puzzle: Mojipittan (ことばのパズル もじぴったん) -->
+        <div id="game-stage-mojipittan">
+          <div class="moji-shell" id="moji-shell">
+            <div class="moji-toolbar">
+              <div class="moji-toolbar-filters">
+                <label>Màn chơi
+                  <select id="moji-stage-select" class="deck-filter"></select>
+                </label>
+                <label>Nguồn chữ
+                  <select id="moji-source-select" class="deck-filter">
+                    <option value="ALL" selected>Tất cả Kotoba + Sổ từ</option>
+                    <option value="5">JLPT N5</option>
+                    <option value="4">JLPT N4</option>
+                    <option value="3">JLPT N3</option>
+                    <option value="2">JLPT N2</option>
+                    <option value="1">JLPT N1</option>
+                    <option value="DECK">Chỉ sổ từ đang chọn</option>
+                  </select>
+                </label>
+              </div>
+              <div class="moji-toolbar-actions">
+                <button type="button" class="button button-outline button-small" id="moji-guide-toggle" aria-expanded="true" aria-controls="moji-guide-panel">📖 Luật chơi</button>
+                <button type="button" class="button button-outline button-small" id="moji-undo-btn" title="Hoàn tác 1 nước (一手戻す)">↶ 一手戻す (Lùi 1 bước)</button>
+                <button type="button" class="button button-outline button-small" id="moji-hint-btn">💡 Gợi ý</button>
+                <button type="button" class="button button-outline button-small" id="moji-fullscreen-btn" title="Phóng to (Esc để thoát)">⛶ Phóng to</button>
+                <button type="button" class="button button-outline button-small" id="moji-restart-btn">↻ Ván mới</button>
+              </div>
+            </div>
+
+            <div class="moji-guide-panel" id="moji-guide-panel" role="region" aria-label="Hướng dẫn luật chơi Kotoba Puzzle">
+              <div class="moji-guide-head">
+                <strong>📖 Hướng dẫn chơi Kotoba Puzzle (ことばのパズル もじぴったん)</strong>
+                <button type="button" class="button button-outline button-small" id="moji-guide-close">Đã hiểu · Thu gọn</button>
+              </div>
+              <div class="moji-guide-grid">
+                <div class="moji-guide-step"><b>1. Chọn chữ ở khay trái</b><span>Nhấn 1 chữ Hiragana ở cột vàng <b>ブロック</b> (bấm <b>◀ Trước / Sau ▶</b> để đổi trang <b>ページ送り</b>).</span></div>
+                <div class="moji-guide-step"><b>2. Nối từ ngang hoặc dọc</b><span>Chạm vào ô trống cạnh chữ sẵn có để ghép thành từ tiếng Nhật có nghĩa dài <b>≥ 2 chữ</b> (trái → phải hoặc trên → dưới).</span></div>
+                <div class="moji-guide-step"><b>3. Tạo chuỗi 連鎖 (Rensa)</b><span>Đặt 1 chữ tạo đồng thời từ 2 từ trở lên sẽ kích hoạt <b>Rensa</b> giúp nhân điểm thưởng và XP.</span></div>
+                <div class="moji-guide-step"><b>4. Đạt クリア条件 &amp; Lưu từ</b><span>Hoàn thành nhiệm vụ ở thanh vàng dưới bảng. Dùng <b>Nguồn chữ</b> để luyện theo JLPT hoặc chọn bất kỳ <b>Sổ từ cá nhân</b> nào!</span></div>
+              </div>
+            </div>
+
+            <div class="moji-arena-layout">
+              <aside class="moji-rack-col" aria-label="Khay quân chữ Hiragana">
+                <div class="moji-rack-head">ブロック · KHAY CHỮ</div>
+                <div class="moji-rack-tiles" id="moji-rack-tiles"></div>
+                <div class="moji-rack-pager">
+                  <button type="button" id="moji-rack-prev" title="Trang trước">◀ Trước</button>
+                  <button type="button" id="moji-rack-next" title="Đổi khay chữ (ページ送り)">Sau ▶</button>
+                </div>
+                <small id="moji-rack-page-label" style="text-align:center;font-size:10.5px;font-weight:700;color:#78350f">Trang 1 / 3</small>
+              </aside>
+
+              <div class="moji-board-col">
+                <div class="moji-board-header">
+                  <div class="moji-score-badges">
+                    <span>スコア: <b id="moji-score-val">000000</b></span>
+                    <span>Cao nhất: <b id="moji-high-val">000000</b></span>
+                    <span>連鎖 (Chain): <b id="moji-chain-val">0</b></span>
+                  </div>
+                  <span class="moji-score-badges">⏱ <b id="moji-timer-val">0s</b></span>
+                </div>
+
+                <div class="moji-grid" id="moji-grid" role="grid" aria-label="Bảng ghép chữ Mojipittan"></div>
+
+                <div class="moji-mission-bar">
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                    <span class="moji-mission-tag">クリア条件</span>
+                    <span id="moji-mission-text">3文字以上の言葉を8コ作れ</span>
+                  </div>
+                  <span class="moji-mission-progress" id="moji-mission-progress">0 / 8</span>
+                </div>
+              </div>
+
+              <aside class="moji-side-words" aria-label="Từ tiếng Nhật vừa ghép được">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+                  <strong style="font-size:13.5px;color:#1e3a5f">Từ vừa ghép được</strong>
+                  <small style="color:#64748b">Ngang &amp; Dọc</small>
+                </div>
+                <label class="moji-save-book-bar">
+                  <span>Lưu từ vào sổ cá nhân</span>
+                  <select id="moji-save-book-select" class="deck-filter" aria-label="Chọn sổ từ cá nhân để lưu từ ghép"></select>
+                </label>
+                <div class="moji-feedback-banner" id="moji-feedback">Chọn 1 chữ bên trái rồi chạm ô trống để ghép từ!</div>
+                <div class="moji-discovered-list" id="moji-discovered-list"></div>
+              </aside>
+            </div>
+          </div>
+        </div>
+
+        <!-- Hidden legacy Arcade games per request -->
+        <div id="game-stage-meteor" hidden>
           <div class="arcade-toolbar">
             <div class="arcade-toolbar-left">
               <label>Cách chơi

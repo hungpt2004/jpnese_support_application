@@ -1,7 +1,9 @@
 package com.example.it_jp_interview_server;
 
-import com.example.it_jp_interview_server.service.NippoRuleService;
-import com.example.it_jp_interview_server.service.ProtectedDatasetService;
+import com.example.it_jp_interview_server.career.service.NippoRuleService;
+import com.example.it_jp_interview_server.jlpt.api.GrammarDataController;
+import com.example.it_jp_interview_server.shared.service.ProtectedDatasetService;
+
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -10,7 +12,6 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 

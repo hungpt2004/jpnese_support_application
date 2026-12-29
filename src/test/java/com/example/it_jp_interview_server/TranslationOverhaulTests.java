@@ -1,22 +1,31 @@
 package com.example.it_jp_interview_server;
 
-import com.example.it_jp_interview_server.model.AiChatDailyUsage;
-import com.example.it_jp_interview_server.model.AppUser;
-import com.example.it_jp_interview_server.model.TranslationExercise;
-import com.example.it_jp_interview_server.model.UserRewardWallet;
-import com.example.it_jp_interview_server.repository.AiChatDailyUsageRepository;
-import com.example.it_jp_interview_server.repository.AiChatMessageRepository;
-import com.example.it_jp_interview_server.repository.AiConversationRepository;
-import com.example.it_jp_interview_server.repository.AppUserRepository;
-import com.example.it_jp_interview_server.repository.ExternalSyncStateRepository;
-import com.example.it_jp_interview_server.repository.RewardPointEventRepository;
-import com.example.it_jp_interview_server.repository.TranslationExerciseRepository;
-import com.example.it_jp_interview_server.repository.UserRewardWalletRepository;
-import com.example.it_jp_interview_server.service.AiAnalysisService;
-import com.example.it_jp_interview_server.service.ExternalHttpFetchService;
-import com.example.it_jp_interview_server.service.FuriganaService;
-import com.example.it_jp_interview_server.service.JapaneseNewsService;
+import com.example.it_jp_interview_server.account.domain.AppUser;
+import com.example.it_jp_interview_server.account.persistence.AppUserRepository;
+import com.example.it_jp_interview_server.ai.domain.AiChatDailyUsage;
+import com.example.it_jp_interview_server.ai.persistence.AiChatDailyUsageRepository;
+import com.example.it_jp_interview_server.ai.persistence.AiChatMessageRepository;
+import com.example.it_jp_interview_server.ai.persistence.AiConversationRepository;
+import com.example.it_jp_interview_server.ai.service.AiAnalysisService;
+import com.example.it_jp_interview_server.gamification.domain.UserRewardWallet;
+import com.example.it_jp_interview_server.gamification.persistence.RewardPointEventRepository;
+import com.example.it_jp_interview_server.gamification.persistence.UserRewardWalletRepository;
+import com.example.it_jp_interview_server.translation.domain.TranslationExercise;
+import com.example.it_jp_interview_server.translation.persistence.TranslationExerciseRepository;
+import com.example.it_jp_interview_server.translation.service.FuriganaService;
+import com.example.it_jp_interview_server.translation.service.JapaneseNewsService;
+import com.example.it_jp_interview_server.vocabulary.persistence.ExternalSyncStateRepository;
+import com.example.it_jp_interview_server.vocabulary.service.ExternalHttpFetchService;
+
 import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,18 +36,6 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
-
-import java.net.InetSocketAddress;
-import java.nio.charset.StandardCharsets;
-import java.time.LocalDate;
-import java.util.List;
-import java.util.Map;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
@@ -47,6 +44,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest
 @AutoConfigureMockMvc

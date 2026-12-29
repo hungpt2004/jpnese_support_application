@@ -18,6 +18,30 @@ Backend xây dựng bằng **Java 17 + Spring Boot 4.2.0** kết hợp **MySQL**
 
 ---
 
+## Cấu trúc mã nguồn Java
+
+Backend được tổ chức theo tính năng để các thành phần liên quan nằm gần nhau, thay vì gom tất cả controller, service, entity và repository vào các thư mục dùng chung:
+
+```text
+com.example.it_jp_interview_server/
+├── account/       # Tài khoản, hồ sơ, xác thực
+├── ai/            # Gia sư, hội thoại và tích hợp AI
+├── analytics/     # Sự kiện phân tích
+├── career/        # Phỏng vấn, mail và Nippo
+├── community/     # Bài viết, bình luận và chia sẻ
+├── gamification/  # Điểm thưởng, streak, bảng xếp hạng
+├── jlpt/          # Đề thi và nội dung JLPT
+├── kaiwa/         # Hội thoại và realtime
+├── kanji/         # Tra cứu và luyện Kanji
+├── shared/        # Thành phần dùng chung và dữ liệu bảo vệ
+├── study/         # Phòng học
+├── translation/   # Bài luyện dịch và dịch vụ tiếng Nhật
+├── vocabulary/    # Từ điển, sổ từ và flashcard
+└── config/        # Cấu hình toàn ứng dụng
+```
+
+Trong mỗi feature package, các lớp được chia tiếp theo vai trò: `api`, `domain`, `persistence` và `service`. Ví dụ, API, entity, repository và nghiệp vụ từ vựng đều nằm trong `vocabulary/`. Package gốc chứa lớp khởi động Spring Boot để component, entity và repository scanning bao phủ các module con.
+
 ## Tính năng nổi bật
 
 ### 1. Từ vựng, Flashcard & Quizlet-Anki Studio

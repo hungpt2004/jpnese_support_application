@@ -589,19 +589,28 @@ function defaultOrbCoords() {
 
 function startFloatingOrbFollowLoop() {
   if (aiWidgetState.rafId) return;
+  const widget = $("#ai-floating-widget");
+  if (!widget || widget.hidden) return;
   const step = () => {
-    const widget = $("#ai-floating-widget");
-    if (!widget || widget.hidden) {
+    const curWidget = $("#ai-floating-widget");
+    if (!curWidget || curWidget.hidden || aiWidgetState.dragging || aiWidgetState.open) {
       aiWidgetState.rafId = null;
       return;
     }
-    if (!aiWidgetState.dragging && !aiWidgetState.open && aiWidgetState.targetX != null && aiWidgetState.targetY != null) {
-      const dx = aiWidgetState.targetX - (aiWidgetState.curX ?? aiWidgetState.targetX);
-      const dy = aiWidgetState.targetY - (aiWidgetState.curY ?? aiWidgetState.targetY);
-      if (Math.abs(dx) > 0.35 || Math.abs(dy) > 0.35) {
-        applyFloatingOrbCoords((aiWidgetState.curX ?? aiWidgetState.targetX) + dx * 0.1, (aiWidgetState.curY ?? aiWidgetState.targetY) + dy * 0.1);
-      }
+    if (aiWidgetState.targetX == null || aiWidgetState.targetY == null) {
+      aiWidgetState.rafId = null;
+      return;
     }
+    const curX = aiWidgetState.curX ?? aiWidgetState.targetX;
+    const curY = aiWidgetState.curY ?? aiWidgetState.targetY;
+    const dx = aiWidgetState.targetX - curX;
+    const dy = aiWidgetState.targetY - curY;
+    if (Math.abs(dx) <= 0.4 && Math.abs(dy) <= 0.4) {
+      applyFloatingOrbCoords(aiWidgetState.targetX, aiWidgetState.targetY);
+      aiWidgetState.rafId = null;
+      return;
+    }
+    applyFloatingOrbCoords(curX + dx * 0.14, curY + dy * 0.14);
     aiWidgetState.rafId = requestAnimationFrame(step);
   };
   aiWidgetState.rafId = requestAnimationFrame(step);
@@ -692,6 +701,7 @@ function bindFloatingAiWidgetEvents() {
     const desiredY = Math.max(minBandY, Math.min(maxBandY, e.clientY - 30));
     aiWidgetState.targetX = window.innerWidth - 84;
     aiWidgetState.targetY = desiredY;
+    startFloatingOrbFollowLoop();
   }, { passive: true });
 
   // Pointer drag to move the circular orb anywhere on screen (click < 6px opens popup)

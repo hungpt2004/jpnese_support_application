@@ -1,6 +1,6 @@
 const SRS_STORAGE_KEY = "kotoba_vocab_srs_v1";
 const GAME_DIFFICULTY_STORAGE_KEY = "kotoba_game_difficulty_v1";
-const ACTIVE_GAME_MODES = ["meteor-defense", "boss-battle", "speed-quiz", "match-pairs"];
+const ACTIVE_GAME_MODES = ["mojipittan", "match-pairs"];
 
 const GAME_DIFFICULTY_PROFILES = {
   beginner: {
@@ -67,7 +67,7 @@ function getDifficultyProfile() {
 }
 
 const gameState = {
-  mode: "meteor-defense",
+  mode: "mojipittan",
   difficulty: loadSavedGameDifficulty(),
   strategy: "smart",
   soundEnabled: true,
@@ -295,6 +295,7 @@ function bindVocabGameEvents() {
   // Match Pairs
   $("#match-restart")?.addEventListener("click", () => startMatchRound(gameState.matchRoundIndex));
   $("#match-grid")?.addEventListener("click", handleMatchCardClick);
+  if (typeof window.bindMojipittanEvents === "function") window.bindMojipittanEvents();
 
   // Game 1: Thiên Thạch Hán Tự (NO Fire button — global live keystroke listener)
   $("#meteor-play-style")?.addEventListener("change", (event) => {
@@ -520,6 +521,7 @@ function launchGameConfetti() {
 function stopAllGameTimers() {
   clearInterval(gameState.speedTimerId);
   clearInterval(gameState.matchTimerId);
+  if (typeof window.stopMojipittanTimers === "function") window.stopMojipittanTimers();
   if (gameState.meteorRafId) {
     cancelAnimationFrame(gameState.meteorRafId);
     gameState.meteorRafId = null;
@@ -559,7 +561,7 @@ function breakCombo(soundType = "wrong") {
 }
 
 function switchGameMode(mode) {
-  gameState.mode = ACTIVE_GAME_MODES.includes(mode) ? mode : "meteor-defense";
+  gameState.mode = ACTIVE_GAME_MODES.includes(mode) ? mode : "mojipittan";
   document.querySelectorAll("[data-game-mode]").forEach((btn) => {
     const active = btn.dataset.gameMode === gameState.mode;
     btn.classList.toggle("is-active", active);
@@ -572,6 +574,7 @@ function switchGameMode(mode) {
 
 function showActiveGameStage() {
   const stages = {
+    mojipittan: "#game-stage-mojipittan",
     "meteor-defense": "#game-stage-meteor",
     "boss-battle": "#game-stage-boss",
     "speed-quiz": "#game-stage-speed",
@@ -683,7 +686,7 @@ const baseResetQuiz = typeof resetQuiz === "function" ? resetQuiz : null;
 
 resetQuiz = function () {
   stopAllGameTimers();
-  if (!ACTIVE_GAME_MODES.includes(gameState.mode)) gameState.mode = "meteor-defense";
+  if (!ACTIVE_GAME_MODES.includes(gameState.mode)) gameState.mode = "mojipittan";
   gameState.xp = 0;
   gameState.sessionPoints = 0;
   gameState.combo = 0;
@@ -695,7 +698,9 @@ resetQuiz = function () {
   state.quizEntries = prioritized.filter((e) => e.vietnamese?.trim());
   updateSrsMasteryBar();
 
-  if (gameState.mode === "meteor-defense") {
+  if (gameState.mode === "mojipittan" && typeof window.setupMojipittanGame === "function") {
+    window.setupMojipittanGame();
+  } else if (gameState.mode === "meteor-defense") {
     setupMeteorGame(prioritized);
   } else if (gameState.mode === "boss-battle") {
     setupBossBattle(prioritized);
@@ -712,7 +717,9 @@ renderQuiz = function () {
   if (state.vocabTab !== "quiz") return;
 
   showActiveGameStage();
-  if (gameState.mode === "meteor-defense") {
+  if (gameState.mode === "mojipittan" && typeof window.renderMojipittanGame === "function") {
+    window.renderMojipittanGame();
+  } else if (gameState.mode === "meteor-defense") {
     renderMeteorGame();
   } else if (gameState.mode === "boss-battle") {
     renderBossBattle();

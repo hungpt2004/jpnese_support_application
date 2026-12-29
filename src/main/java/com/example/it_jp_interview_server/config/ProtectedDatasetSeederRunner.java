@@ -1,6 +1,7 @@
 package com.example.it_jp_interview_server.config;
 
-import com.example.it_jp_interview_server.service.ProtectedDatasetService;
+import com.example.it_jp_interview_server.shared.service.ProtectedDatasetService;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.CommandLineRunner;

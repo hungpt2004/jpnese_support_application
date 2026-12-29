@@ -894,8 +894,16 @@
     if (!autoTimedOut) {
       const total = (mockState.examData.questions || []).length;
       const ans = Object.keys(mockState.answers).length;
-      if (ans < total && !confirm(`Bạn mới làm ${ans}/${total} câu. Nộp bài và chấm điểm ngay?`)) {
-        return;
+      if (ans < total) {
+        const ok = await window.kotobaConfirm({
+          eyebrow: "NỘP BÀI THI JLPT",
+          title: `Nộp bài sớm (${ans}/${total} câu)?`,
+          message: `Bạn mới trả lời ${ans}/${total} câu hỏi. Xác nhận nộp bài và chấm điểm ngay bây giờ?`,
+          confirmText: "Nộp bài ngay",
+          cancelText: "Làm tiếp",
+          tone: "primary"
+        });
+        if (!ok) return;
       }
     }
     mockState.submitting = true;
@@ -1009,7 +1017,13 @@
       return;
     }
     try {
-      const data = await api("/api/jlpt-mock/exams");
+      if (force) window.invalidateApiCache?.("jlpt-mock-catalog");
+      const data = await api("/api/jlpt-mock/exams", {
+        background: !force && !document.getElementById("view-jlpt-mock")?.classList.contains("active"),
+        etagCacheKey: "jlpt-mock-catalog",
+        persistCache: true,
+        ttlMs: 120_000
+      });
       mockState.levelStructures = data.levelStructures || {};
       mockState.bookSeriesCatalog = Array.isArray(data.bookSeriesCatalog) ? data.bookSeriesCatalog : [];
       mockState.exams = Array.isArray(data.exams) ? data.exams : [];
@@ -1301,6 +1315,11 @@
       }
     });
   }
+
+  window.preloadJlptMockCatalog = function preloadJlptMockCatalog() {
+    if (mockState.loaded) return Promise.resolve();
+    return loadCatalogData(false);
+  };
 
   window.loadJlptMockWorkspace = function loadJlptMockWorkspace(force = false) {
     bindEvents();

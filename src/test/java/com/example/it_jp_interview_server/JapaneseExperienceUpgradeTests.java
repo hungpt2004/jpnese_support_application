@@ -1,14 +1,20 @@
 package com.example.it_jp_interview_server;
 
-import com.example.it_jp_interview_server.model.TranslationExercise;
-import com.example.it_jp_interview_server.model.UserRewardWallet;
-import com.example.it_jp_interview_server.realtime.RealtimeSessionRegistry;
-import com.example.it_jp_interview_server.repository.AppUserRepository;
-import com.example.it_jp_interview_server.repository.TranslationExerciseRepository;
-import com.example.it_jp_interview_server.repository.UserRewardWalletRepository;
-import com.example.it_jp_interview_server.service.AnimeCardService;
-import com.example.it_jp_interview_server.service.LeaderboardRealtimePublisher;
+import com.example.it_jp_interview_server.account.persistence.AppUserRepository;
+import com.example.it_jp_interview_server.gamification.domain.UserRewardWallet;
+import com.example.it_jp_interview_server.gamification.persistence.UserRewardWalletRepository;
+import com.example.it_jp_interview_server.gamification.service.AnimeCardService;
+import com.example.it_jp_interview_server.gamification.service.LeaderboardRealtimePublisher;
+import com.example.it_jp_interview_server.kaiwa.realtime.RealtimeSessionRegistry;
+import com.example.it_jp_interview_server.translation.domain.TranslationExercise;
+import com.example.it_jp_interview_server.translation.persistence.TranslationExerciseRepository;
+
 import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -22,15 +28,6 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
-
-import java.net.InetSocketAddress;
-import java.nio.charset.StandardCharsets;
-import java.time.LocalDate;
-import java.util.List;
-import java.util.Map;
-
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -38,6 +35,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest
 @AutoConfigureMockMvc

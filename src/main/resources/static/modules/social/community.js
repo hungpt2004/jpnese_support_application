@@ -320,7 +320,15 @@ async function handleCommunityPostAction(event) {
     return;
   }
   if (button.matches("[data-community-delete]")) {
-    if (!window.confirm("Bạn có chắc muốn xóa bài viết này cùng các bình luận không?")) return;
+    const ok = await window.kotobaConfirm({
+      eyebrow: "XÁC NHẬN XÓA BÀI VIẾT",
+      title: "Xóa bài viết này?",
+      message: "Bài viết cùng toàn bộ bình luận bên dưới sẽ bị xóa vĩnh viễn.",
+      confirmText: "Xóa bài viết",
+      cancelText: "Hủy",
+      tone: "danger"
+    });
+    if (!ok) return;
     await withButtonLoading(button, "Đang xóa…", async () => {
       try {
         await api(`/api/community/posts/${postId}`, { method: "DELETE" });
@@ -335,7 +343,15 @@ async function handleCommunityPostAction(event) {
   if (button.matches("[data-community-comment-edit]")) {
     const commentId = button.dataset.communityCommentEdit;
     const currentText = button.closest(".community-comment").querySelector("p").textContent;
-    const content = window.prompt("Chỉnh sửa bình luận:", currentText);
+    const content = await window.kotobaPrompt({
+      eyebrow: "CHỈNH SỬA BÌNH LUẬN",
+      title: "Cập nhật nội dung bình luận",
+      inputLabel: "Nội dung bình luận",
+      defaultValue: currentText,
+      placeholder: "Nhập nội dung bình luận…",
+      confirmText: "Lưu chỉnh sửa",
+      cancelText: "Hủy"
+    });
     if (content === null) return;
     await withButtonLoading(button, "", async () => {
       try {
@@ -347,6 +363,15 @@ async function handleCommunityPostAction(event) {
     });
   }
   if (button.matches("[data-community-comment-delete]")) {
+    const ok = await window.kotobaConfirm({
+      eyebrow: "XÁC NHẬN XÓA BÌNH LUẬN",
+      title: "Xóa bình luận này?",
+      message: "Bình luận sẽ bị gỡ khỏi bài viết.",
+      confirmText: "Xóa",
+      cancelText: "Hủy",
+      tone: "danger"
+    });
+    if (!ok) return;
     await withButtonLoading(button, "", async () => {
       try {
         await api(`/api/community/comments/${button.dataset.communityCommentDelete}`, { method: "DELETE" });

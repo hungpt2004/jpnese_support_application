@@ -342,7 +342,13 @@
     if (dashboardRefreshInFlight) return dashboardRefreshInFlight;
     dashboardRefreshInFlight = (async () => {
       try {
-        const dashboard = await api("/api/dashboard", { background: true });
+        if (force || dashboardDirty) window.invalidateApiCache?.("dashboard");
+        const dashboard = await api("/api/dashboard", {
+          background: true,
+          etagCacheKey: "dashboard",
+          persistCache: true,
+          ttlMs: 45_000
+        });
         syncDashboardState(dashboard, { triggerCelebration });
         return dashboard;
       } catch {
@@ -356,6 +362,7 @@
 
   function markDashboardDirty() {
     dashboardDirty = true;
+    window.invalidateApiCache?.("dashboard");
   }
 
   function resetCelebrationTracking() {
