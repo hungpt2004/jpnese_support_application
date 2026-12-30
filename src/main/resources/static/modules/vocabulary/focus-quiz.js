@@ -440,7 +440,7 @@
     try {
       const data = await api("/api/leaderboard?category=xp&limit=10", {
         background: true,
-        timeoutMs: 4000
+        timeoutMs: 15000
       });
       const leaders = Array.isArray(data?.leaders) ? data.leaders : [];
       const me = data?.currentUser || leaders.find((x) => x.isCurrentUser);

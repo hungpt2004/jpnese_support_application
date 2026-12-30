@@ -152,13 +152,16 @@ class MojipittanAndPerformanceTests {
         mockMvc.perform(get("/js/vocabulary.js"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(Matchers.containsString("FC_CHECKPOINT_BATCH_SIZE = 10")))
-                .andExpect(content().string(Matchers.containsString("fcCheckpoint")));
+                .andExpect(content().string(Matchers.containsString("fcCheckpoint")))
+                .andExpect(content().string(Matchers.containsString("_vocabInFlightIsBg")))
+                .andExpect(content().string(Matchers.not(Matchers.containsString("timeoutMs: 4000"))));
 
         mockMvc.perform(get("/js/app-core.js"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(Matchers.containsString("portalModalsToBody")))
                 .andExpect(content().string(Matchers.containsString("window.kotobaConfirm")))
-                .andExpect(content().string(Matchers.containsString("window.kotobaPrompt")));
+                .andExpect(content().string(Matchers.containsString("window.kotobaPrompt")))
+                .andExpect(content().string(Matchers.containsString("isTimeout = true")));
 
         mockMvc.perform(get("/css/enhancements.css"))
                 .andExpect(status().isOk())

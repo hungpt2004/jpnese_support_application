@@ -202,7 +202,7 @@ function writePersistentApiEntry(etagCacheKey, entry) {
       payload: entry.payload,
       savedAt: Date.now()
     });
-    if (serialized.length > 650_000) return; // skip overly large responses
+    if (serialized.length > 2_000_000) return; // skip overly large responses (>2MB)
     localStorage.setItem(`${PERSIST_CACHE_PREFIX}${apiCacheIdentityKey()}:${etagCacheKey}`, serialized);
   } catch {
     // quota full — ignore gracefully
@@ -302,6 +302,16 @@ async function api(path, options = {}) {
       signal: controller ? controller.signal : fetchOptions.signal
     });
   } catch (error) {
+    const isAbort = error?.name === "AbortError" || Boolean(controller?.signal?.aborted);
+    if (isAbort) {
+      if (background && cachedEntry && cachedEntry.payload !== undefined) {
+        return cachedEntry.payload;
+      }
+      const timeoutErr = new Error("Kết nối tới máy chủ quá lâu. Vui lòng thử lại.");
+      timeoutErr.name = "AbortError";
+      timeoutErr.isTimeout = true;
+      throw timeoutErr;
+    }
     if (error instanceof TypeError) {
       throw new Error("Không kết nối được máy chủ. Hãy kiểm tra ứng dụng Spring Boot đang chạy; xem log trong cửa sổ Run/Terminal của backend.");
     }
@@ -684,7 +694,7 @@ function scheduleWorkspacePrefetch() {
         try {
           await Promise.race([
             Promise.resolve().then(fn),
-            new Promise((resolve) => setTimeout(resolve, 3500))
+            new Promise((resolve) => setTimeout(resolve, 15000))
           ]);
         } catch {
           // silent background prefetch
@@ -704,7 +714,7 @@ function scheduleWorkspacePrefetch() {
 async function init() {
   restoreDesktopSidebarState();
   // Critical path only (< 2s): load session + HTML shell fragments first; heavy catalogs stage in after paint
-  const sessionPromise = api("/api/session", { timeoutMs: 4000 }).catch((error) => ({ __error: error }));
+  const sessionPromise = api("/api/session", { timeoutMs: 15000 }).catch((error) => ({ __error: error }));
   try {
     await loadPageFragments();
     // Yield 1 frame after mounting all HTML fragments so the boot spinner keeps rotating cleanly
@@ -1348,7 +1358,7 @@ async function loadDashboard({ triggerCelebration = false, allowDailyFlame = tru
       etagCacheKey: "dashboard",
       persistCache: true,
       ttlMs: 45_000,
-      timeoutMs: 4000
+      timeoutMs: 18000
     });
     if (typeof window.syncDashboardState === "function") {
       window.syncDashboardState(dashboard, { triggerCelebration, allowDailyFlame });

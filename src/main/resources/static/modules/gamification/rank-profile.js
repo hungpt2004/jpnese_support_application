@@ -1117,7 +1117,7 @@
           etagCacheKey: `lb-${cat}`,
           persistCache: true,
           ttlMs: 25_000,
-          timeoutMs: 4000
+          timeoutMs: 15000
         });
         leaderboardState.cacheByCategory[cat] = data;
         leaderboardState.lastUpdatedAt = Date.now();

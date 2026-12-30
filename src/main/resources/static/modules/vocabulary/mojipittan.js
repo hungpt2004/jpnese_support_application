@@ -342,7 +342,7 @@
           etagCacheKey: "mojipittan-dict-v1",
           persistCache: true,
           ttlMs: 12 * 60 * 60 * 1000,
-          timeoutMs: 4000
+          timeoutMs: 20000
         });
         if (res && Array.isArray(res.words)) {
           for (const row of res.words) {

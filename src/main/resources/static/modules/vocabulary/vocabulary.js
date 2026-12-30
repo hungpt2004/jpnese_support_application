@@ -1,10 +1,12 @@
 let _vocabInFlight = null;
+let _vocabInFlightIsBg = false;
 let _vocabLoaded = false;
 const VOCAB_ACTIVE_BOOK_STORAGE_KEY = "kotoba_active_vocab_book_v1";
 
 function resetVocabularyCache() {
   _vocabLoaded = false;
   _vocabInFlight = null;
+  _vocabInFlightIsBg = false;
   window.kotobaScrollLock?.unlock("vocab-book-edit");
   window.kotobaScrollLock?.unlock("vocab-entry-edit");
   window.kotobaScrollLock?.unlock("fc-fullscreen");
@@ -75,9 +77,29 @@ async function loadVocabulary(force = false, opts = {}) {
     }
     return;
   }
-  if (_vocabInFlight) return _vocabInFlight;
-
   const isBg = Boolean(opts?.background);
+  if (_vocabInFlight) {
+    if (!isBg && _vocabInFlightIsBg && !force) {
+      const listEl = $("#vocab-list");
+      const showInline = !state.vocabulary.length && listEl;
+      if (showInline) listEl.innerHTML = inlineLoadingMarkup("Đang tải danh sách từ vựng…");
+      if (!showInline) {
+        setBoxLoading(listEl, true);
+        setBoxLoading($("#my-books-list"), true);
+      }
+      try {
+        await _vocabInFlight;
+      } finally {
+        setBoxLoading(listEl, false);
+        setBoxLoading($("#my-books-list"), false);
+      }
+      if (_vocabLoaded) return;
+      return loadVocabulary(false, opts);
+    }
+    return _vocabInFlight;
+  }
+
+  _vocabInFlightIsBg = isBg;
   _vocabInFlight = (async () => {
     const listEl = $("#vocab-list");
     const showInline = !isBg && !state.vocabulary.length && listEl;
@@ -89,11 +111,12 @@ async function loadVocabulary(force = false, opts = {}) {
     if (force) {
       window.invalidateApiCache?.("vocab-list", "vocab-books", "fc-progress");
     }
+    const vocabTimeoutMs = isBg ? 20000 : 35000;
     try {
       const [entries, books, progressRes] = await Promise.all([
-        api("/api/vocabulary", { etagCacheKey: "vocab-list", persistCache: true, ttlMs: 120_000, background: isBg, timeoutMs: 4000 }),
-        api("/api/vocabulary/books", { etagCacheKey: "vocab-books", persistCache: true, ttlMs: 120_000, background: isBg, timeoutMs: 4000 }),
-        api("/api/vocabulary/flashcard-progress", { etagCacheKey: "fc-progress", persistCache: true, ttlMs: 120_000, background: true, timeoutMs: 4000 }).catch(() => null)
+        api("/api/vocabulary", { etagCacheKey: "vocab-list", persistCache: true, ttlMs: 120_000, background: isBg, timeoutMs: vocabTimeoutMs }),
+        api("/api/vocabulary/books", { etagCacheKey: "vocab-books", persistCache: true, ttlMs: 120_000, background: isBg, timeoutMs: vocabTimeoutMs }),
+        api("/api/vocabulary/flashcard-progress", { etagCacheKey: "fc-progress", persistCache: true, ttlMs: 120_000, background: true, timeoutMs: vocabTimeoutMs }).catch(() => null)
       ]);
       state.vocabulary = entries;
       state.vocabularyBooks = books;
@@ -120,13 +143,22 @@ async function loadVocabulary(force = false, opts = {}) {
         window.renderQuizletAnkiStudio();
       }
     } catch (error) {
-      if (!isBg) toast(error.message, "error");
+      if (!isBg) {
+        const msg = error?.isTimeout || error?.name === "AbortError"
+          ? "Tải danh sách từ vựng quá lâu (máy chủ đang bận). Vui lòng thử lại."
+          : (error?.message || "Không tải được danh sách từ vựng.");
+        if (!state.vocabulary.length && listEl) {
+          listEl.innerHTML = `<div class="empty-state" style="padding:24px 16px"><p>${escapeHtml(msg)}</p><button type="button" class="button button-primary button-small" onclick="window.loadVocabulary?.(true)">Thử tải lại</button></div>`;
+        }
+        toast(msg, "error");
+      }
     } finally {
       if (!isBg) {
         setBoxLoading(listEl, false);
         setBoxLoading($("#my-books-list"), false);
       }
       _vocabInFlight = null;
+      _vocabInFlightIsBg = false;
     }
   })();
   return _vocabInFlight;
