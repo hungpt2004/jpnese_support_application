@@ -509,7 +509,7 @@ async function loadPageFragments() {
   const pageNames = ["home", "ai-tutor", "study-rooms", "kaiwa", "vocabulary", "kanji", "grammar", "translation", "community", "interview", "mail", "nippo", "jlpt-mock", "keigo"];
   const resources = ["landing", "shared-ui", ...pageNames];
   const fragments = await Promise.all(resources.map(async (name) => {
-    const response = await fetch(`/pages/${name}.html?v=20261230-1`, { credentials: "same-origin" });
+    const response = await fetch(`/pages/${name}.html?v=20261231-6`, { credentials: "same-origin" });
     if (!response.ok) throw new Error(`Không thể tải giao diện ${name} (${response.status}).`);
     return [name, await response.text()];
   }));
@@ -518,6 +518,7 @@ async function loadPageFragments() {
   $("#shared-ui-root").innerHTML = markup["shared-ui"];
   $("#page-container").innerHTML = pageNames.map((name) => markup[name]).join("\n");
   portalModalsToBody();
+  window.kotobaTheme?.syncButtons?.();
 }
 
 function setQuestionCategory(category) {
@@ -979,6 +980,7 @@ function bindEvents() {
   $("#import-confirm").addEventListener("click", confirmVocabularyImport);
   $("#import-ai-enrich").addEventListener("click", enrichImportPreview);
   $("#deck-filter").addEventListener("change", (event) => {
+    if (window.kotobaVocabTextbooks?.handleSelectChangeValue?.(event.target.value)) return;
     if (typeof setActiveVocabBook === "function") {
       setActiveVocabBook(event.target.value);
     } else {
@@ -991,6 +993,7 @@ function bindEvents() {
     }
   });
   ["#flashcard-book-select", "#quiz-book-select"].forEach((selector) => $(selector)?.addEventListener("change", (event) => {
+    if (window.kotobaVocabTextbooks?.handleSelectChangeValue?.(event.target.value)) return;
     if (typeof setActiveVocabBook === "function") {
       setActiveVocabBook(event.target.value);
     } else {
@@ -1211,6 +1214,7 @@ function navigate(view) {
   }
 
   if (view === "vocabulary") {
+    window.kotobaVocabTextbooks?.init?.();
     loadVocabulary(false);
     if (typeof loadRewardsSummary === "function") loadRewardsSummary(false);
   } else if (typeof stopAllGameTimers === "function") {
@@ -1623,6 +1627,17 @@ const kotobaSound = (() => {
     return audioCtx;
   }
 
+  function unlockAudioOnce() {
+    const ctx = ensureContext();
+    if (ctx && ctx.state === "running") {
+      document.removeEventListener("pointerdown", unlockAudioOnce, true);
+      document.removeEventListener("keydown", unlockAudioOnce, true);
+    }
+  }
+  ["pointerdown", "keydown"].forEach((evt) => {
+    document.addEventListener(evt, unlockAudioOnce, { capture: true, passive: true });
+  });
+
   function note(ctx, now, freq, startOffset, duration, wave = "triangle", peakGain = 0.085, endFreq = null) {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -1655,45 +1670,53 @@ const kotobaSound = (() => {
     }
   }
 
+  function dispatchNotes(ctx, type) {
+    const now = ctx.currentTime;
+    if (type === "correct") {
+      note(ctx, now, 523.25, 0.00, 0.11, "triangle", 0.10); // C5
+      note(ctx, now, 659.25, 0.055, 0.13, "triangle", 0.105); // E5
+      note(ctx, now, 783.99, 0.11, 0.19, "sine", 0.085);     // G5 shimmer
+    } else if (type === "combo-2") {
+      note(ctx, now, 587.33, 0.00, 0.10, "triangle", 0.10); // D5
+      note(ctx, now, 739.99, 0.055, 0.12, "triangle", 0.105); // F#5
+      note(ctx, now, 880.00, 0.11, 0.18, "sine", 0.095);     // A5
+    } else if (type === "combo-4") {
+      note(ctx, now, 587.33, 0.00, 0.09, "triangle", 0.095);
+      note(ctx, now, 739.99, 0.05, 0.10, "triangle", 0.10);
+      note(ctx, now, 880.00, 0.10, 0.12, "triangle", 0.105);
+      note(ctx, now, 1174.66, 0.15, 0.22, "sine", 0.10);    // D6 sparkle
+    } else if (type === "combo-7") {
+      note(ctx, now, 659.25, 0.00, 0.08, "triangle", 0.095);  // E5
+      note(ctx, now, 830.61, 0.045, 0.09, "triangle", 0.10);// G#5
+      note(ctx, now, 987.77, 0.09, 0.11, "triangle", 0.105);  // B5
+      note(ctx, now, 1318.51, 0.135, 0.15, "sine", 0.11);   // E6
+      note(ctx, now, 1661.22, 0.18, 0.22, "sine", 0.08);    // G#6
+    } else if (type === "wrong") {
+      note(ctx, now, 392.00, 0.00, 0.13, "triangle", 0.115, 293.66);
+      note(ctx, now, 277.18, 0.10, 0.22, "sawtooth", 0.068, 196.00);
+    } else if (type === "victory") {
+      note(ctx, now, 523.25, 0.00, 0.12, "triangle", 0.09);
+      note(ctx, now, 659.25, 0.08, 0.12, "triangle", 0.09);
+      note(ctx, now, 783.99, 0.16, 0.15, "triangle", 0.095);
+      note(ctx, now, 1046.50, 0.24, 0.34, "sine", 0.105);
+      note(ctx, now, 1318.51, 0.28, 0.30, "sine", 0.055);
+    } else if (type === "flag" || type === "note") {
+      note(ctx, now, 698.46, 0.00, 0.06, "sine", 0.045, 880);
+    } else {
+      note(ctx, now, 520.00, 0.00, 0.05, "sine", 0.04, 640);
+    }
+  }
+
   function play(type = "correct") {
     if (!enabled) return;
     try {
       const ctx = ensureContext();
       if (!ctx) return;
-      const now = ctx.currentTime;
-      if (type === "correct") {
-        note(ctx, now, 523.25, 0.00, 0.11, "triangle", 0.085); // C5
-        note(ctx, now, 659.25, 0.055, 0.13, "triangle", 0.09); // E5
-        note(ctx, now, 783.99, 0.11, 0.19, "sine", 0.07);     // G5 shimmer
-      } else if (type === "combo-2") {
-        note(ctx, now, 587.33, 0.00, 0.10, "triangle", 0.085); // D5
-        note(ctx, now, 739.99, 0.055, 0.12, "triangle", 0.09); // F#5
-        note(ctx, now, 880.00, 0.11, 0.18, "sine", 0.085);     // A5
-      } else if (type === "combo-4") {
-        note(ctx, now, 587.33, 0.00, 0.09, "triangle", 0.08);
-        note(ctx, now, 739.99, 0.05, 0.10, "triangle", 0.085);
-        note(ctx, now, 880.00, 0.10, 0.12, "triangle", 0.09);
-        note(ctx, now, 1174.66, 0.15, 0.22, "sine", 0.085);    // D6 sparkle
-      } else if (type === "combo-7") {
-        note(ctx, now, 659.25, 0.00, 0.08, "triangle", 0.08);  // E5
-        note(ctx, now, 830.61, 0.045, 0.09, "triangle", 0.085);// G#5
-        note(ctx, now, 987.77, 0.09, 0.11, "triangle", 0.09);  // B5
-        note(ctx, now, 1318.51, 0.135, 0.15, "sine", 0.095);   // E6
-        note(ctx, now, 1661.22, 0.18, 0.22, "sine", 0.065);    // G#6
-      } else if (type === "wrong") {
-        note(ctx, now, 220.00, 0.00, 0.12, "sine", 0.065, 196);
-        note(ctx, now, 174.61, 0.08, 0.16, "triangle", 0.055, 146);
-      } else if (type === "victory") {
-        note(ctx, now, 523.25, 0.00, 0.12, "triangle", 0.09);
-        note(ctx, now, 659.25, 0.08, 0.12, "triangle", 0.09);
-        note(ctx, now, 783.99, 0.16, 0.15, "triangle", 0.095);
-        note(ctx, now, 1046.50, 0.24, 0.34, "sine", 0.105);
-        note(ctx, now, 1318.51, 0.28, 0.30, "sine", 0.055);
-      } else if (type === "flag" || type === "note") {
-        note(ctx, now, 698.46, 0.00, 0.06, "sine", 0.045, 880);
-      } else {
-        note(ctx, now, 520.00, 0.00, 0.05, "sine", 0.04, 640);
+      if (ctx.state === "suspended") {
+        ctx.resume().then(() => dispatchNotes(ctx, type)).catch(() => {});
+        return;
       }
+      dispatchNotes(ctx, type);
     } catch {
       // Ignore Web Audio blocks when autoplay not yet unlocked
     }
@@ -1749,3 +1772,123 @@ window.kotobaSound = kotobaSound;
   return { init, trackPageView, flushStudyDuration };
 })();
 window.kotobaAnalytics = kotobaAnalytics;
+
+// Global Light / Dark Theme Manager (Washi Light & Midnight Sumi Dark)
+const kotobaTheme = (() => {
+  const STORAGE_KEY = "kotoba_theme_v1";
+
+  function resolveInitialTheme() {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved === "dark" || saved === "light") return saved;
+    } catch {}
+    if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
+      return "dark";
+    }
+    return "light";
+  }
+
+  function syncButtons(mode) {
+    const isDark = mode === "dark";
+    document.querySelectorAll(".theme-switch-control").forEach((sw) => {
+      sw.classList.toggle("is-dark", isDark);
+      sw.setAttribute("aria-checked", String(isDark));
+      sw.setAttribute("title", "Kéo thanh trượt qua lại để đổi Sáng / Tối");
+      const thumb = sw.querySelector(".theme-switch-thumb");
+      if (thumb) thumb.style.transform = "";
+    });
+  }
+
+  function apply(mode, { persist = true } = {}) {
+    const next = mode === "dark" ? "dark" : "light";
+    document.documentElement.setAttribute("data-theme", next);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", next === "dark" ? "#0b1220" : "#f7f5f0");
+    if (persist) {
+      try { localStorage.setItem(STORAGE_KEY, next); } catch {}
+    }
+    syncButtons(next);
+    window.dispatchEvent(new CustomEvent("kotoba:theme-change", { detail: { theme: next } }));
+    return next;
+  }
+
+  function toggle() {
+    const current = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
+    return apply(current === "dark" ? "light" : "dark");
+  }
+
+  // Sliding / dragging switch support (drag left = Sáng, drag right = Tối, plus click fallback on track/labels)
+  let dragState = null;
+  document.addEventListener("pointerdown", (event) => {
+    const sw = event.target.closest(".theme-switch-control");
+    if (!sw) return;
+    const track = sw.querySelector(".theme-switch-track");
+    const thumb = sw.querySelector(".theme-switch-thumb");
+    if (!track || !thumb) return;
+    const rect = track.getBoundingClientRect();
+    const maxSlide = Math.max(16, rect.width - thumb.offsetWidth - 4);
+    dragState = {
+      sw,
+      track,
+      thumb,
+      rect,
+      maxSlide,
+      startX: event.clientX,
+      moved: false,
+      startDark: sw.classList.contains("is-dark")
+    };
+    sw.classList.add("is-dragging");
+    try { sw.setPointerCapture(event.pointerId); } catch {}
+  });
+
+  document.addEventListener("pointermove", (event) => {
+    if (!dragState) return;
+    const dx = event.clientX - dragState.startX;
+    if (Math.abs(dx) >= 3) dragState.moved = true;
+    const basePx = dragState.startDark ? dragState.maxSlide : 0;
+    const clamped = Math.max(0, Math.min(dragState.maxSlide, basePx + dx));
+    dragState.thumb.style.transform = `translateX(${clamped}px)`;
+    dragState.lastRatio = clamped / dragState.maxSlide;
+  });
+
+  function finishThemeDrag(event) {
+    if (!dragState) return;
+    const st = dragState;
+    dragState = null;
+    st.sw.classList.remove("is-dragging");
+    st.thumb.style.transform = "";
+    if (st.moved) {
+      apply((st.lastRatio ?? 0.5) >= 0.5 ? "dark" : "light");
+    } else if (event?.target?.closest(".theme-switch-label.is-light")) {
+      apply("light");
+    } else if (event?.target?.closest(".theme-switch-label.is-dark")) {
+      apply("dark");
+    } else {
+      toggle();
+    }
+  }
+
+  document.addEventListener("pointerup", finishThemeDrag);
+  document.addEventListener("pointercancel", finishThemeDrag);
+  document.addEventListener("keydown", (event) => {
+    const sw = event.target.closest?.(".theme-switch-control");
+    if (!sw) return;
+    if (event.key === "ArrowLeft") { event.preventDefault(); apply("light"); }
+    else if (event.key === "ArrowRight") { event.preventDefault(); apply("dark"); }
+    else if (event.key === "Enter" || event.key === " ") { event.preventDefault(); toggle(); }
+  });
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => apply(resolveInitialTheme(), { persist: false }));
+  } else {
+    apply(resolveInitialTheme(), { persist: false });
+  }
+
+  return {
+    get: () => (document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light"),
+    set: (mode) => apply(mode, { persist: true }),
+    toggle,
+    syncButtons: () => syncButtons(document.documentElement.getAttribute("data-theme") || "light")
+  };
+})();
+window.kotobaTheme = kotobaTheme;

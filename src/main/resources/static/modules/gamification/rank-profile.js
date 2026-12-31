@@ -320,14 +320,14 @@
               <div class="lc-donut-wrap">
                 <svg class="lc-donut-svg" viewBox="0 0 112 112" aria-label="Tiến độ XP lên Rank kế tiếp">
                   <g transform="rotate(140 56 56)">
-                    <circle cx="56" cy="56" r="${r}" fill="none" stroke="#e4dfd4" stroke-width="6.5" stroke-linecap="round" stroke-dasharray="${segLen.toFixed(1)} ${circ.toFixed(1)}" stroke-dashoffset="${o1.toFixed(1)}"/>
-                    <circle cx="56" cy="56" r="${r}" fill="none" stroke="#2b6a4b" stroke-width="6.5" stroke-linecap="round" stroke-dasharray="${s1Fill.toFixed(1)} ${circ.toFixed(1)}" stroke-dashoffset="${o1.toFixed(1)}"/>
+                    <circle class="lc-donut-track" cx="56" cy="56" r="${r}" fill="none" stroke-width="6.5" stroke-linecap="round" stroke-dasharray="${segLen.toFixed(1)} ${circ.toFixed(1)}" stroke-dashoffset="${o1.toFixed(1)}"/>
+                    <circle class="lc-donut-seg is-vocab" cx="56" cy="56" r="${r}" fill="none" stroke-width="6.5" stroke-linecap="round" stroke-dasharray="${s1Fill.toFixed(1)} ${circ.toFixed(1)}" stroke-dashoffset="${o1.toFixed(1)}"/>
 
-                    <circle cx="56" cy="56" r="${r}" fill="none" stroke="#e4dfd4" stroke-width="6.5" stroke-linecap="round" stroke-dasharray="${segLen.toFixed(1)} ${circ.toFixed(1)}" stroke-dashoffset="${o2.toFixed(1)}"/>
-                    <circle cx="56" cy="56" r="${r}" fill="none" stroke="#1e3a5f" stroke-width="6.5" stroke-linecap="round" stroke-dasharray="${s2Fill.toFixed(1)} ${circ.toFixed(1)}" stroke-dashoffset="${o2.toFixed(1)}"/>
+                    <circle class="lc-donut-track" cx="56" cy="56" r="${r}" fill="none" stroke-width="6.5" stroke-linecap="round" stroke-dasharray="${segLen.toFixed(1)} ${circ.toFixed(1)}" stroke-dashoffset="${o2.toFixed(1)}"/>
+                    <circle class="lc-donut-seg is-kanji" cx="56" cy="56" r="${r}" fill="none" stroke-width="6.5" stroke-linecap="round" stroke-dasharray="${s2Fill.toFixed(1)} ${circ.toFixed(1)}" stroke-dashoffset="${o2.toFixed(1)}"/>
 
-                    <circle cx="56" cy="56" r="${r}" fill="none" stroke="#e4dfd4" stroke-width="6.5" stroke-linecap="round" stroke-dasharray="${segLen.toFixed(1)} ${circ.toFixed(1)}" stroke-dashoffset="${o3.toFixed(1)}"/>
-                    <circle cx="56" cy="56" r="${r}" fill="none" stroke="#b83b2a" stroke-width="6.5" stroke-linecap="round" stroke-dasharray="${s3Fill.toFixed(1)} ${circ.toFixed(1)}" stroke-dashoffset="${o3.toFixed(1)}"/>
+                    <circle class="lc-donut-track" cx="56" cy="56" r="${r}" fill="none" stroke-width="6.5" stroke-linecap="round" stroke-dasharray="${segLen.toFixed(1)} ${circ.toFixed(1)}" stroke-dashoffset="${o3.toFixed(1)}"/>
+                    <circle class="lc-donut-seg is-pv" cx="56" cy="56" r="${r}" fill="none" stroke-width="6.5" stroke-linecap="round" stroke-dasharray="${s3Fill.toFixed(1)} ${circ.toFixed(1)}" stroke-dashoffset="${o3.toFixed(1)}"/>
                   </g>
                 </svg>
                 <div class="lc-donut-center">
@@ -417,7 +417,7 @@
       <div class="lc-modal-card" role="dialog" aria-modal="true" aria-labelledby="rank-modal-title">
         <div class="lc-modal-head">
           <div>
-            <p class="eyebrow" style="color:#b4691e">ĐẠO QUÁN TIẾNG NHẬT KOTOBA · 10 CẤP BẬC</p>
+            <p class="eyebrow" style="color:var(--coin-text, #b4691e)">ĐẠO QUÁN TIẾNG NHẬT KOTOBA · 10 CẤP BẬC</p>
             <h3 id="rank-modal-title">Lộ trình thăng cấp Nhật Ngữ (見習い → 剣聖)</h3>
             <p>XP hiện tại: <b>${fmt(currentXp)} XP</b> · Hạng <b>#${fmt(lastRankInfo.globalRank)}</b> (Top ${lastRankInfo.topPercent}%) · Giới hạn 500 XP/ngày (từ vựng, Kanji, luyện dịch, phỏng vấn).</p>
           </div>
@@ -466,7 +466,7 @@
       <div class="lc-modal-card anime-studio-dialog" role="dialog" aria-modal="true" aria-labelledby="anime-studio-title">
         <div class="lc-modal-head anime-studio-head">
           <div>
-            <p class="eyebrow" style="color:#b4691e">BỘ SƯU TẬP THẺ GAME NHÂN VẬT NHẬT BẢN · ANIME TCG</p>
+            <p class="eyebrow" style="color:var(--coin-text, #b4691e)">BỘ SƯU TẬP THẺ GAME NHÂN VẬT NHẬT BẢN · ANIME TCG</p>
             <h3 id="anime-studio-title">Sổ Tay Sưu Tập &amp; Cửa Hàng Thẻ Anime</h3>
             <p class="anime-studio-sub">Chọn bộ Anime/Manga Nhật yêu thích, đổi thẻ <b>R / SR / SSR / UR</b> bằng xu, cất vào Sổ tay sưu tập &amp; gắn lên Hồ sơ!</p>
           </div>

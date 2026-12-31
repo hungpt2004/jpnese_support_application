@@ -101,7 +101,7 @@ function showFloatingRewardGain(points) {
 }
 
 async function recordVocabReward({ entryId, gameMode, combo = 0, remainingSeconds = 0, usedHint = false, isRetry = false }) {
-  if (!state.authenticated || !entryId) return null;
+  if (!state.authenticated || !entryId || window.kotobaVocabTextbooks?.isTextbookEntryId?.(entryId)) return null;
   try {
     const res = await api("/api/rewards/vocab-answer", {
       method: "POST",

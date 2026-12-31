@@ -1,0 +1,54 @@
+{
+  "bookId": "tango",
+  "title": "Hajimete no JLPT Tango",
+  "titleJa": "はじめての日本語能力試験 単語",
+  "levels": {
+    "N5": {
+      "lessons": [
+        {
+          "lessonId": "tango-n5-u1",
+          "lessonNumber": 1,
+          "title": "Bài 1 · Trường học & Học tập (Chapter 1)",
+          "description": "Bài mở đầu Tango N5 (mẫu khởi đầu)",
+          "words": [
+            { "japanese": "学生", "reading": "がくせい", "hanViet": "HỌC SINH", "vietnamese": "học sinh, sinh viên", "example": "私は大学の学生です。 — Tôi là sinh viên đại học." },
+            { "japanese": "先生", "reading": "せんせい", "hanViet": "TIÊN SINH", "vietnamese": "giáo viên, thầy cô", "example": "田中先生はとても親切です。 — Thầy Tanaka rất tốt bụng." },
+            { "japanese": "教室", "reading": "きょうしつ", "hanViet": "GIÁO THẤT", "vietnamese": "phòng học, lớp học", "example": "学生が教室に入りました。 — Học sinh đã vào lớp học." },
+            { "japanese": "図書館", "reading": "としょかん", "hanViet": "ĐỒ THƯ QUÁN", "vietnamese": "thư viện", "example": "毎日図書館で日本語を勉強します。 — Mỗi ngày tôi học tiếng Nhật ở thư viện." },
+            { "japanese": "宿題", "reading": "しゅくだい", "hanViet": "TÚC ĐỀ", "vietnamese": "bài tập về nhà", "example": "昨日、漢字の宿題をしました。 — Hôm qua tôi đã làm bài tập Kanji." },
+            { "japanese": "質問", "reading": "しつもん", "hanViet": "CHẤT VẤN", "vietnamese": "câu hỏi", "example": "先生に質問してもいいですか。 — Em hỏi thầy một câu được không ạ?" },
+            { "japanese": "辞書", "reading": "じしょ", "hanViet": "TỪ THƯ", "vietnamese": "từ điển", "example": "分からない言葉を辞書で調べます。 — Tra từ chưa hiểu bằng từ điển." },
+            { "japanese": "テスト", "reading": "てすと", "hanViet": "", "vietnamese": "bài kiểm tra", "example": "来週の月曜日にテストがあります。 — Thứ Hai tuần sau có bài kiểm tra." },
+            { "japanese": "黒板", "reading": "こくばん", "hanViet": "HẮC BẢN", "vietnamese": "bảng đen", "example": "先生が黒板に字を書きます。 — Thầy giáo viết chữ lên bảng đen." },
+            { "japanese": "友達", "reading": "ともだち", "hanViet": "HỮU ĐẠT", "vietnamese": "bạn bè", "example": "友達と一緒に昼ご飯を食べます。 — Tôi ăn trưa cùng với bạn bè." }
+          ]
+        }
+      ]
+    },
+    "N4": { "lessons": [] },
+    "N3": {
+      "lessons": [
+        {
+          "lessonId": "tango-n3-u1",
+          "lessonNumber": 1,
+          "title": "Bài 1 · Công việc & Dự án IT (Chapter 1)",
+          "description": "Bài mở đầu Tango N3 thực tế (mẫu khởi đầu)",
+          "words": [
+            { "japanese": "技術", "reading": "ぎじゅつ", "hanViet": "KỸ THUẬT", "vietnamese": "kỹ thuật, công nghệ", "example": "新しい技術を学ぶのが好きです。 — Tôi thích học hỏi công nghệ mới." },
+            { "japanese": "開発", "reading": "かいはつ", "hanViet": "KHAI PHÁT", "vietnamese": "phát triển (phần mềm/sản phẩm)", "example": "ウェブアプリの開発に携わっている。 — Tôi đang tham gia phát triển ứng dụng web." },
+            { "japanese": "設計", "reading": "せっけい", "hanViet": "THIẾT KẾ", "vietnamese": "thiết kế", "example": "データベースの設計書を作成する。 — Lập tài liệu thiết kế cơ sở dữ liệu." },
+            { "japanese": "要件", "reading": "ようけん", "hanViet": "YẾU KIỆN", "vietnamese": "yêu cầu, điều kiện cần thiết", "example": "顧客の要件を正確に整理する。 — Sắp xếp chính xác các yêu cầu của khách hàng." },
+            { "japanese": "仕様", "reading": "しよう", "hanViet": "SĨ DẠNG", "vietnamese": "đặc tả, quy cách kỹ thuật", "example": "仕様変更への対応が急がれる。 — Cần gấp rút xử lý thay đổi đặc tả." },
+            { "japanese": "納期", "reading": "のうき", "hanViet": "NẠP KỲ", "vietnamese": "thời hạn giao hàng/bàn giao", "example": "必ず納期を守って納品する。 — Nhất định giao sản phẩm đúng thời hạn." },
+            { "japanese": "品質", "reading": "ひんしつ", "hanViet": "PHẨM CHẤT", "vietnamese": "chất lượng", "example": "テストを徹底して品質を高める。 — Kiểm thử triệt để để nâng cao chất lượng." },
+            { "japanese": "効率的", "reading": "こうりつてき", "hanViet": "HIỆU SUẤT ĐÍCH", "vietnamese": "có tính hiệu quả", "example": "効率的な学習方法を探す。 — Tìm phương pháp học tập hiệu quả." },
+            { "japanese": "改善点", "reading": "かいぜんてん", "hanViet": "CẢI THIỆN ĐIỂM", "vietnamese": "điểm cần cải thiện", "example": "振り返りで改善点を洗い出す。 — Liệt kê các điểm cần cải thiện khi tổng kết." },
+            { "japanese": "運用", "reading": "うんよう", "hanViet": "VẬN DỤNG", "vietnamese": "vận hành (hệ thống)", "example": "本番環境での運用が始まった。 — Quá trình vận hành trên môi trường thật đã bắt đầu." }
+          ]
+        }
+      ]
+    },
+    "N2": { "lessons": [] },
+    "N1": { "lessons": [] }
+  }
+}

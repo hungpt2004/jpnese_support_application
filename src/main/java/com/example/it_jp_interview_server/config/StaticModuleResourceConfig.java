@@ -32,9 +32,15 @@ public class StaticModuleResourceConfig implements WebMvcConfigurer {
 
     @Override
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
-        // Revalidate editable JSON datasets via ETag so newly added grammar patterns appear immediately
+        // Revalidate editable JSON datasets via ETag so newly added grammar/textbook data appears immediately
         registry.addResourceHandler("/modules/grammar/*.json")
                 .addResourceLocations("classpath:/static/modules/grammar/")
+                .setCacheControl(REVALIDATE_CACHE);
+        registry.addResourceHandler("/modules/vocabulary/*.json")
+                .addResourceLocations("classpath:/static/modules/vocabulary/")
+                .setCacheControl(REVALIDATE_CACHE);
+        registry.addResourceHandler("/modules/vocabulary/textbooks/*.json")
+                .addResourceLocations("classpath:/static/modules/vocabulary/textbooks/")
                 .setCacheControl(REVALIDATE_CACHE);
         registry.addResourceHandler("/data/**")
                 .addResourceLocations(withLegacyFallback("classpath:/static/data/"))

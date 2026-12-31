@@ -10,6 +10,23 @@
     </div>
   </div>
 
+  <div class="vocab-source-switcher" id="vocab-source-switcher" role="group" aria-label="Chọn nguồn học từ vựng">
+    <button type="button" class="vocab-source-pill is-active" data-vocab-source="textbook" aria-pressed="true">
+      <span class="vocab-source-badge" aria-hidden="true">書</span>
+      <span class="vocab-source-copy">
+        <strong>Giáo trình JLPT có sẵn</strong>
+        <small>Mimikara · Soumatome · Shinkansen · Tango</small>
+      </span>
+    </button>
+    <button type="button" class="vocab-source-pill" data-vocab-source="personal" aria-pressed="false">
+      <span class="vocab-source-badge" aria-hidden="true">帳</span>
+      <span class="vocab-source-copy">
+        <strong>Sổ từ cá nhân</strong>
+        <small>Tự thêm · File · Cộng đồng</small>
+      </span>
+    </button>
+  </div>
+
   <div class="vocabulary-toolbar">
     <div class="tab-switch">
       <button class="tab-button active" data-vocab-tab="list">Sổ từ <span id="list-count">0</span></button>
@@ -26,6 +43,15 @@
 
   <section class="book-management" id="book-management">
     <div class="my-books-list" id="my-books-list"></div>
+  </section>
+
+  <section class="vocab-textbook-hub" id="vocab-textbook-hub" hidden>
+    <div class="tb-books-grid" id="tb-books-grid" role="list" aria-label="Chọn giáo trình từ vựng JLPT"></div>
+    <div class="tb-detail-card" id="tb-detail-card">
+      <div class="tb-active-book-head" id="tb-active-book-head"></div>
+      <div class="tb-level-pills" id="tb-level-pills" role="tablist" aria-label="Chọn cấp độ JLPT của giáo trình"></div>
+      <div class="tb-lessons-grid" id="tb-lessons-grid"></div>
+    </div>
   </section>
 
   <section class="vocab-add-workspace" id="vocab-add-workspace" hidden>
@@ -205,6 +231,7 @@
       <div class="fc-head-controls">
         <span class="flashcard-mastery-pill" id="flashcard-mastery-summary">Thuộc 0%</span>
         <span class="fc-progress-counter" id="card-progress">0 / 0</span>
+        <button type="button" class="button button-outline button-small js-sound-toggle" aria-pressed="true" title="Bật hoặc tắt âm thanh hiệu ứng đúng sai">🔊 Âm thanh: Bật</button>
         <button type="button" class="button button-outline button-small" id="flashcard-fullscreen-btn" title="Phóng to toàn màn hình kiểu Quizlet (Esc để thoát)">⛶ Phóng to</button>
       </div>
     </div>
@@ -523,9 +550,9 @@
               </div>
 
               <aside class="moji-side-words" aria-label="Từ tiếng Nhật vừa ghép được">
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-                  <strong style="font-size:13.5px;color:#1e3a5f">Từ vừa ghép được</strong>
-                  <small style="color:#64748b">Ngang &amp; Dọc</small>
+                <div class="moji-side-head" style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+                  <strong style="font-size:13.5px;color:var(--purple, #1e3a5f)">Từ vừa ghép được</strong>
+                  <small style="color:var(--muted, #64748b)">Ngang &amp; Dọc</small>
                 </div>
                 <label class="moji-save-book-bar">
                   <span>Lưu từ vào sổ cá nhân</span>

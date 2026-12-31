@@ -15,7 +15,10 @@ async function lookupDictionary(event) {
         output.textContent = result.message;
         return;
       }
-      const definitions = (result.definitions || []).map((definition) => `<li>${escapeHtml(definition)}</li>`).join("");
+      const isVietnameseDict = String(result.source || "").toLowerCase().includes("mazii") || String(result.source || "").toLowerCase().includes("việt");
+      const defsList = Array.isArray(result.definitions) ? result.definitions.filter(Boolean) : [];
+      const showExtraDefs = defsList.length > 0 && (!isVietnameseDict || defsList.length > 1 || defsList[0] !== result.meaningVi);
+      const definitions = showExtraDefs ? defsList.map((definition) => `<li>${escapeHtml(definition)}</li>`).join("") : "";
       const metadata = [
         result.partsOfSpeech?.length ? `Loại từ: ${result.partsOfSpeech.map(escapeHtml).join(", ")}` : "",
         result.jlpt?.length ? `JLPT: ${result.jlpt.map(escapeHtml).join(", ")}` : "",
@@ -25,7 +28,7 @@ async function lookupDictionary(event) {
         <strong class="dictionary-word-result">${escapeHtml(result.word)}${result.reading ? `（${escapeHtml(result.reading)}）` : ""}</strong>
         ${result.hanViet ? `<div><b>Hán Việt:</b> ${escapeHtml(result.hanViet)}</div>` : ""}
         <div><b>Nghĩa tiếng Việt:</b> ${escapeHtml(result.meaningVi || "Chưa có bản dịch tiếng Việt.")}</div>
-        ${definitions ? `<div><b>Nghĩa gốc (EN):</b><ul>${definitions}</ul></div>` : ""}
+        ${definitions ? `<div><b>${isVietnameseDict ? "Chi tiết các nghĩa:" : "Nghĩa gốc (EN):"}</b><ul>${definitions}</ul></div>` : ""}
         ${metadata ? `<small>${metadata}</small>` : ""}
         ${result.exampleJa ? `<div class="dictionary-example"><b>Ví dụ:</b> ${escapeHtml(result.exampleJa)}<br>${escapeHtml(result.exampleVi || "")}</div>` : ""}
         ${result.translationNote ? `<small>${escapeHtml(result.translationNote)}</small>` : ""}

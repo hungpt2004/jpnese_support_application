@@ -25,7 +25,7 @@ public class FuriganaService {
 
     private volatile Tokenizer tokenizer;
 
-    private Tokenizer getTokenizer() {
+    public Tokenizer getTokenizer() {
         Tokenizer local = tokenizer;
         if (local == null) {
             synchronized (this) {

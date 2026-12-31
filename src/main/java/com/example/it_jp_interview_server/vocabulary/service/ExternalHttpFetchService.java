@@ -400,6 +400,9 @@ public class ExternalHttpFetchService {
         if (host.endsWith("jisho.org")) {
             return new HostPolicy(2, 350L, true);
         }
+        if (host.endsWith("mazii.net")) {
+            return new HostPolicy(2, 300L, false);
+        }
         if (host.endsWith("nhk.or.jp")) {
             return new HostPolicy(1, 450L, true);
         }

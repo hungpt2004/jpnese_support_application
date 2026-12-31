@@ -2973,7 +2973,8 @@
       try { canvas.setPointerCapture(e.pointerId); } catch { /* ignore */ }
       const pt = posOf(e);
       const ctx = practicePad.ctx;
-      ctx.strokeStyle = "#1e3a5f";
+      const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+      ctx.strokeStyle = isDark ? "#93c5fd" : "#1e3a5f";
       ctx.lineWidth = 7;
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
@@ -3139,9 +3140,11 @@
     const ctx = drawPad.ctx;
     if (!ctx) return;
     const size = drawPad.logicalSize;
+    const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+    const drawColor = isDark ? "#f8fafc" : "#171c26";
     ctx.clearRect(0, 0, size, size);
-    ctx.strokeStyle = "#171c26";
-    ctx.fillStyle = "#171c26";
+    ctx.strokeStyle = drawColor;
+    ctx.fillStyle = drawColor;
     ctx.lineWidth = 6.5;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
@@ -3193,6 +3196,10 @@
     if (!drawPad.strokes.length) clearHandwritingPad();
     else scheduleHandwritingRecognize();
   }
+
+  window.addEventListener("kotoba:theme-change", () => {
+    redrawHandwritingCanvas();
+  });
 
   function scheduleHandwritingRecognize() {
     clearTimeout(drawPad.recognizeTimer);

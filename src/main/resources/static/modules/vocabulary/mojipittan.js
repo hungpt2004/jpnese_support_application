@@ -1008,14 +1008,14 @@
           return `
             <article class="moji-word-card">
               <div class="moji-word-top">
-                <strong lang="ja">${escapeHtml(w.word)}${w.word !== w.reading ? ` <small style="font-weight:600;color:#4b5563">(${escapeHtml(w.reading)})</small>` : ""}</strong>
+                <strong lang="ja">${escapeHtml(w.word)}${w.word !== w.reading ? ` <small style="font-weight:600;color:var(--muted, #4b5563)">(${escapeHtml(w.reading)})</small>` : ""}</strong>
                 ${w.level ? `<span class="learn-opt-explain-hv">N${w.level}</span>` : ""}
               </div>
               <div class="moji-word-meta">
                 ${w.hanViet ? `<span>${escapeHtml(w.hanViet)}</span>` : ""}
-                ${w.chain >= 2 ? `<span style="color:#b45309;font-weight:800">${w.chain}連鎖</span>` : ""}
+                ${w.chain >= 2 ? `<span style="color:var(--coin-text, #b45309);font-weight:800">${w.chain}連鎖</span>` : ""}
               </div>
-              <div style="font-size:12.5px;color:#1f2937">${escapeHtml(w.meaningVi || "Từ tiếng Nhật hợp lệ")}</div>
+              <div style="font-size:12.5px;color:var(--ink, #1f2937)">${escapeHtml(w.meaningVi || "Từ tiếng Nhật hợp lệ")}</div>
               <div class="moji-word-actions">
                 <button type="button" data-moji-speak="${escapeHtml(w.word || w.reading)}">Nghe</button>
                 <button type="button" class="${alreadyInDeck ? "is-saved" : ""}" data-moji-save-word="${escapeHtml(w.reading)}" ${alreadyInDeck ? "disabled" : ""}>${alreadyInDeck ? `✓ Đã có ở ${escapeHtml(targetSaveBook)}` : `＋ Lưu vào sổ`}</button>

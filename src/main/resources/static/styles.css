@@ -4,6 +4,7 @@ html {
 }
 
 :root {
+    color-scheme: light;
     --font-sans: "Noto Sans", "Noto Sans JP", "Segoe UI", system-ui, -apple-system, sans-serif;
     --font-jp: "Noto Sans JP", "Noto Sans", sans-serif;
     --font-serif-jp: "Noto Serif JP", "Noto Sans JP", serif;
@@ -12,6 +13,8 @@ html {
     background: #f7f5f0;
     font-synthesis: weight style;
     text-rendering: optimizeLegibility;
+    --bg: #f7f5f0;
+    --surface-soft: #f3f1ea;
     --ink: #171c26;
     --ink-strong: #11151d;
     --ink-secondary: #374151;
@@ -20,7 +23,17 @@ html {
     --purple-dark: #142844;
     --line: #e4dfd4;
     --paper: #fff;
-    --pale: #eaf0f6
+    --pale: #eaf0f6;
+    --ok: #16a34a;
+    --ok-bg: #ecfdf5;
+    --ok-text: #14532d;
+    --err: #dc2626;
+    --err-bg: #fef2f2;
+    --err-text: #7f1d1d;
+    --coin-bg: #fffbeb;
+    --coin-text: #b45309;
+    --coin-border: rgba(217, 119, 6, 0.38);
+    --coin-card-bg: linear-gradient(180deg, #fffbeb 0%, #fef3c7 100%)
 }
 
 * {

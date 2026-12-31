@@ -347,9 +347,6 @@ function bindVocabGameEvents() {
       const rock = gameState.meteorActiveRocks.find((r) => String(r.id) === rockEl.dataset.rockId);
       if (rock) {
         lockOntoMeteorRock(rock, true);
-        if (typeof speakJapaneseText === "function" && rock.entry?.japanese) {
-          speakJapaneseText(rock.entry.japanese);
-        }
       }
     }
     $("#meteor-input")?.focus({ preventScroll: true });
@@ -485,8 +482,8 @@ function playGameTone(type) {
     } else if (type === "flip") {
       scheduleNote(420, 0, 0.06, "sine", 0.04, 560);
     } else if (type === "wrong") {
-      scheduleNote(210, 0, 0.16, "sawtooth", 0.05);
-      scheduleNote(175, 0.09, 0.18, "sawtooth", 0.045);
+      scheduleNote(349.23, 0, 0.13, "triangle", 0.11, 293.66);
+      scheduleNote(261.63, 0.1, 0.22, "sawtooth", 0.065, 196.00);
     } else if (type === "victory") {
       scheduleNote(523.25, 0, 0.14, "triangle", 0.09);
       scheduleNote(659.25, 0.1, 0.14, "triangle", 0.09);
@@ -2039,9 +2036,6 @@ function showMeteorHint() {
     alertEl._hideTimer = setTimeout(() => { alertEl.hidden = true; }, 3200);
   }
   lockOntoMeteorRock(closest, true);
-  if (typeof speakJapaneseText === "function" && closest.entry.japanese) {
-    speakJapaneseText(closest.entry.japanese);
-  }
   $("#meteor-input")?.focus({ preventScroll: true });
 }
 

@@ -17,7 +17,7 @@ services:
       - key: DB_POOL_MAX
         value: "10"
       - key: JAVA_OPTS
-        value: -Xms96m -Xmx256m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+UseSerialGC -Djava.security.egd=file:/dev/./urandom
+        value: -Xms96m -Xmx272m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=48m -Xss256k -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError -Djava.security.egd=file:/dev/./urandom
       - key: DB_URL
         sync: false
       - key: DB_USERNAME

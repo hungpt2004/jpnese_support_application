@@ -1,0 +1,58 @@
+{
+  "bookId": "mimikara",
+  "title": "Mimikara Oboeru",
+  "titleJa": "耳から覚える",
+  "levels": {
+    "N3": {
+      "lessons": [
+        {
+          "lessonId": "mimi-n3-u1",
+          "lessonNumber": 1,
+          "title": "Bài 1 · Unit 1 · Danh từ cốt lõi",
+          "description": "Nhóm danh từ nền tảng mở đầu Mimikara N3 (mẫu khởi đầu)",
+          "words": [
+            { "japanese": "影響", "reading": "えいきょう", "hanViet": "ẢNH HƯỞNG", "vietnamese": "ảnh hưởng, tác động", "example": "両親の影響を強く受けました。 — Tôi chịu ảnh hưởng mạnh mẽ từ bố mẹ." },
+            { "japanese": "経験", "reading": "けいけん", "hanViet": "KINH NGHIỆM", "vietnamese": "kinh nghiệm, trải nghiệm", "example": "日本での生活は良い経験になった。 — Cuộc sống ở Nhật đã trở thành trải nghiệm tốt." },
+            { "japanese": "約束", "reading": "やくそく", "hanViet": "ƯỚC THÚC", "vietnamese": "lời hứa, cuộc hẹn", "example": "友だちと会う約束がある。 — Tôi có hẹn gặp bạn." },
+            { "japanese": "原因", "reading": "げんいん", "hanViet": "NGUYÊN NHÂN", "vietnamese": "nguyên nhân", "example": "事故の原因を調べている。 — Đang điều tra nguyên nhân vụ tai nạn." },
+            { "japanese": "結果", "reading": "けっか", "hanViet": "KẾT QUẢ", "vietnamese": "kết quả", "example": "試験の結果が明日発表される。 — Kết quả kỳ thi sẽ được công bố vào ngày mai." },
+            { "japanese": "意見", "reading": "いけん", "hanViet": "Ý KIẾN", "vietnamese": "ý kiến, quan điểm", "example": "会議で自分の意見を述べた。 — Tôi đã nêu ý kiến của mình trong cuộc họp." },
+            { "japanese": "目的", "reading": "もくてき", "hanViet": "MỤC ĐÍCH", "vietnamese": "mục đích", "example": "日本へ来た目的はITの仕事です。 — Mục đích đến Nhật của tôi là công việc IT." },
+            { "japanese": "情報", "reading": "じょうほう", "hanViet": "TÌNH BÁO", "vietnamese": "thông tin", "example": "新しい情報を集める。 — Thu thập thông tin mới." },
+            { "japanese": "準備", "reading": "じゅんび", "hanViet": "CHUẨN BỊ", "vietnamese": "chuẩn bị", "example": "発表の準備を整える。 — Hoàn tất việc chuẩn bị cho buổi thuyết trình." },
+            { "japanese": "連絡", "reading": "れんらく", "hanViet": "LIÊN LẠC", "vietnamese": "liên lạc", "example": "着いたらすぐ連絡してください。 — Khi tới nơi hãy liên lạc ngay nhé." },
+            { "japanese": "注意", "reading": "ちゅうい", "hanViet": "CHÚ Ý", "vietnamese": "chú ý, cẩn thận, nhắc nhở", "example": "車に十分注意してください。 — Hãy chú ý cẩn thận xe cộ." },
+            { "japanese": "感動", "reading": "かんどう", "hanViet": "CẢM ĐỘNG", "vietnamese": "cảm động, xúc động", "example": "その映画を見て深く感動した。 — Xem bộ phim đó xong tôi đã rất cảm động." }
+          ]
+        }
+      ]
+    },
+    "N2": {
+      "lessons": [
+        {
+          "lessonId": "mimi-n2-u1",
+          "lessonNumber": 1,
+          "title": "Bài 1 · Unit 1 · Con người & Giao tiếp",
+          "description": "Từ vựng N2 Mimikara Unit 1 (mẫu khởi đầu sẵn sàng học Flashcard)",
+          "words": [
+            { "japanese": "印象", "reading": "いんしょう", "hanViet": "ẤN TƯỢNG", "vietnamese": "ấn tượng", "example": "面接官に良い印象を与えた。 — Đã tạo ấn tượng tốt với người phỏng vấn." },
+            { "japanese": "性格", "reading": "せいかく", "hanViet": "TÍNH CÁCH", "vietnamese": "tính cách", "example": "彼は明るい性格で皆に好かれている。 — Anh ấy có tính cách cởi mở nên được mọi người quý mến." },
+            { "japanese": "態度", "reading": "たいど", "hanViet": "THÁI ĐỘ", "vietnamese": "thái độ, cử chỉ", "example": "客に対する態度を改める。 — Sửa đổi thái độ đối với khách hàng." },
+            { "japanese": "評判", "reading": "ひょうばん", "hanViet": "BÌNH PHÁN", "vietnamese": "tiếng tăm, đánh giá, dư luận", "example": "この店は料理がおいしいと評判だ。 — Quán này nổi tiếng là món ăn ngon." },
+            { "japanese": "信頼", "reading": "しんらい", "hanViet": "TÍN LẠI", "vietnamese": "sự tin tưởng, tín nhiệm", "example": "顧客からの信頼を築く。 — Xây dựng niềm tin từ khách hàng." },
+            { "japanese": "協力", "reading": "きょうりょく", "hanViet": "HIỆP LỰC", "vietnamese": "hợp tác, chung sức", "example": "チーム全員の協力が必要だ。 — Cần sự hợp tác của toàn bộ thành viên trong nhóm." },
+            { "japanese": "感謝", "reading": "かんしゃ", "hanViet": "CẢM TẠ", "vietnamese": "cảm ơn, biết ơn", "example": "先輩の指導に感謝している。 — Tôi biết ơn sự hướng dẫn của tiền bối." },
+            { "japanese": "遠慮", "reading": "えんりょ", "hanViet": "VIỄN LỰ", "vietnamese": "ngại ngùng, khách sáo, kiềm chế", "example": "分からないことがあれば遠慮なく聞いてください。 — Nếu có gì chưa hiểu xin đừng ngại hỏi nhé." },
+            { "japanese": "我慢", "reading": "がまん", "hanViet": "NGÃ MẠN", "vietnamese": "nhẫn nhịn, chịu đựng", "example": "眠いのを我慢して勉強を続けた。 — Tôi cố nhịn cơn buồn ngủ để học tiếp." },
+            { "japanese": "批判", "reading": "ひはん", "hanViet": "PHÊ PHÁN", "vietnamese": "phê bình, chỉ trích", "example": "計画に対する批判が多い。 — Có nhiều ý kiến phê bình đối với kế hoạch." },
+            { "japanese": "誤解", "reading": "ごかい", "hanViet": "NGỘ GIẢI", "vietnamese": "hiểu lầm", "example": "誤解を解くために詳しく説明した。 — Đã giải thích chi tiết để hóa giải hiểu lầm." },
+            { "japanese": "納得", "reading": "なっとく", "hanViet": "NẠP ĐẮC", "vietnamese": "tâm phục, đồng tình, hiểu thông", "example": "丁寧な説明を聞いて納得した。 — Nghe giải thích cẩn thận xong tôi đã hoàn toàn đồng tình." }
+          ]
+        }
+      ]
+    },
+    "N1": {
+      "lessons": []
+    }
+  }
+}

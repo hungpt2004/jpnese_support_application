@@ -88,6 +88,7 @@ class ExternalFetchOptimizationTests {
     @AfterEach
     void teardown() {
         dictionarySyncService.setJishoBaseUrlForTesting("https://jisho.org");
+        dictionarySyncService.setMaziiBaseUrlForTesting("https://mazii.net");
         dictionarySyncService.clearMemoryCacheForTesting();
         httpFetchService.setBaseBackoffMsForTesting(350L);
         httpFetchService.setCheckRobotsOnLoopbackForTesting(false);
@@ -403,5 +404,64 @@ class ExternalFetchOptimizationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("UP"))
                 .andExpect(jsonPath("$.externalFetchMetrics").exists());
+    }
+
+    @Test
+    void maziiVietnameseDictionaryReturnsMeaningHanVietAndQuickLookup() throws Exception {
+        AtomicInteger maziiHits = new AtomicInteger(0);
+        HttpServer mockMazii = HttpServer.create(new InetSocketAddress(0), 0);
+        mockMazii.createContext("/api/search", exchange -> {
+            maziiHits.incrementAndGet();
+            String payload = objectMapper.writeValueAsString(Map.of(
+                    "status", 200,
+                    "found", true,
+                    "data", List.of(Map.of(
+                            "word", "支出",
+                            "phonetic", "ししゅつ",
+                            "han", "CHI XUẤT",
+                            "level", List.of("N3"),
+                            "short_mean", "sự chi ra; sự xuất ra; mức chi ra",
+                            "means", List.of(Map.of(
+                                    "mean", "sự chi ra; sự xuất ra; mức chi ra",
+                                    "kind", "n, vs",
+                                    "examples", List.of(Map.of(
+                                            "content", "支出を減らす。",
+                                            "mean", "Giảm khoản chi tiêu."
+                                    ))
+                            ))
+                    ))
+            ));
+            byte[] bytes = payload.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+        mockMazii.start();
+
+        try {
+            int port = mockMazii.getAddress().getPort();
+            dictionarySyncService.setJishoBaseUrlForTesting("https://jisho.org");
+            dictionarySyncService.setMaziiBaseUrlForTesting("http://127.0.0.1:" + port);
+
+            mockMvc.perform(get("/api/dictionary").param("word", "支出").param("quick", "true"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.found").value(true))
+                    .andExpect(jsonPath("$.word").value("支出"))
+                    .andExpect(jsonPath("$.reading").value("ししゅつ"))
+                    .andExpect(jsonPath("$.hanViet").value("CHI XUẤT"))
+                    .andExpect(jsonPath("$.meaningVi").value("sự chi ra; sự xuất ra; mức chi ra"))
+                    .andExpect(jsonPath("$.exampleJa").value("支出を減らす。"))
+                    .andExpect(jsonPath("$.exampleVi").value("Giảm khoản chi tiêu."))
+                    .andExpect(jsonPath("$.source").value("Mazii (Từ điển Nhật - Việt)"));
+
+            // Second lookup hits cache with 0 extra HTTP requests
+            mockMvc.perform(get("/api/dictionary").param("word", "支出").param("quick", "true"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.cached").value(true));
+            assertEquals(1, maziiHits.get());
+        } finally {
+            mockMazii.stop(0);
+        }
     }
 }

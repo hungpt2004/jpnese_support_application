@@ -3,6 +3,7 @@ package com.example.it_jp_interview_server.vocabulary.service;
 import com.atilika.kuromoji.ipadic.Token;
 import com.atilika.kuromoji.ipadic.Tokenizer;
 import com.example.it_jp_interview_server.shared.service.ProtectedDatasetService;
+import com.example.it_jp_interview_server.translation.service.FuriganaService;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
@@ -173,6 +174,7 @@ public class MojipittanDictionaryService {
     private final ObjectMapper objectMapper;
     private final ProtectedDatasetService datasetService;
     private final DictionarySyncService dictionarySyncService;
+    private final FuriganaService furiganaService;
 
     private final ConcurrentHashMap<String, WordMeta> resolvedKuromojiCache = new ConcurrentHashMap<>();
     private volatile DictionaryPayload cachedPayload;
@@ -180,17 +182,26 @@ public class MojipittanDictionaryService {
     private volatile Tokenizer kuromojiTokenizer;
 
     public MojipittanDictionaryService(ObjectMapper objectMapper, ProtectedDatasetService datasetService) {
-        this(objectMapper, datasetService, null);
+        this(objectMapper, datasetService, null, null);
+    }
+
+    public MojipittanDictionaryService(
+            ObjectMapper objectMapper,
+            ProtectedDatasetService datasetService,
+            DictionarySyncService dictionarySyncService) {
+        this(objectMapper, datasetService, dictionarySyncService, null);
     }
 
     @Autowired
     public MojipittanDictionaryService(
             ObjectMapper objectMapper,
             ProtectedDatasetService datasetService,
-            @Autowired(required = false) DictionarySyncService dictionarySyncService) {
+            @Autowired(required = false) DictionarySyncService dictionarySyncService,
+            @Autowired(required = false) FuriganaService furiganaService) {
         this.objectMapper = objectMapper;
         this.datasetService = datasetService;
         this.dictionarySyncService = dictionarySyncService;
+        this.furiganaService = furiganaService;
     }
 
     public DictionaryPayload getDictionaryPayload() {
@@ -338,6 +349,9 @@ public class MojipittanDictionaryService {
     }
 
     private Tokenizer getTokenizer() {
+        if (furiganaService != null) {
+            return furiganaService.getTokenizer();
+        }
         Tokenizer tok = kuromojiTokenizer;
         if (tok == null) {
             synchronized (this) {

@@ -113,7 +113,12 @@ class MojipittanAndPerformanceTests {
                 .andExpect(status().isOk())
                 .andExpect(content().string(Matchers.containsString("id=\"sidebar-collapse-btn\"")))
                 .andExpect(content().string(Matchers.containsString("id=\"desktop-sidebar-toggle\"")))
+                .andExpect(content().string(Matchers.containsString("id=\"topbar-theme-toggle\"")))
                 .andExpect(content().string(Matchers.containsString("/js/mojipittan.js")));
+
+        mockMvc.perform(get("/pages/landing.html"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(Matchers.containsString("id=\"landing-theme-toggle\"")));
 
         mockMvc.perform(get("/pages/vocabulary.html"))
                 .andExpect(status().isOk())
@@ -138,16 +143,22 @@ class MojipittanAndPerformanceTests {
         mockMvc.perform(get("/js/quizlet-anki-studio.js"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(Matchers.containsString("renderLearnFourOptionsExplain")))
+                .andExpect(content().string(Matchers.containsString("function renderBreakdownBox(")))
                 .andExpect(content().string(Matchers.not(Matchers.containsString("Tự chuyển sau ${Math.max(1, studio.learnAutoRemaining || 3)}s"))));
 
         mockMvc.perform(get("/pages/shared-ui.html"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(Matchers.containsString("id=\"kotoba-dialog-modal\"")))
-                .andExpect(content().string(Matchers.containsString("id=\"focus-quiz-overlay\"")));
+                .andExpect(content().string(Matchers.containsString("id=\"focus-quiz-overlay\"")))
+                .andExpect(content().string(Matchers.containsString("id=\"fq-coin-pill\"")));
 
-        mockMvc.perform(get("/js/focus-quiz.js"))
+        MvcResult focusQuizRes = mockMvc.perform(get("/js/focus-quiz.js"))
                 .andExpect(status().isOk())
-                .andExpect(content().string(Matchers.containsString("window.kotobaFocusQuiz")));
+                .andReturn();
+        String focusQuizJs = focusQuizRes.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        Assertions.assertTrue(focusQuizJs.contains("window.kotobaFocusQuiz"));
+        Assertions.assertTrue(focusQuizJs.contains("xu vừa kiếm được"));
+        Assertions.assertFalse(focusQuizJs.contains("đốm lửa"));
 
         mockMvc.perform(get("/js/vocabulary.js"))
                 .andExpect(status().isOk())
@@ -161,6 +172,7 @@ class MojipittanAndPerformanceTests {
                 .andExpect(content().string(Matchers.containsString("portalModalsToBody")))
                 .andExpect(content().string(Matchers.containsString("window.kotobaConfirm")))
                 .andExpect(content().string(Matchers.containsString("window.kotobaPrompt")))
+                .andExpect(content().string(Matchers.containsString("window.kotobaTheme")))
                 .andExpect(content().string(Matchers.containsString("isTimeout = true")));
 
         mockMvc.perform(get("/css/enhancements.css"))

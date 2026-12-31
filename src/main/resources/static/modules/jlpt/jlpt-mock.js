@@ -398,12 +398,12 @@
               <div>
                 <span class="${levelBadgeClass(a.jlptLevel)}">${escapeSafe(a.jlptLevel)}</span>
                 <strong style="margin-left:8px">${escapeSafe(title)}</strong>
-                <small style="margin-left:8px;color:#6b7280">[${escapeSafe(partsLabel)}]</small>
+                <small style="margin-left:8px;color:var(--muted, #6b7280)">[${escapeSafe(partsLabel)}]</small>
               </div>
               <div style="display:flex;align-items:center;gap:10px">
                 <span>Đúng <b>${a.correctCount}/${a.totalCount}</b></span>
                 <span class="jlpt-pass-pill ${a.passed ? "is-pass" : "is-fail"}">${a.scaledScore}/180 · ${a.passed ? "Đạt" : "Cần ôn"}</span>
-                <span style="font-size:12px;color:#1d4ed8;font-weight:700">Xem chi tiết →</span>
+                <span style="font-size:12px;color:var(--jp-ai, #1d4ed8);font-weight:700">Xem chi tiết →</span>
               </div>
             </button>
           `;
@@ -630,7 +630,7 @@
               <strong>${escapeSafe(s.label)}</strong>
               <b>${s.scaled}/${s.maxScore}</b>
             </div>
-            <div style="font-size:12px;color:${s.scaled >= s.passMin ? "#15803d" : "#b91c1c"}">
+            <div style="font-size:12px;color:${s.scaled >= s.passMin ? "var(--ok, #15803d)" : "var(--err, #b91c1c)"}">
               Đúng ${s.correct}/${s.total} câu · Điểm liệt ≥ ${s.passMin}/${s.maxScore} (${s.scaled >= s.passMin ? "Đạt phần" : "Dưới điểm liệt"})
             </div>
           </div>
@@ -739,7 +739,7 @@
             </label>
             ${mockState.reviewMode
               ? `<button type="button" class="jlpt-q-tool-btn ${isScriptOpen ? "is-active" : ""}" data-toggle-script="${escapeSafe(qId)}">📜 ${isScriptOpen ? "Ẩn Script" : "Xem Script nghe"}</button>`
-              : `<span style="font-size:12px;color:#1e40af">🔒 Script sẽ mở khóa sau khi nộp bài</span>`}
+              : `<span style="font-size:12px;color:var(--jp-ai, #1e40af)">🔒 Script sẽ mở khóa sau khi nộp bài</span>`}
           </div>
           ${mockState.reviewMode && isScriptOpen
             ? `<div class="jlpt-audio-script jlpt-highlightable" lang="ja" data-hl-target="${escapeSafe(scriptHlKey)}">${renderHighlightedHtml(q.audioScript, scriptHlKey, false)}</div>`
@@ -772,7 +772,7 @@
         <div class="jlpt-note-drawer">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
             <strong style="font-size:12.5px">📝 Ghi chú cá nhân câu ${q.number}</strong>
-            ${mockState.reviewMode ? `<button type="button" class="button button-outline button-small" data-save-note-now>💾 Lưu ngay</button>` : `<small style="color:#6b7280">Tự động lưu khi nộp bài</small>`}
+            ${mockState.reviewMode ? `<button type="button" class="button button-outline button-small" data-save-note-now>💾 Lưu ngay</button>` : `<small style="color:var(--muted, #6b7280)">Tự động lưu khi nộp bài</small>`}
           </div>
           <textarea data-note-input="${escapeSafe(qId)}" maxlength="1200" placeholder="Ghi chú công thức ngữ pháp, từ vựng bẫy hoặc lý do sai...">${escapeSafe(mockState.notes[qId] || "")}</textarea>
         </div>
@@ -787,7 +787,7 @@
             <button type="submit" class="button button-primary button-small">Gửi</button>
           </form>
           <div class="jlpt-comment-list">
-            ${qComments.length ? qComments.map(renderCommentItem).join("") : `<small style="color:#6b7280">Chưa có bình luận nào cho câu này.</small>`}
+            ${qComments.length ? qComments.map(renderCommentItem).join("") : `<small style="color:var(--muted, #6b7280)">Chưa có bình luận nào cho câu này.</small>`}
           </div>
         </div>
       ` : "";
@@ -861,7 +861,7 @@
           <span><b>${escapeSafe(c.authorName || "Học viên")}</b> · ${escapeSafe(when)}</span>
           ${canDelete ? `<button type="button" class="jlpt-q-tool-btn" data-delete-jlpt-comment="${c.id}">Xóa</button>` : ""}
         </div>
-        <div style="font-size:13.5px;color:#111827">${escapeSafe(c.content)}</div>
+        <div style="font-size:13.5px;color:var(--ink, #111827)">${escapeSafe(c.content)}</div>
       </div>
     `;
   }
@@ -1003,7 +1003,7 @@
         if (listEl) {
           listEl.innerHTML = mockState.commentsByThread["__EXAM__"].length
             ? mockState.commentsByThread["__EXAM__"].map(renderCommentItem).join("")
-            : `<small style="color:#6b7280">Chưa có bình luận chung nào. Hãy mở đầu cuộc thảo luận!</small>`;
+            : `<small style="color:var(--muted, #6b7280)">Chưa có bình luận chung nào. Hãy mở đầu cuộc thảo luận!</small>`;
         }
       } else {
         renderQuestionsAndPassages();

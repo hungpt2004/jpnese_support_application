@@ -1,0 +1,32 @@
+{
+  "bookId": "shinkansen",
+  "title": "Shin Kanzen Master",
+  "titleJa": "新完全マスター",
+  "levels": {
+    "N4": { "lessons": [] },
+    "N3": { "lessons": [] },
+    "N2": {
+      "lessons": [
+        {
+          "lessonId": "shinkansen-n2-u1",
+          "lessonNumber": 1,
+          "title": "Bài 1 · Hành vi & Trạng thái nâng cao",
+          "description": "Bài mở đầu Shin Kanzen Master N2 Goi (mẫu khởi đầu)",
+          "words": [
+            { "japanese": "把握", "reading": "はあく", "hanViet": "BÁ ÁC", "vietnamese": "nắm bắt, nắm rõ", "example": "現状を正確に把握することが重要だ。 — Nắm bắt chính xác tình hình hiện tại là điều quan trọng." },
+            { "japanese": "改善", "reading": "かいぜん", "hanViet": "CẢI THIỆN", "vietnamese": "cải thiện, cải tiến", "example": "業務プロセスを大幅に改善した。 — Đã cải thiện đáng kể quy trình nghiệp vụ." },
+            { "japanese": "維持", "reading": "いじ", "hanViet": "DUY TRÌ", "vietnamese": "duy trì, giữ vững", "example": "システムの安定稼働を維持する。 — Duy trì vận hành ổn định của hệ thống." },
+            { "japanese": "徹底", "reading": "てってい", "hanViet": "TRIỆT ĐỂ", "vietnamese": "triệt để, thực hiện nghiêm túc", "example": "情報セキュリティ管理を徹底する。 — Thực hiện triệt để quản lý bảo mật thông tin." },
+            { "japanese": "検討", "reading": "けんとう", "hanViet": "KIỂM THẢO", "vietnamese": "xem xét, cân nhắc, thảo luận", "example": "導入について社内で検討している。 — Đang xem xét trong nội bộ công ty về việc áp dụng." },
+            { "japanese": "対応", "reading": "たいおう", "hanViet": "ĐỐI ỨNG", "vietnamese": "ứng phó, xử lý, tương thích", "example": "トラブルに迅速に対応する必要がある。 — Cần xử lý nhanh chóng khi xảy ra sự cố." },
+            { "japanese": "確保", "reading": "かくほ", "hanViet": "XÁC BẢO", "vietnamese": "đảm bảo, giữ chặt", "example": "十分な開発期間を確保したい。 — Muốn đảm bảo đủ thời gian phát triển." },
+            { "japanese": "発揮", "reading": "はっき", "hanViet": "PHÁT HUY", "vietnamese": "phát huy", "example": "実力を十分に発揮できた。 — Đã phát huy được hết năng lực của bản thân." },
+            { "japanese": "見直す", "reading": "みなおす", "hanViet": "KIẾN TRỰC", "vietnamese": "xem xét lại, rà soát lại", "example": "スケジュールを最初から見直す。 — Rà soát lại lịch trình từ đầu." },
+            { "japanese": "引き受ける", "reading": "ひきうける", "hanViet": "DẪN THỤ", "vietnamese": "đảm nhận, nhận lời", "example": "難しい仕事だが喜んで引き受けた。 — Dù là việc khó nhưng anh ấy đã vui vẻ nhận lời." }
+          ]
+        }
+      ]
+    },
+    "N1": { "lessons": [] }
+  }
+}

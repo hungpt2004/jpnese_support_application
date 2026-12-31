@@ -491,7 +491,19 @@
   }
 
   async function submitAnkiReview(entryId, rating, opts = {}) {
-    if (!state.authenticated || !entryId) return null;
+    if (!entryId) return null;
+    if (window.kotobaVocabTextbooks?.isTextbookEntryId?.(entryId)) {
+      const localRes = window.kotobaVocabTextbooks.updateLocalAnki(entryId, rating);
+      if (typeof renderFlashcard === "function") renderFlashcard();
+      if (typeof updateSrsMasteryBar === "function") updateSrsMasteryBar();
+      if (!opts.silent && localRes) {
+        const normalized = String(rating || "GOOD").toUpperCase();
+        const label = normalized === "AGAIN" ? "Lại" : normalized === "HARD" ? "Khó" : normalized === "EASY" ? "Dễ" : "Tốt";
+        toast(`Giáo trình · Anki ${label}: hẹn ôn lại sau ${localRes.nextIntervalLabel}`, "info", 2000);
+      }
+      return localRes;
+    }
+    if (!state.authenticated) return null;
     const normalized = String(rating || "GOOD").toUpperCase();
     try {
       const res = await api(`/api/vocabulary/${encodeURIComponent(entryId)}/anki-review`, {
@@ -539,7 +551,14 @@
   }
 
   async function toggleVocabStar(entryId) {
-    if (!state.authenticated || !entryId) return;
+    if (!entryId) return;
+    if (window.kotobaVocabTextbooks?.isTextbookEntryId?.(entryId)) {
+      const res = window.kotobaVocabTextbooks.toggleLocalStar(entryId);
+      refreshAllVocabViews();
+      toast(res?.starred ? "Đã thêm vào ★ Từ khó" : "Đã bỏ dấu ★ Từ khó", "info", 1600);
+      return;
+    }
+    if (!state.authenticated) return;
     const entry = state.vocabulary.find((e) => String(e.id) === String(entryId));
     if (!entry) return;
     const nextVal = !entry.starred;
@@ -625,7 +644,7 @@
     })(),
     learnTimePerQ: Number(readLearnPref("kotoba_learn_time", "0")) || 0, // 0 = unlimited
     learnStrategy: readLearnPref("kotoba_learn_strategy", "smart"), // smart | unlearned | weakest | random
-    learnAutoSpeak: readLearnPref("kotoba_learn_autospeak", "on") !== "off",
+    learnAutoSpeak: readLearnPref("kotoba_learn_autospeak_v2", "off") === "on",
     learnSettingsOpen: false,
     learnQTimerId: null,
     learnQRemainingMs: 0,
@@ -696,6 +715,9 @@
   };
 
   function getStudioBaseEntries() {
+    if (window.kotobaVocabTextbooks?.isTextbookActive?.()) {
+      return window.kotobaVocabTextbooks.getActiveEntries();
+    }
     if (state.studyBook) {
       return state.vocabulary.filter((e) => (e.setName || "Từ vựng của tôi") === state.studyBook);
     }
@@ -710,7 +732,10 @@
   }
 
   function studioKey() {
-    return `${state.studyBook || "__ALL__"}:${studio.scope}:${getStudioEntries().length}`;
+    const activeKey = window.kotobaVocabTextbooks?.isTextbookActive?.()
+      ? (window.kotobaVocabTextbooks.getActiveDeckKey() || "__TB_NONE__")
+      : (state.studyBook || "__ALL__");
+    return `${activeKey}:${studio.scope}:${getStudioEntries().length}`;
   }
 
   function renderStudio() {
@@ -761,7 +786,9 @@
       <div class="studio-shell">
         <div class="studio-topbar">
           <button type="button" class="flashcard-exit" data-vocab-back>← Quay lại sổ từ</button>
-          <div class="studio-anki-summary" aria-label="Thống kê Anki SM-2">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <button type="button" class="button button-outline button-small js-sound-toggle" aria-pressed="true" title="Bật hoặc tắt âm thanh hiệu ứng đúng sai">🔊 Âm thanh: Bật</button>
+            <div class="studio-anki-summary" aria-label="Thống kê Anki SM-2">
             <span class="anki-pill is-new">Mới: <b>${ankiNew}</b></span>
             <span class="anki-pill is-due">Đến hạn: <b>${ankiDue}</b></span>
             <span class="anki-pill is-learned">Đã thuộc: <b>${ankiLearned}</b></span>
@@ -808,6 +835,13 @@
 
         <div class="studio-stage">${bodyHtml}</div>
       </div>`;
+
+      queueMicrotask(() => {
+        if (window.kotobaVocabTextbooks?.isTextbookActive?.()) {
+          window.kotobaVocabTextbooks.syncSelectInputs();
+        }
+        window.kotobaSound?.syncButtons?.();
+      });
   }
 
   /* ---------------- SENTENCE PARSING, CLOZE MASKING & BREAKDOWN ---------------- */
@@ -1011,47 +1045,49 @@
     }
   }
 
-  // function renderBreakdownBox(entry) {
-  //   if (!entry) return "";
-  //   const key = breakdownKeyForEntry(entry);
-  //   const data = studio.breakdownCache.get(key);
-  //   const loading = studio.breakdownInFlight.has(key);
-  //
-  //   if (!data) {
-  //     if (loading) {
-  //       return `<div class="studio-breakdown-box is-loading"><small>Đang tải bản dịch câu…</small></div>`;
-  //     }
-  //     return "";
-  //   }
-  //
-  //   const tokens = Array.isArray(data.tokens) ? data.tokens : [];
-  //   const tokensHtml = tokens.length ? `
-  //     <div class="studio-token-list">
-  //       ${tokens.map((tok) => {
-  //         const wordText = String(tok.word || "");
-  //         const hv = hasKanji(wordText) ? (tok.hanViet || lookupHanViet(wordText) || "").trim() : "";
-  //         return `
-  //           <div class="studio-token-chip">
-  //             <div class="studio-token-top">
-  //               <strong lang="ja">${escapeHtml(wordText)}</strong>
-  //               ${tok.reading ? `<span lang="ja">${escapeHtml(tok.reading)}</span>` : ""}
-  //               ${hv ? `<b class="studio-token-hv">${escapeHtml(hv)}</b>` : ""}
-  //               ${tok.partOfSpeech ? `<em>${escapeHtml(tok.partOfSpeech)}</em>` : ""}
-  //             </div>
-  //             <p>${escapeHtml(tok.meaningVi || "")}</p>
-  //           </div>`;
-  //       }).join("")}
-  //     </div>` : "";
-  //
-  //   return `
-  //     <div class="studio-breakdown-box">
-  //       <div class="studio-breakdown-head">
-  //         <strong>Dịch câu &amp; từ vựng trong câu</strong>
-  //       </div>
-  //       ${data.translationVi ? `<p class="studio-breakdown-trans">${escapeHtml(data.translationVi)}</p>` : ""}
-  //       ${tokensHtml}
-  //     </div>`;
-  // }
+  function renderBreakdownBox(entry) {
+    if (!entry) return "";
+    const parsed = parseExampleSentence(entry.example);
+    if (!parsed.ja) return "";
+    const key = breakdownKeyForEntry(entry);
+    const data = studio.breakdownCache.get(key);
+    const loading = studio.breakdownInFlight.has(key);
+
+    if (!data) {
+      if (loading) {
+        return `<div class="studio-breakdown-box is-loading"><small>Đang tải phân tích câu ví dụ…</small></div>`;
+      }
+      return "";
+    }
+
+    const tokens = Array.isArray(data.tokens) ? data.tokens : [];
+    const tokensHtml = tokens.length ? `
+      <div class="studio-token-list">
+        ${tokens.map((tok) => {
+          const wordText = String(tok.word || "");
+          const hv = hasKanji(wordText) ? (tok.hanViet || lookupHanViet(wordText) || "").trim() : "";
+          return `
+            <div class="studio-token-chip">
+              <div class="studio-token-top">
+                <strong lang="ja">${escapeHtml(wordText)}</strong>
+                ${tok.reading ? `<span lang="ja">${escapeHtml(tok.reading)}</span>` : ""}
+                ${hv ? `<b class="studio-token-hv">${escapeHtml(hv)}</b>` : ""}
+                ${tok.partOfSpeech ? `<em>${escapeHtml(tok.partOfSpeech)}</em>` : ""}
+              </div>
+              <p>${escapeHtml(tok.meaningVi || "")}</p>
+            </div>`;
+        }).join("")}
+      </div>` : "";
+
+    return `
+      <div class="studio-breakdown-box">
+        <div class="studio-breakdown-head">
+          <strong>Dịch câu &amp; từ vựng trong câu</strong>
+        </div>
+        ${data.translationVi ? `<p class="studio-breakdown-trans">${escapeHtml(data.translationVi)}</p>` : ""}
+        ${tokensHtml}
+      </div>`;
+  }
 
   function renderLearnFourOptionsExplain(targetEntry, optionsList, isCorrect, chosenId) {
     if (!targetEntry) return "";
@@ -1386,8 +1422,8 @@
           <label class="learn-setting-field">
             <span>Âm thanh khi trả lời</span>
             <select id="learn-cfg-autospeak">
+              <option value="off" ${!studio.learnAutoSpeak ? "selected" : ""}>🔇 Chỉ bấm loa mới đọc (Mặc định)</option>
               <option value="on" ${studio.learnAutoSpeak ? "selected" : ""}>🔊 Tự đọc tiếng Nhật</option>
-              <option value="off" ${!studio.learnAutoSpeak ? "selected" : ""}>🔇 Chỉ bấm loa mới đọc</option>
             </select>
           </label>
         </div>
@@ -1559,7 +1595,7 @@
             ${e.example ? `<small lang="ja">${escapeHtml(e.example)}</small>` : ""}
           </div>` : ""}
         ${fourOptionsExplainHtml}
-        ${renderBreakdownBox(e)}
+        ${!isMcq ? renderBreakdownBox(e) : ""}
       </div>` : "";
 
     return `
@@ -2092,9 +2128,6 @@
       clearLearnAutoTimer();
       studio.mode = modeBtn.dataset.studioMode;
       renderStudio();
-      if (studio.mode === "dictation" && studio.dictList[studio.dictIndex]) {
-        speakWithRate(currentDictAudioText(studio.dictList[studio.dictIndex]), studio.rate);
-      }
       return;
     }
 
@@ -2127,8 +2160,6 @@
     if (rateBtn) {
       studio.rate = Number(rateBtn.dataset.studioRate) || 1.0;
       renderStudio();
-      const cur = studio.dictList[studio.dictIndex];
-      if (studio.mode === "dictation" && cur) speakWithRate(currentDictAudioText(cur), studio.rate);
       return;
     }
 
@@ -2163,8 +2194,8 @@
         writeLearnPref("kotoba_learn_strategy", studio.learnStrategy);
       }
       if (speakEl) {
-        studio.learnAutoSpeak = speakEl.value !== "off";
-        writeLearnPref("kotoba_learn_autospeak", studio.learnAutoSpeak ? "on" : "off");
+        studio.learnAutoSpeak = speakEl.value === "on";
+        writeLearnPref("kotoba_learn_autospeak_v2", studio.learnAutoSpeak ? "on" : "off");
       }
       studio.learnSettingsOpen = false;
       initLearnQueue(getStudioEntries());
@@ -2280,9 +2311,12 @@
         submitAnkiReview(e.id, "AGAIN", { silent: true });
       }
       window.kotobaSound?.playQuizOutcome(ok, studio.learnStreak);
-      if (studio.learnAutoSpeak) speakWithRate(e.japanese, studio.rate);
-      ensureSentenceBreakdown(e);
+      if (studio.learnAutoSpeak) {
+        const delayMs = window.kotobaSound?.isEnabled?.() ? 240 : 0;
+        setTimeout(() => speakWithRate(e.japanese, studio.rate), delayMs);
+      }
       renderStudio();
+      ensureSentenceBreakdown(e);
       return;
     }
 
@@ -2344,7 +2378,6 @@
           }
         });
       } else {
-        if (studio.dictList[studio.dictIndex]) speakWithRate(currentDictAudioText(studio.dictList[studio.dictIndex]), studio.rate);
         setTimeout(() => $("#studio-dict-input")?.focus(), 40);
       }
       return;
@@ -2353,7 +2386,6 @@
     if (event.target.closest("[data-dict-restart]")) {
       initDictation(getStudioEntries());
       renderStudio();
-      if (studio.dictList[0]) speakWithRate(currentDictAudioText(studio.dictList[0]), studio.rate);
       return;
     }
 
@@ -2387,7 +2419,7 @@
         studio.khStreak = 0;
       }
       window.kotobaSound?.playQuizOutcome(ok, studio.khStreak);
-      speakWithRate(e.japanese, studio.rate);
+      if (studio.learnAutoSpeak) speakWithRate(e.japanese, studio.rate);
       submitAnkiReview(e.id, ok ? "GOOD" : "AGAIN", { silent: true });
       renderStudio();
       return;
@@ -2498,6 +2530,7 @@
     const pick = event.target.closest("[data-test-pick]");
     if (pick && !studio.testSubmitted) {
       studio.testAnswers[pick.dataset.testPick] = pick.dataset.value;
+      window.kotobaSound?.play("click");
       renderStudio();
       return;
     }
@@ -2665,9 +2698,12 @@
           submitAnkiReview(e.id, "AGAIN", { silent: true });
         }
         window.kotobaSound?.playQuizOutcome(ok, studio.learnStreak);
-        if (studio.learnAutoSpeak) speakWithRate(e.japanese, studio.rate);
-        ensureSentenceBreakdown(e);
+        if (studio.learnAutoSpeak) {
+          const delayMs = window.kotobaSound?.isEnabled?.() ? 240 : 0;
+          setTimeout(() => speakWithRate(e.japanese, studio.rate), delayMs);
+        }
         renderStudio();
+        ensureSentenceBreakdown(e);
       };
 
       if (readingMatch || meaningEval.matched) {
@@ -2756,7 +2792,7 @@
         studio.khStreak = 0;
       }
       window.kotobaSound?.playQuizOutcome(ok, studio.khStreak);
-      speakWithRate(e.japanese, studio.rate);
+      if (studio.learnAutoSpeak) speakWithRate(e.japanese, studio.rate);
       submitAnkiReview(e.id, ok ? "GOOD" : "AGAIN", { silent: true });
       renderStudio();
     }
@@ -2769,6 +2805,10 @@
       studio.dictKey = "";
       studio.khKey = "";
       studio.testQuestions = [];
+      if (window.kotobaVocabTextbooks?.handleSelectChangeValue?.(event.target.value)) {
+        renderStudio();
+        return;
+      }
       if (typeof window.kotobaSetActiveVocabBook === "function") {
         window.kotobaSetActiveVocabBook(event.target.value);
       } else {
@@ -2779,8 +2819,8 @@
       return;
     }
     if (event.target.id === "learn-cfg-autospeak") {
-      studio.learnAutoSpeak = event.target.value !== "off";
-      writeLearnPref("kotoba_learn_autospeak", studio.learnAutoSpeak ? "on" : "off");
+      studio.learnAutoSpeak = event.target.value === "on";
+      writeLearnPref("kotoba_learn_autospeak_v2", studio.learnAutoSpeak ? "on" : "off");
       return;
     }
     if (event.target.id === "test-count-select") {

@@ -659,3 +659,332 @@
     padding: 16px;
   }
 }
+
+/* Dark Theme Support for JLPT Grammar Module */
+html[data-theme="dark"] .grammar-level-summary {
+  background: #1a2c48;
+  border-color: #3b5578;
+  color: #93c5fd;
+}
+
+html[data-theme="dark"] .grammar-level-tab {
+  background: #131c2e;
+  border-color: #26354d;
+  color: #e2e8f0;
+}
+
+html[data-theme="dark"] .grammar-level-tab strong {
+  color: #f8fafc;
+}
+
+html[data-theme="dark"] .grammar-level-tab small {
+  color: #94a3b8;
+}
+
+html[data-theme="dark"] .grammar-level-tab.is-soon:not(.is-active) {
+  background: #10192b;
+  border-color: #26354d;
+  color: #cbd5e1;
+}
+
+html[data-theme="dark"] .grammar-level-tab.is-soon:not(.is-active) strong {
+  color: #94a3b8;
+}
+
+html[data-theme="dark"] .grammar-level-tab.is-soon:not(.is-active) small {
+  color: #64748b;
+}
+
+html[data-theme="dark"] .grammar-level-tab:hover {
+  border-color: #60a5fa;
+  background: #1a2c48;
+  box-shadow: 0 6px 16px rgba(2, 6, 23, 0.48);
+}
+
+html[data-theme="dark"] .grammar-level-tab.is-active {
+  background: #2563eb;
+  border-color: #3b82f6;
+  color: #ffffff;
+  box-shadow: 0 8px 20px rgba(37, 99, 235, 0.34);
+}
+
+html[data-theme="dark"] .grammar-level-tab.is-active strong,
+html[data-theme="dark"] .grammar-level-tab.is-active small {
+  color: #ffffff;
+}
+
+html[data-theme="dark"] #grammar-search-input {
+  background: #0b1220;
+  border-color: #2d4060;
+  color: #f8fafc;
+}
+
+html[data-theme="dark"] #grammar-search-input:focus {
+  border-color: #60a5fa;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.22);
+}
+
+html[data-theme="dark"] .grammar-search-icon {
+  color: #94a3b8;
+}
+
+html[data-theme="dark"] .grammar-search-clear {
+  background: #1b273c;
+  color: #cbd5e1;
+}
+
+html[data-theme="dark"] .grammar-search-clear:hover {
+  background: #26354d;
+  color: #f8fafc;
+}
+
+html[data-theme="dark"] .grammar-result-meta {
+  color: #94a3b8;
+}
+
+html[data-theme="dark"] .grammar-quick-chips > span {
+  color: #94a3b8;
+}
+
+html[data-theme="dark"] .grammar-chip {
+  background: #131c2e;
+  border-color: #2d4060;
+  color: #93c5fd;
+}
+
+html[data-theme="dark"] .grammar-chip:hover {
+  background: #2563eb;
+  border-color: #3b82f6;
+  color: #ffffff;
+}
+
+html[data-theme="dark"] .grammar-pattern-card {
+  background: #131c2e;
+  border-color: #26354d;
+  color: #e2e8f0;
+  box-shadow: 0 4px 14px rgba(2, 6, 23, 0.36);
+}
+
+html[data-theme="dark"] .grammar-pattern-card:hover {
+  background: #18253c;
+  border-color: #60a5fa;
+  box-shadow: 0 12px 26px rgba(2, 6, 23, 0.56);
+}
+
+html[data-theme="dark"] .grammar-pattern-card.is-selected {
+  background: #1a2c48;
+  border-color: #3b82f6;
+  box-shadow: 0 10px 24px rgba(37, 99, 235, 0.24);
+}
+
+html[data-theme="dark"] .grammar-card-num {
+  background: #1b273c;
+  color: #93c5fd;
+  border: 1px solid #2d4060;
+}
+
+html[data-theme="dark"] .grammar-pattern-card:hover .grammar-card-num,
+html[data-theme="dark"] .grammar-pattern-card.is-selected .grammar-card-num {
+  background: #2563eb;
+  border-color: #3b82f6;
+  color: #ffffff;
+}
+
+html[data-theme="dark"] .grammar-card-pattern {
+  color: #f8fafc;
+}
+
+html[data-theme="dark"] .grammar-card-romaji {
+  color: #fbbf24;
+}
+
+html[data-theme="dark"] .grammar-card-meaning {
+  color: #cbd5e1;
+}
+
+html[data-theme="dark"] .grammar-card-arrow {
+  color: #60a5fa;
+}
+
+html[data-theme="dark"] .grammar-coming-card,
+html[data-theme="dark"] .grammar-loading-box,
+html[data-theme="dark"] .grammar-empty-state {
+  background: #131c2e;
+  border-color: #26354d;
+  color: #e2e8f0;
+}
+
+html[data-theme="dark"] .grammar-coming-card p,
+html[data-theme="dark"] .grammar-empty-state p {
+  color: #94a3b8;
+}
+
+html[data-theme="dark"] .grammar-coming-kanji {
+  background: #1b273c;
+  border: 1px solid #2d4060;
+  color: #93c5fd;
+}
+
+html[data-theme="dark"] .grammar-coming-badge {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(245, 158, 11, 0.42);
+  color: #fbbf24;
+}
+
+html[data-theme="dark"] .grammar-page-btn {
+  background: #131c2e;
+  border-color: #26354d;
+  color: #e2e8f0;
+}
+
+html[data-theme="dark"] .grammar-page-btn:hover:not(:disabled) {
+  background: #1a2c48;
+  border-color: #60a5fa;
+  color: #ffffff;
+}
+
+html[data-theme="dark"] .grammar-page-btn.is-active {
+  background: #2563eb;
+  border-color: #3b82f6;
+  color: #ffffff;
+}
+
+html[data-theme="dark"] .grammar-page-ellipsis,
+html[data-theme="dark"] .grammar-page-info,
+html[data-theme="dark"] .grammar-inline-pos {
+  color: #94a3b8;
+}
+
+html[data-theme="dark"] .grammar-inline-card {
+  background: #131c2e;
+  border-color: #26354d;
+  box-shadow: 0 18px 40px rgba(2, 6, 23, 0.55);
+}
+
+html[data-theme="dark"] .grammar-inline-head {
+  background: linear-gradient(180deg, #1b273c 0%, #131c2e 100%);
+  border-bottom-color: #26354d;
+}
+
+html[data-theme="dark"] .grammar-inline-num {
+  background: #2563eb;
+  color: #ffffff;
+}
+
+html[data-theme="dark"] .grammar-inline-lvl {
+  background: #1a2c48;
+  color: #93c5fd;
+  border: 1px solid #3b82f6;
+}
+
+html[data-theme="dark"] .grammar-inline-romaji {
+  color: #fbbf24;
+}
+
+html[data-theme="dark"] .grammar-inline-head h2 {
+  color: #f8fafc;
+}
+
+html[data-theme="dark"] .grammar-inline-meaning {
+  color: #cbd5e1;
+}
+
+html[data-theme="dark"] .grammar-detail-block {
+  background: #1b273c;
+  border-color: #2d4060;
+}
+
+html[data-theme="dark"] .grammar-detail-block h3 {
+  color: #93c5fd;
+}
+
+html[data-theme="dark"] .grammar-detail-block p {
+  color: #e2e8f0;
+}
+
+html[data-theme="dark"] .grammar-structure-pill {
+  background: #0b1220;
+  border-color: #33486b;
+  color: #93c5fd;
+}
+
+html[data-theme="dark"] .grammar-example-item {
+  background: #10192b;
+  border-color: #2d4060;
+}
+
+html[data-theme="dark"] .grammar-example-ja {
+  color: #f8fafc;
+}
+
+html[data-theme="dark"] .grammar-speak-btn {
+  background: #1b273c;
+  border-color: #33486b;
+  color: #93c5fd;
+}
+
+html[data-theme="dark"] .grammar-speak-btn:hover {
+  background: #2563eb;
+  border-color: #3b82f6;
+  color: #ffffff;
+}
+
+html[data-theme="dark"] .grammar-example-reading {
+  color: #93c5fd !important;
+}
+
+html[data-theme="dark"] .grammar-example-vi {
+  color: #cbd5e1 !important;
+}
+
+html[data-theme="dark"] .grammar-detail-block.is-confusing {
+  background: rgba(120, 53, 15, 0.24);
+  border-color: rgba(245, 158, 11, 0.42);
+}
+
+html[data-theme="dark"] .grammar-detail-block.is-confusing h3 {
+  color: #fbbf24;
+}
+
+html[data-theme="dark"] .grammar-confusing-item {
+  background: #131c2e;
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+html[data-theme="dark"] .grammar-confusing-head strong {
+  color: #f8fafc;
+}
+
+html[data-theme="dark"] .grammar-ref-jump {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(245, 158, 11, 0.45);
+  color: #fbbf24;
+}
+
+html[data-theme="dark"] .grammar-ref-jump:hover {
+  background: #f59e0b;
+  border-color: #fbbf24;
+  color: #0b1220;
+}
+
+html[data-theme="dark"] .grammar-coming-card h2 {
+  color: #f8fafc;
+}
+
+html[data-theme="dark"] .grammar-quick-chips {
+  color: #94a3b8;
+}
+
+html[data-theme="dark"] .grammar-card-sub {
+  color: #cbd5e1;
+}
+
+html[data-theme="dark"] .grammar-card-romaji {
+  background: #1b273c;
+  border: 1px solid #33486b;
+  color: #fbbf24;
+}
+
+html[data-theme="dark"] .grammar-pattern-card:hover .grammar-card-arrow {
+  color: #93c5fd;
+}

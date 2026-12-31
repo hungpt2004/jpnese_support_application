@@ -587,7 +587,7 @@ function buildEvaluationMarkup(res, level) {
       <div class="eval-score-badge">${score}</div>
       <div>
         <strong>Điểm đánh giá AI (thang 100)</strong>
-        <div style="font-size:12px;color:#383c52">Trình độ mục tiêu: JLPT ${escapeHtml(level || "N2")}</div>
+        <div style="font-size:12px;color:var(--ink-secondary, #383c52)">Trình độ mục tiêu: JLPT ${escapeHtml(level || "N2")}</div>
       </div>
     </div>
     <div class="answer-breakdown">

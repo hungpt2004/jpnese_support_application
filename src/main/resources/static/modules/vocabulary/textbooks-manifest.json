@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-31",
+  "books": [
+    {
+      "id": "mimikara",
+      "title": "Mimikara Oboeru",
+      "titleJa": "耳から覚える",
+      "kanjiBadge": "耳",
+      "subtitle": "Nghe & nhớ sâu theo ngữ cảnh",
+      "description": "Bộ giáo trình luyện từ vựng gắn với phát âm, từ đồng nghĩa và ngữ cảnh thi JLPT thực tế.",
+      "levels": ["N3", "N2", "N1"],
+      "defaultLevel": "N2",
+      "dataUrl": "/modules/vocabulary/textbooks/mimikara.json"
+    },
+    {
+      "id": "soumatome",
+      "title": "Shin Soumatome",
+      "titleJa": "新にほんご500問 / 総まとめ",
+      "kanjiBadge": "総",
+      "subtitle": "Lộ trình chia theo Tuần & Ngày",
+      "description": "Hệ thống hóa từ vựng theo từng chủ đề tuần học, cân bằng Hán tự, từ ghép và từ láy.",
+      "levels": ["N5", "N4", "N3", "N2", "N1"],
+      "defaultLevel": "N2",
+      "dataUrl": "/modules/vocabulary/textbooks/soumatome.json"
+    },
+    {
+      "id": "shinkansen",
+      "title": "Shin Kanzen Master",
+      "titleJa": "新完全マスター",
+      "kanjiBadge": "完",
+      "subtitle": "Chuyên sâu sắc thái & cách dùng từ",
+      "description": "Tập trung phân biệt sắc thái từ gần nghĩa, kết hợp từ (collocation) và văn phong đọc hiểu.",
+      "levels": ["N4", "N3", "N2", "N1"],
+      "defaultLevel": "N2",
+      "dataUrl": "/modules/vocabulary/textbooks/shinkansen.json"
+    },
+    {
+      "id": "tango",
+      "title": "Hajimete no JLPT Tango",
+      "titleJa": "はじめての日本語能力試験 単語",
+      "kanjiBadge": "単",
+      "subtitle": "Từ vựng trọng tâm theo chương",
+      "description": "Sắp xếp từ vựng theo chủ đề đời sống và công việc kèm câu ví dụ ngắn gọn dễ thuộc.",
+      "levels": ["N5", "N4", "N3", "N2", "N1"],
+      "defaultLevel": "N3",
+      "dataUrl": "/modules/vocabulary/textbooks/tango.json"
+    }
+  ]
+}

@@ -22,6 +22,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import java.net.http.HttpResponse;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
@@ -75,6 +77,8 @@ public class DictionarySyncService {
     private final ConcurrentHashMap<String, L1Entry> l1Cache = new ConcurrentHashMap<>();
     private final AtomicBoolean refreshJobRunning = new AtomicBoolean(false);
     private volatile String jishoBaseUrl;
+    private volatile String maziiBaseUrl = "https://mazii.net";
+    private volatile boolean useMaziiPrimary = true;
 
     public DictionarySyncService(
             DictionaryCacheEntryRepository cacheRepository,
@@ -82,7 +86,20 @@ public class DictionarySyncService {
             ExternalHttpFetchService httpFetchService,
             AiAnalysisService aiAnalysisService,
             ObjectMapper objectMapper,
-            @Value("${app.dictionary.jisho-base-url:https://jisho.org}") String jishoBaseUrl
+            String jishoBaseUrl
+    ) {
+        this(cacheRepository, syncStateRepository, httpFetchService, aiAnalysisService, objectMapper, jishoBaseUrl, "https://mazii.net");
+    }
+
+    @Autowired
+    public DictionarySyncService(
+            DictionaryCacheEntryRepository cacheRepository,
+            ExternalSyncStateRepository syncStateRepository,
+            ExternalHttpFetchService httpFetchService,
+            AiAnalysisService aiAnalysisService,
+            ObjectMapper objectMapper,
+            @Value("${app.dictionary.jisho-base-url:https://jisho.org}") String jishoBaseUrl,
+            @Value("${app.dictionary.mazii-base-url:https://mazii.net}") String maziiBaseUrl
     ) {
         this.cacheRepository = cacheRepository;
         this.syncStateRepository = syncStateRepository;
@@ -90,10 +107,19 @@ public class DictionarySyncService {
         this.aiAnalysisService = aiAnalysisService;
         this.objectMapper = objectMapper;
         this.jishoBaseUrl = normalizeBaseUrl(jishoBaseUrl);
+        this.maziiBaseUrl = (maziiBaseUrl == null || maziiBaseUrl.isBlank()) ? "https://mazii.net" : maziiBaseUrl.trim().replaceAll("/+$", "");
+        this.useMaziiPrimary = "https://jisho.org".equals(this.jishoBaseUrl);
     }
 
     public void setJishoBaseUrlForTesting(String baseUrl) {
         this.jishoBaseUrl = normalizeBaseUrl(baseUrl);
+        this.useMaziiPrimary = "https://jisho.org".equals(this.jishoBaseUrl);
+        l1Cache.clear();
+    }
+
+    public void setMaziiBaseUrlForTesting(String baseUrl) {
+        this.maziiBaseUrl = (baseUrl == null || baseUrl.isBlank()) ? "https://mazii.net" : baseUrl.trim().replaceAll("/+$", "");
+        this.useMaziiPrimary = true;
         l1Cache.clear();
     }
 
@@ -149,9 +175,25 @@ public class DictionarySyncService {
             return toLookupResponse(existing, quick, true);
         }
 
-        // Cache miss or stale entry -> fetch from Jisho with conditional headers (ETag / Last-Modified)
+        // Cache miss or stale entry -> prefer Mazii Japanese-Vietnamese dictionary when enabled
         long startedAt = System.nanoTime();
         String encoded = URLEncoder.encode(displayWord, StandardCharsets.UTF_8);
+
+        if (useMaziiPrimary) {
+            try {
+                DictionaryCacheEntry maziiSaved = tryFetchAndUpsertFromMazii(existing, displayWord, normalizedKey, encoded, now);
+                if (maziiSaved != null) {
+                    if (!quick && maziiSaved.isFound() && (maziiSaved.getMeaningVi() == null || maziiSaved.getMeaningVi().isBlank()) && aiAnalysisService.isConfigured()) {
+                        enrichEntryInPlace(maziiSaved, now);
+                    }
+                    putL1(normalizedKey, maziiSaved);
+                    return toLookupResponse(maziiSaved, quick, false);
+                }
+            } catch (Exception ex) {
+                log.debug("Mazii lookup fallback to Jisho for '{}': {}", displayWord, ex.getMessage());
+            }
+        }
+
         String apiUrl = jishoBaseUrl + "/api/v1/search/words?keyword=" + encoded;
         String sourceUrl = "https://jisho.org/search/" + encoded;
 
@@ -235,6 +277,30 @@ public class DictionarySyncService {
                         ? entry.getWord()
                         : entry.getNormalizedWord();
                 String encoded = URLEncoder.encode(queryWord, StandardCharsets.UTF_8);
+
+                if (useMaziiPrimary && entry.getSourceUrl() != null && entry.getSourceUrl().contains("mazii.net")) {
+                    try {
+                        String prevHash = entry.getContentHash();
+                        DictionaryCacheEntry updated = tryFetchAndUpsertFromMazii(entry, queryWord, entry.getNormalizedWord(), encoded, now);
+                        requests++;
+                        if (updated != null) {
+                            putL1(updated.getNormalizedWord(), updated);
+                            if (prevHash != null && prevHash.equals(updated.getContentHash())) {
+                                unchangedSkipped++;
+                            } else {
+                                updatedRecords++;
+                            }
+                            continue;
+                        }
+                    } catch (Exception ex) {
+                        failedRequests++;
+                        lastError = ex.getMessage();
+                        entry.markRefreshFailed(now, lastError);
+                        cacheRepository.save(entry);
+                        continue;
+                    }
+                }
+
                 String apiUrl = jishoBaseUrl + "/api/v1/search/words?keyword=" + encoded;
                 String sourceUrl = "https://jisho.org/search/" + encoded;
 
@@ -484,9 +550,12 @@ public class DictionarySyncService {
         result.put("partsOfSpeech", readStringList(entry.getPartsOfSpeechJson()));
         result.put("jlpt", readStringList(entry.getJlptJson()));
         result.put("isCommon", entry.isCommonWord());
-        result.put("source", "Jisho.org / JMdict");
+        boolean isMazii = entry.getSourceUrl() != null && entry.getSourceUrl().contains("mazii.net");
+        result.put("source", isMazii ? "Mazii (Từ điển Nhật - Việt)" : "Jisho.org / JMdict");
         result.put("sourceUrl", entry.getSourceUrl() == null ? "" : entry.getSourceUrl());
-        result.put("attribution", "Từ điển Jisho sử dụng dữ liệu JMdict (Electronic Dictionary Research and Development Group).");
+        result.put("attribution", isMazii
+                ? "Từ điển Nhật - Việt Mazii (nghĩa tiếng Việt, Hán Việt & ví dụ)."
+                : "Từ điển Jisho sử dụng dữ liệu JMdict (Electronic Dictionary Research and Development Group).");
         result.put("cached", fromCache);
 
         if (entry.isAiEnriched()) {
@@ -542,6 +611,188 @@ public class DictionarySyncService {
         } catch (Exception ex) {
             log.debug("Could not persist sync state for {}: {}", SOURCE_KEY, ex.getMessage());
         }
+    }
+
+    private DictionaryCacheEntry tryFetchAndUpsertFromMazii(
+            DictionaryCacheEntry existing,
+            String queryWord,
+            String normalizedKey,
+            String encodedQuery,
+            Instant now
+    ) throws Exception {
+        String apiUrl = maziiBaseUrl + "/api/search";
+        String reqBody = objectMapper.writeValueAsString(Map.of(
+                "dict", "javi",
+                "type", "word",
+                "query", queryWord,
+                "limit", 5,
+                "page", 1
+        ));
+        long startedAt = System.nanoTime();
+        HttpResponse<String> response = httpFetchService.postJsonWithRetry(
+                "mazii-dictionary",
+                apiUrl,
+                reqBody,
+                Duration.ofSeconds(10),
+                2,
+                Map.of(
+                        "Accept", "application/json, text/plain, */*",
+                        "Origin", "https://mazii.net",
+                        "Referer", "https://mazii.net/"
+                )
+        );
+        long elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L;
+        if (response == null || response.statusCode() != 200 || response.body() == null) {
+            return null;
+        }
+        JsonNode root = objectMapper.readTree(response.body());
+        JsonNode data = root.path("data");
+        if (!root.path("found").asBoolean(false) || !data.isArray() || data.isEmpty()) {
+            return null;
+        }
+
+        JsonNode best = bestMaziiMatch(data, queryWord);
+        String word = best.path("word").asString(queryWord).trim();
+        if (word.isEmpty()) word = queryWord;
+
+        String reading = best.path("phonetic").asString("").trim();
+        if (reading.isEmpty() && best.path("pronunciation").isArray() && !best.path("pronunciation").isEmpty()) {
+            reading = best.path("pronunciation").get(0).path("kana").asString("").trim();
+        }
+        String hanViet = best.path("han").asString("").trim();
+
+        List<String> viDefinitions = new ArrayList<>();
+        List<String> partsOfSpeech = new ArrayList<>();
+        String exampleJa = "";
+        String exampleVi = "";
+
+        JsonNode means = best.path("means");
+        if (means.isArray()) {
+            for (JsonNode m : means) {
+                String meanText = m.path("mean").asString("").trim();
+                if (!meanText.isEmpty() && viDefinitions.size() < 12 && !viDefinitions.contains(meanText)) {
+                    viDefinitions.add(meanText);
+                }
+                String kindRaw = m.path("kind").asString("").trim();
+                if (!kindRaw.isEmpty()) {
+                    for (String k : kindRaw.split("[,;/]+")) {
+                        String mappedPos = mapMaziiKindToVi(k.trim());
+                        if (!mappedPos.isEmpty() && !partsOfSpeech.contains(mappedPos)) {
+                            partsOfSpeech.add(mappedPos);
+                        }
+                    }
+                }
+                if (exampleJa.isEmpty() && m.path("examples").isArray() && !m.path("examples").isEmpty()) {
+                    JsonNode ex = m.path("examples").get(0);
+                    exampleJa = ex.path("content").asString("").trim();
+                    exampleVi = ex.path("mean").asString("").trim();
+                }
+            }
+        }
+        String shortMean = best.path("short_mean").asString("").trim();
+        if (viDefinitions.isEmpty() && !shortMean.isEmpty()) {
+            viDefinitions.add(shortMean);
+        }
+        String meaningVi = !viDefinitions.isEmpty() ? String.join("; ", viDefinitions) : shortMean;
+        if (meaningVi.isBlank()) {
+            return null;
+        }
+
+        List<String> jlpt = new ArrayList<>();
+        if (best.path("level").isArray()) {
+            for (JsonNode lv : best.path("level")) {
+                if (lv.isString() && !lv.asString().isBlank()) jlpt.add(lv.asString().trim());
+            }
+        }
+
+        String sourceUrl = "https://mazii.net/vi-VN/search/word/javi/" + encodedQuery;
+        String defsJson = objectMapper.writeValueAsString(viDefinitions);
+        String posJson = objectMapper.writeValueAsString(partsOfSpeech);
+        String jlptJson = objectMapper.writeValueAsString(jlpt);
+        String newHash = sha256("mazii|" + word + "|" + reading + "|" + meaningVi + "|" + hanViet + "|" + posJson + "|" + jlptJson);
+        Instant nextExpiry = now.plus(FOUND_DB_TTL);
+
+        boolean isNew = existing == null;
+        DictionaryCacheEntry target = isNew ? new DictionaryCacheEntry(normalizedKey) : existing;
+        target.setSourceUrl(sourceUrl);
+        target.setFound(true);
+        target.setWord(word);
+        target.setReading(reading);
+        target.setMeaning(meaningVi);
+        target.setDefinitionsJson(defsJson);
+        target.setPartsOfSpeechJson(posJson);
+        target.setJlptJson(jlptJson);
+        target.setCommonWord(!jlpt.isEmpty());
+        target.setContentHash(newHash);
+        target.applyAiEnrichment(
+                meaningVi.length() > 490 ? meaningVi.substring(0, 490) : meaningVi,
+                hanViet.isEmpty() ? "—" : hanViet,
+                exampleJa.length() > 390 ? exampleJa.substring(0, 390) : exampleJa,
+                exampleVi.length() > 390 ? exampleVi.substring(0, 390) : exampleVi,
+                now
+        );
+        target.markRefreshSucceeded(now, nextExpiry, "", "");
+
+        DictionaryCacheEntry saved;
+        try {
+            saved = cacheRepository.save(target);
+        } catch (DataIntegrityViolationException raceEx) {
+            DictionaryCacheEntry raced = cacheRepository.findByNormalizedWord(normalizedKey).orElseThrow(() -> raceEx);
+            raced.setSourceUrl(sourceUrl);
+            raced.setFound(true);
+            raced.setWord(word);
+            raced.setReading(reading);
+            raced.setMeaning(meaningVi);
+            raced.setDefinitionsJson(defsJson);
+            raced.setPartsOfSpeechJson(posJson);
+            raced.setJlptJson(jlptJson);
+            raced.setCommonWord(!jlpt.isEmpty());
+            raced.setContentHash(newHash);
+            raced.applyAiEnrichment(
+                    meaningVi.length() > 490 ? meaningVi.substring(0, 490) : meaningVi,
+                    hanViet.isEmpty() ? "—" : hanViet,
+                    exampleJa.length() > 390 ? exampleJa.substring(0, 390) : exampleJa,
+                    exampleVi.length() > 390 ? exampleVi.substring(0, 390) : exampleVi,
+                    now
+            );
+            raced.markRefreshSucceeded(now, nextExpiry, "", "");
+            saved = cacheRepository.save(raced);
+        }
+
+        httpFetchService.recordSyncOutcomes(SOURCE_KEY, isNew ? 1 : 0, isNew ? 0 : 1, 0);
+        recordSyncState(true, normalizedKey, "", "", 1, isNew ? 1 : 0, isNew ? 0 : 1, 0, 0, 0, elapsedMs, null);
+        return saved;
+    }
+
+    private static JsonNode bestMaziiMatch(JsonNode entries, String query) {
+        for (JsonNode item : entries) {
+            String w = item.path("word").asString("").trim();
+            String p = item.path("phonetic").asString("").trim();
+            if (query.equals(w) || query.equals(p)) {
+                return item;
+            }
+        }
+        return entries.get(0);
+    }
+
+    private static String mapMaziiKindToVi(String tag) {
+        if (tag == null || tag.isBlank()) return "";
+        return switch (tag.toLowerCase(Locale.ROOT)) {
+            case "n" -> "Danh từ";
+            case "vs" -> "Danh động từ (する)";
+            case "vi" -> "Tự động từ";
+            case "vt" -> "Tha động từ";
+            case "v1" -> "Động từ nhóm II";
+            case "v5", "v5u", "v5k", "v5s", "v5t", "v5n", "v5m", "v5r", "v5g", "v5b" -> "Động từ nhóm I";
+            case "adj-i" -> "Tính từ -i";
+            case "adj-na" -> "Tính từ -na";
+            case "adj-no" -> "Tính từ の";
+            case "adv" -> "Phó từ";
+            case "exp" -> "Cụm từ / Thành ngữ";
+            case "conj" -> "Liên từ";
+            case "prt" -> "Trợ từ";
+            default -> tag;
+        };
     }
 
     private static JsonNode bestDictionaryMatch(JsonNode entries, String query) {

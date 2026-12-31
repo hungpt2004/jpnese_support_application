@@ -52,7 +52,7 @@
   }
 
   function speakEntryWord(entry, rate = 0.95) {
-    if (!entry || !fqState.soundOn) return;
+    if (!entry) return;
     const text = entry.japanese || entry.reading || "";
     if (!text) return;
     if (typeof window.kotobaSpeakWithRate === "function") {
@@ -349,9 +349,8 @@
       reason: reason || "",
       answered: true
     };
-    window.kotobaSound?.playQuizOutcome?.(ok, ok ? fqState.correctCount : 0);
-    if (q.entry && fqState.soundOn) {
-      speakEntryWord(q.entry, 0.95);
+    if (fqState.soundOn) {
+      window.kotobaSound?.playQuizOutcome?.(ok, ok ? fqState.correctCount : 0);
     }
 
     if (typeof fqState.onAnswer === "function") {
@@ -371,6 +370,23 @@
         entryId: q.entry.id,
         gameMode: fqState.mode === "checkpoint" ? "flashcard-checkpoint" : "quizlet-test",
         combo: fqState.correctCount
+      }).then((res) => {
+        if (!res || typeof res.awardedPoints !== "number") return;
+        const ansObj = fqState.answers[q.id];
+        if (!ansObj) return;
+        const diff = res.awardedPoints - (Number(ansObj.pointsEarned) || 0);
+        if (diff !== 0) {
+          ansObj.pointsEarned = res.awardedPoints;
+          fqState.pointsThisRun = Math.max(0, fqState.pointsThisRun + diff);
+          const coinEl = el("#fq-coin-pill") || el("#fq-flame-pill");
+          if (coinEl) coinEl.textContent = `🪙 ${fqState.pointsThisRun.toLocaleString("vi-VN")} xu`;
+          if (!fqState.showResult && fqState.questions[fqState.index]?.id === q.id) {
+            renderQuestionOrResult();
+          }
+        }
+        if (fqState.showResult && typeof res.pointsBalance === "number" && el("#fq-res-total-points")) {
+          el("#fq-res-total-points").textContent = `${Number(res.pointsBalance).toLocaleString("vi-VN")} xu`;
+        }
       }).catch(() => {});
     }
 
@@ -457,12 +473,12 @@
 
       const gap = above ? Math.max(1, Number(above.xp ?? above.points ?? 0) - myXp + 1) : 0;
       const gapText = above && myRank > 1
-        ? `Còn <b>${gap.toLocaleString("vi-VN")} 🔥</b> nữa là vượt ${escapeStr(above.displayName || "hạng trên")}.`
+        ? `Còn <b>${gap.toLocaleString("vi-VN")} XP</b> nữa là vượt ${escapeStr(above.displayName || "hạng trên")}.`
         : "🏆 Bạn đang giữ vị trí dẫn đầu bảng xếp hạng!";
 
       const balance = Number(me?.pointsBalance ?? (Number(el("#topbar-points-value")?.textContent) || 0));
       if (el("#fq-res-total-points") && balance > 0) {
-        el("#fq-res-total-points").textContent = balance.toLocaleString("vi-VN");
+        el("#fq-res-total-points").textContent = `${balance.toLocaleString("vi-VN")} xu`;
       }
 
       host.hidden = false;
@@ -480,7 +496,7 @@
                 <span class="fq-lb-rank">${row.rank || "—"}</span>
                 <span class="fq-lb-avatar">${escapeStr(initial)}</span>
                 <strong class="fq-lb-name">${escapeStr(row.displayName || "Học viên")}${row.isCurrentUser ? " (bạn)" : ""}</strong>
-                <span class="fq-lb-score">${val.toLocaleString("vi-VN")} 🔥</span>
+                <span class="fq-lb-score">${val.toLocaleString("vi-VN")} XP</span>
               </div>`;
           }).join("")}
         </div>
@@ -518,8 +534,17 @@
         correctCount: correct,
         totalCount: total
       }).then((res) => {
+        if (typeof res?.awardedPoints === "number" && res.awardedPoints > 0) {
+          fqState.pointsThisRun += res.awardedPoints;
+          if (el("#fq-res-earned-big")) {
+            el("#fq-res-earned-big").innerHTML = `+${fqState.pointsThisRun.toLocaleString("vi-VN")} <span aria-hidden="true">🪙</span>`;
+          }
+          if (el("#fq-res-earned-sub")) {
+            el("#fq-res-earned-sub").textContent = `+${fqState.pointsThisRun.toLocaleString("vi-VN")} xu`;
+          }
+        }
         if (typeof res?.pointsBalance === "number" && el("#fq-res-total-points")) {
-          el("#fq-res-total-points").textContent = Number(res.pointsBalance).toLocaleString("vi-VN");
+          el("#fq-res-total-points").textContent = `${Number(res.pointsBalance).toLocaleString("vi-VN")} xu`;
         }
         window.refreshDashboardStats?.({ triggerCelebration: true });
       }).catch(() => {});
@@ -554,12 +579,12 @@
           </div>
 
           <section class="fq-points-card">
-            <div class="fq-points-big">+${fqState.pointsThisRun.toLocaleString("vi-VN")} <span aria-hidden="true">🔥</span></div>
-            <p class="fq-points-sub">đốm lửa vừa kiếm được</p>
+            <div class="fq-points-big" id="fq-res-earned-big">+${fqState.pointsThisRun.toLocaleString("vi-VN")} <span aria-hidden="true">🪙</span></div>
+            <p class="fq-points-sub">xu vừa kiếm được</p>
             <div class="fq-points-rows">
-              <div><span>${fqState.newlyMasteredCount || correct} từ mới / đúng</span><b>+${fqState.pointsThisRun.toLocaleString("vi-VN")}</b></div>
+              <div><span>${fqState.newlyMasteredCount || correct} từ mới / đúng</span><b id="fq-res-earned-sub">+${fqState.pointsThisRun.toLocaleString("vi-VN")} xu</b></div>
               <div class="fq-points-divider"></div>
-              <div><span>Tổng</span><b id="fq-res-total-points">${totalBalance.toLocaleString("vi-VN")}</b></div>
+              <div><span>Tổng số xu hiện có</span><b id="fq-res-total-points">${totalBalance.toLocaleString("vi-VN")} xu</b></div>
             </div>
           </section>
 
@@ -624,7 +649,8 @@
 
     if (el("#fq-title")) el("#fq-title").textContent = fqState.title;
     if (el("#fq-subtitle")) el("#fq-subtitle").textContent = `Câu ${fqState.index + 1}/${total} · ${fqState.correctCount} đúng`;
-    if (el("#fq-flame-pill")) el("#fq-flame-pill").textContent = `🔥 ${fqState.pointsThisRun}`;
+    const coinPill = el("#fq-coin-pill") || el("#fq-flame-pill");
+    if (coinPill) coinPill.textContent = `🪙 ${fqState.pointsThisRun.toLocaleString("vi-VN")} xu`;
 
     const soundBtn = el("#fq-sound-toggle");
     if (soundBtn) {
@@ -672,7 +698,7 @@
                 ? `<span class="fq-opt-badge is-cross">✕</span>`
                 : `<span class="fq-opt-badge">${idx + 1}</span>`;
             const rightReward = isAnswered && isCorrectOpt && ans.correct && ans.pointsEarned > 0
-              ? `<span class="fq-opt-reward">+${ans.pointsEarned} 🔥</span>`
+              ? `<span class="fq-opt-reward">+${ans.pointsEarned} 🪙</span>`
               : "";
             return `
               <button type="button" class="fq-opt-btn ${cls}" data-fq-opt="${escapeStr(opt.id)}" ${isAnswered ? "disabled" : ""}>
@@ -691,7 +717,7 @@
       const val = isAnswered ? ans.value : "";
       const verdictBanner = isAnswered
         ? `<div class="fq-typed-verdict ${ans.correct ? "is-ok" : "is-err"}">
-             <strong>${ans.correct ? `✓ Chính xác${ans.reason ? ` (${escapeStr(ans.reason)})` : ""} · +${ans.pointsEarned} 🔥` : "✕ Chưa đúng"}</strong>
+             <strong>${ans.correct ? `✓ Chính xác${ans.reason ? ` (${escapeStr(ans.reason)})` : ""} · +${ans.pointsEarned} 🪙 xu` : "✕ Chưa đúng"}</strong>
              <span>Đáp án: <b lang="ja">${escapeStr(e.japanese)}</b>${e.reading ? ` (${escapeStr(e.reading)})` : ""} — ${escapeStr(e.vietnamese || "")}</span>
            </div>`
         : "";

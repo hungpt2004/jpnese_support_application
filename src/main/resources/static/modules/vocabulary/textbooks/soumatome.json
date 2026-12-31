@@ -1,0 +1,54 @@
+{
+  "bookId": "soumatome",
+  "title": "Shin Soumatome",
+  "titleJa": "新総まとめ",
+  "levels": {
+    "N5": { "lessons": [] },
+    "N4": { "lessons": [] },
+    "N3": {
+      "lessons": [
+        {
+          "lessonId": "sou-n3-w1d1",
+          "lessonNumber": 1,
+          "title": "Tuần 1 · Ngày 1 · Cuộc sống hàng ngày",
+          "description": "Bài mở đầu Soumatome N3 Goi (mẫu khởi đầu)",
+          "words": [
+            { "japanese": "家事", "reading": "かじ", "hanViet": "GIA SỰ", "vietnamese": "việc nhà", "example": "休日には家族で家事を分担する。 — Ngày nghỉ cả gia đình chia nhau làm việc nhà." },
+            { "japanese": "掃除", "reading": "そうじ", "hanViet": "TẢO TRỪ", "vietnamese": "dọn dẹp, quét dọn", "example": "朝起きてから部屋を掃除した。 — Sáng dậy xong tôi đã dọn phòng." },
+            { "japanese": "洗濯", "reading": "せんたく", "hanViet": "TIỂN TRẠC", "vietnamese": "giặt giũ", "example": "天気がいいので洗濯をしよう。 — Trời đẹp nên đi giặt đồ thôi." },
+            { "japanese": "片付ける", "reading": "かたづける", "hanViet": "PHIẾN PHÓ", "vietnamese": "thu dọn, sắp xếp gọn gàng", "example": "机の上をきれいに片付けた。 — Đã dọn gọn gàng mặt bàn." },
+            { "japanese": "支度", "reading": "したく", "hanViet": "CHI ĐỘ", "vietnamese": "chuẩn bị, sửa soạn", "example": "出かける支度ができましたか。 — Bạn đã chuẩn bị xong để ra ngoài chưa?" },
+            { "japanese": "留守", "reading": "るす", "hanViet": "LƯU THỦ", "vietnamese": "vắng nhà", "example": "昨日電話しましたが、お留守でした。 — Hôm qua tôi có gọi nhưng bạn đi vắng." },
+            { "japanese": "引っ越す", "reading": "ひっこす", "hanViet": "DẪN VIỆT", "vietnamese": "chuyển nhà", "example": "来月東京に引っ越す予定です。 — Tháng sau tôi dự định chuyển lên Tokyo." },
+            { "japanese": "近所", "reading": "きんじょ", "hanViet": "CẬN SỞ", "vietnamese": "hàng xóm, vùng lân cận", "example": "近所のスーパーで買い物をした。 — Tôi đã đi mua sắm ở siêu thị gần nhà." },
+            { "japanese": "ごみ", "reading": "ごみ", "hanViet": "", "vietnamese": "rác", "example": "燃えるごみは火曜日に出します。 — Rác cháy được mang ra vào thứ Ba." },
+            { "japanese": "節約", "reading": "せつやく", "hanViet": "TIẾT ƯỚC", "vietnamese": "tiết kiệm", "example": "電気や水道を節約する心がけが大切だ。 — Ý thức tiết kiệm điện nước rất quan trọng." }
+          ]
+        }
+      ]
+    },
+    "N2": {
+      "lessons": [
+        {
+          "lessonId": "sou-n2-w1d1",
+          "lessonNumber": 1,
+          "title": "Tuần 1 · Ngày 1 · Công việc & Văn phòng",
+          "description": "Bài mở đầu Soumatome N2 Goi (mẫu khởi đầu)",
+          "words": [
+            { "japanese": "出勤", "reading": "しゅっきん", "hanViet": "XUẤT CẦN", "vietnamese": "đi làm, có mặt ở công ty", "example": "毎朝8時半に出勤している。 — Mỗi sáng tôi đi làm lúc 8 giờ rưỡi." },
+            { "japanese": "残業", "reading": "ざんぎょう", "hanViet": "TÀN NGHIỆP", "vietnamese": "làm thêm giờ, tăng ca", "example": "今週は締切前で残業が続いている。 — Tuần này trước hạn chót nên tăng ca liên tục." },
+            { "japanese": "出張", "reading": "しゅっちょう", "hanViet": "XUẤT TRƯƠNG", "vietnamese": "đi công tác", "example": "来週大阪へ出張する予定だ。 — Tuần tới tôi có lịch đi công tác Osaka." },
+            { "japanese": "担当", "reading": "たんとう", "hanViet": "ĐẢM ĐƯƠNG", "vietnamese": "phụ trách, đảm nhận", "example": "新しいシステムの設計を担当している。 — Tôi đang phụ trách thiết kế hệ thống mới." },
+            { "japanese": "打ち合わせ", "reading": "うちあわせ", "hanViet": "ĐẢ HỢP", "vietnamese": "cuộc họp bàn bạc, trao đổi trước", "example": "午後にクライアントと打ち合わせがある。 — Chiều nay có cuộc trao đổi với khách hàng." },
+            { "japanese": "提出", "reading": "ていしゅつ", "hanViet": "ĐỀ XUẤT", "vietnamese": "nộp, đệ trình", "example": "金曜日までに報告書を提出してください。 — Hãy nộp báo cáo trước thứ Sáu." },
+            { "japanese": "確認", "reading": "かくにん", "hanViet": "XÁC NHẬN", "vietnamese": "xác nhận, kiểm tra", "example": "メールの内容をもう一度確認する。 — Xác nhận lại nội dung email một lần nữa." },
+            { "japanese": "修正", "reading": "しゅうせい", "hanViet": "TU CHÍNH", "vietnamese": "chỉnh sửa, hiệu chỉnh", "example": "バグの原因を見つけてコードを修正した。 — Đã tìm ra nguyên nhân bug và sửa code." },
+            { "japanese": "締切", "reading": "しめきり", "hanViet": "ĐẾ THIẾT", "vietnamese": "hạn chót, deadline", "example": "応募の締切は今月末です。 — Hạn chót nộp đơn là cuối tháng này." },
+            { "japanese": "効率", "reading": "こうりつ", "hanViet": "HIỆU SUẤT", "vietnamese": "hiệu suất, năng suất", "example": "作業の効率を上げる工夫をする。 — Tìm cách nâng cao hiệu suất công việc." }
+          ]
+        }
+      ]
+    },
+    "N1": { "lessons": [] }
+  }
+}

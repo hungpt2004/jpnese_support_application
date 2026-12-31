@@ -5,6 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f7f5f0">
   <title>Kotoba — Tiếng Nhật cho sự nghiệp IT</title>
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("kotoba_theme_v1");
+        if (t !== "dark" && t !== "light") {
+          t = (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light";
+        }
+        document.documentElement.setAttribute("data-theme", t);
+        var m = document.querySelector('meta[name="theme-color"]');
+        if (m) m.setAttribute("content", t === "dark" ? "#0f172a" : "#f7f5f0");
+      } catch (e) {}
+    })();
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700;800&family=Noto+Sans+JP:wght@400;500;600;700;800&family=Noto+Serif+JP:wght@600;700&display=swap">
@@ -13,15 +26,19 @@
   <style>
     @keyframes kotobaSpin{0%{transform:rotate(0deg) translateZ(0)}100%{transform:rotate(360deg) translateZ(0)}}
     .app-boot-loader{position:fixed;inset:0;z-index:9998;display:grid;place-items:center;background:#f7f5f0;transition:opacity .24s ease,visibility .24s ease}
+    html[data-theme="dark"] .app-boot-loader{background:#0f172a}
     .app-boot-loader[hidden]{display:none!important}
-    .app-boot-card{display:grid;justify-items:center;gap:8px;padding:26px 34px;border-radius:16px;background:#fff;border:1px solid #e4dfd4;box-shadow:0 16px 38px rgba(20,40,68,.08);text-align:center}
+    .app-boot-card{display:grid;justify-items:center;gap:8px;padding:26px 34px;border-radius:16px;background:#fff;border:1px solid #e4dfd4;box-shadow:0 16px 38px rgba(20,40,68,.08);text-align:center;color:#171c26}
+    html[data-theme="dark"] .app-boot-card{background:#162033;border-color:#2d3b52;color:#f1f5f9;box-shadow:0 18px 44px rgba(2,6,23,.55)}
     .app-boot-mark{width:44px;height:44px;border-radius:11px;display:grid;place-items:center;background:#1e3a5f;color:#fff;font-size:22px;font-weight:700}
+    html[data-theme="dark"] .app-boot-mark{background:#2563eb}
     .ui-spinner{display:inline-block;width:15px;height:15px;flex-shrink:0;border-radius:50%;border:2px solid rgba(30,58,95,.2);border-top-color:currentColor;border-right-color:currentColor;will-change:transform;transform:translateZ(0);animation:kotobaSpin .72s linear infinite!important;animation-iteration-count:infinite!important}
     .ui-spinner-lg{width:24px;height:24px;border-width:2.5px;color:#1e3a5f}
+    html[data-theme="dark"] .ui-spinner-lg{color:#60a5fa}
   </style>
-  <link rel="stylesheet" href="/styles.css?v=20261229-1">
-  <link rel="stylesheet" href="/css/enhancements.css?v=20261230-1">
-  <link rel="stylesheet" href="/modules/grammar/grammar.css?v=20261226-8">
+  <link rel="stylesheet" href="/styles.css?v=20261231-5">
+  <link rel="stylesheet" href="/css/enhancements.css?v=20261231-6">
+  <link rel="stylesheet" href="/modules/grammar/grammar.css?v=20261231-5">
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -121,6 +138,11 @@
         </div>
         <div class="topbar-actions">
           <span class="today-label" id="today-label"></span>
+          <div class="theme-switch-control" id="topbar-theme-toggle" role="switch" tabindex="0" aria-checked="false" aria-label="Chuyển giao diện Sáng / Tối" title="Kéo thanh trượt để chuyển Sáng / Tối">
+            <span class="theme-switch-label is-light">Sáng</span>
+            <span class="theme-switch-track" aria-hidden="true"><span class="theme-switch-thumb"></span></span>
+            <span class="theme-switch-label is-dark">Tối</span>
+          </div>
           <button type="button" class="topbar-points-pill" id="topbar-points-btn" title="Xem điểm thưởng &amp; đổi quà">
             <span class="points-coin">🪙</span>
             <strong id="topbar-points-value">0</strong>
@@ -161,22 +183,23 @@
 
   <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" defer></script>
   <script src="/js/realtime-client.js?v=20261226-1" defer></script>
-  <script src="/js/app-core.js?v=20261230-2" defer></script>
+  <script src="/js/app-core.js?v=20261231-6" defer></script>
   <script src="/js/celebrations.js?v=20261229-1" defer></script>
   <script src="/js/notifications.js?v=20261226-1" defer></script>
-  <script src="/js/focus-quiz.js?v=20261230-2" defer></script>
-  <script src="/js/vocabulary.js?v=20261230-2" defer></script>
-  <script src="/js/kanji.js?v=20261229-4" defer></script>
+  <script src="/js/focus-quiz.js?v=20261231-6" defer></script>
+  <script src="/js/textbooks.js?v=20261231-6" defer></script>
+  <script src="/js/vocabulary.js?v=20261231-6" defer></script>
+  <script src="/js/kanji.js?v=20261231-3" defer></script>
   <script src="/js/grammar.js?v=20261226-11" defer></script>
-  <script src="/js/jlpt-mock.js?v=20261229-6" defer></script>
-  <script src="/js/quizlet-anki-studio.js?v=20261230-1" defer></script>
-  <script src="/js/rewards.js?v=20261229-6" defer></script>
-  <script src="/js/rank-profile.js?v=20261230-2" defer></script>
-  <script src="/js/mojipittan.js?v=20261230-2" defer></script>
-  <script src="/js/vocab-games.js?v=20261229-1" defer></script>
+  <script src="/js/jlpt-mock.js?v=20261231-3" defer></script>
+  <script src="/js/quizlet-anki-studio.js?v=20261231-6" defer></script>
+  <script src="/js/rewards.js?v=20261231-6" defer></script>
+  <script src="/js/rank-profile.js?v=20261231-4" defer></script>
+  <script src="/js/mojipittan.js?v=20261231-3" defer></script>
+  <script src="/js/vocab-games.js?v=20261231-6" defer></script>
   <script src="/js/community-books.js?v=20261226-1" defer></script>
   <script src="/js/community.js?v=20261229-6" defer></script>
-  <script src="/js/dictionary.js?v=20261226-1" defer></script>
+  <script src="/js/dictionary.js?v=20261231-1" defer></script>
   <script src="/js/ai-tutor.js?v=20261229-1" defer></script>
   <script src="/js/ai-conversations.js?v=20261226-1" defer></script>
   <script src="/js/study-rooms.js?v=20261226-1" defer></script>
@@ -184,7 +207,7 @@
   <script src="/js/mail-composer.js?v=20261226-1" defer></script>
   <script src="/js/nippo.js?v=20261229-6" defer></script>
   <script src="/js/translation.js?v=20261226-1" defer></script>
-  <script src="/js/interview.js?v=20261226-1" defer></script>
+  <script src="/js/interview.js?v=20261231-3" defer></script>
   <script src="/js/profile-auth.js?v=20261226-1" defer></script>
   <script src="/js/bootstrap.js?v=20261226-1" defer></script>
 
