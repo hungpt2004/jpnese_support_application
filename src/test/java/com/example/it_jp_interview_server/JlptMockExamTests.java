@@ -225,11 +225,15 @@ class JlptMockExamTests {
                 .andExpect(content().string(Matchers.containsString("kotobaSound")))
                 .andExpect(content().string(Matchers.containsString("playQuizOutcome")));
 
-        mockMvc.perform(get("/js/kanji.js").session(session))
+        mockMvc.perform(get("/js/kanji-flashcard-test.js").session(session))
                 .andExpect(status().isOk())
                 .andExpect(content().string(Matchers.containsString("kotobaSound?.playQuizOutcome")));
 
         mockMvc.perform(get("/js/vocabulary.js").session(session))
+                .andExpect(status().isOk())
+                .andExpect(content().string(Matchers.containsString("kotobaSound?.playQuizOutcome")));
+
+        mockMvc.perform(get("/js/quizlet-anki-studio.js").session(session))
                 .andExpect(status().isOk())
                 .andExpect(content().string(Matchers.containsString("kotobaSound?.playQuizOutcome")));
     }

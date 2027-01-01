@@ -191,7 +191,7 @@ function prioritizeEntriesBySrs(entries) {
   const map = loadSrsMap();
   const scoreEntry = (entry) => {
     const s = map[String(entry.id)] || { box: 1, misses: 0, lastAt: 0 };
-    const isMastered = (entry.masteryStatus || "UNLEARNED").toUpperCase() === "MASTERED";
+    const isMastered = window.kotobaIsMastered ? window.kotobaIsMastered(entry) : (entry.masteryStatus || "UNLEARNED").toUpperCase() === "MASTERED";
     const masteryWeight = isMastered ? 10 : 120;
     return masteryWeight + (6 - (s.box || 1)) * 6 + Math.min(20, (s.misses || 0) * 4) + Math.random() * 8;
   };
@@ -199,7 +199,7 @@ function prioritizeEntriesBySrs(entries) {
   const unlearned = [];
   const mastered = [];
   entries.forEach((entry) => {
-    const isMastered = (entry.masteryStatus || "UNLEARNED").toUpperCase() === "MASTERED";
+    const isMastered = window.kotobaIsMastered ? window.kotobaIsMastered(entry) : (entry.masteryStatus || "UNLEARNED").toUpperCase() === "MASTERED";
     if (isMastered) mastered.push(entry);
     else unlearned.push(entry);
   });
@@ -222,7 +222,7 @@ function updateSrsMasteryBar() {
   let unlearned = 0;
   let mastered = 0;
   entries.forEach((entry) => {
-    const isMastered = (entry.masteryStatus || "UNLEARNED").toUpperCase() === "MASTERED";
+    const isMastered = window.kotobaIsMastered ? window.kotobaIsMastered(entry) : (entry.masteryStatus || "UNLEARNED").toUpperCase() === "MASTERED";
     if (isMastered) mastered++;
     else unlearned++;
   });

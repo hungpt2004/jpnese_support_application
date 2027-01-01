@@ -150,10 +150,16 @@
     return opts.map((r) => ({ id: r, label: r }));
   }
 
-  function ensureModalOnBody() {
+  function ensureModalOnBody({ restoreToBody = false } = {}) {
     const backdrop = el("#focus-quiz-overlay");
-    if (backdrop && backdrop.parentElement !== document.body) {
-      document.body.appendChild(backdrop);
+    if (!backdrop) return null;
+    if (typeof window.kotobaMountInOverlayHost === "function") {
+      return window.kotobaMountInOverlayHost(backdrop, { restoreToBody });
+    }
+    const fsHost = restoreToBody ? null : (document.fullscreenElement || document.webkitFullscreenElement || null);
+    const host = (fsHost && fsHost !== backdrop) ? fsHost : document.body;
+    if (host && backdrop.parentElement !== host) {
+      host.appendChild(backdrop);
     }
     return backdrop;
   }
@@ -161,6 +167,12 @@
   function bindEventsOnce() {
     if (fqState.bound) return;
     fqState.bound = true;
+
+    const syncFullscreenHost = () => {
+      if (fqState.open) ensureModalOnBody();
+    };
+    document.addEventListener("fullscreenchange", syncFullscreenHost);
+    document.addEventListener("webkitfullscreenchange", syncFullscreenHost);
 
     document.addEventListener("click", (event) => {
       if (!fqState.open) return;
@@ -844,7 +856,10 @@
     clearTimeout(fqState.advanceTimer);
     fqState.open = false;
     const overlay = el("#focus-quiz-overlay");
-    if (overlay) overlay.hidden = true;
+    if (overlay) {
+      overlay.hidden = true;
+      ensureModalOnBody({ restoreToBody: true });
+    }
     window.kotobaScrollLock?.unlock("focus-quiz");
     if (!skipOnClose && typeof fqState.onClose === "function") {
       try { fqState.onClose(); } catch { /* ignore */ }

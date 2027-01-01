@@ -426,8 +426,7 @@ async function saveInterviewAnswerToServer(payload, triggerBtn = null) {
       }
       if (Number(res.pointsEarned) > 0) {
         if (typeof res.pointsBalance === "number") {
-          if ($("#topbar-points-value")) $("#topbar-points-value").textContent = String(res.pointsBalance);
-          if ($("#home-points-balance")) $("#home-points-balance").textContent = String(res.pointsBalance);
+          window.kotobaSyncPointsBalance?.(res.pointsBalance);
         }
         window.markRewardsDirty?.();
         toast(`✓ Đã lưu câu trả lời! (+${res.pointsEarned} xu vào ví thưởng)`, "reward", 3600);

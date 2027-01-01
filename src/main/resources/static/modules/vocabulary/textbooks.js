@@ -8,7 +8,7 @@
 (function () {
   "use strict";
 
-  const MANIFEST_URL = "/modules/vocabulary/textbooks-manifest.json";
+  const MANIFEST_URL = "/modules/vocabulary/textbooks-manifest.json?v=20270101-1";
   const SOURCE_PREF_KEY = "kotoba_vocab_source_mode_v1";
   const ACTIVE_TB_PREF_PREFIX = "kotoba_vocab_active_tb_v1:";
   const TB_PROGRESS_PREFIX = "kotoba_vocab_tb_progress_v1:";
@@ -31,8 +31,7 @@
   };
 
   function userKey() {
-    const raw = (typeof state !== "undefined" && (state.email || state.name)) || "guest";
-    return String(raw).trim().toLowerCase() || "guest";
+    return window.kotobaCurrentUserIdentity?.() || "guest";
   }
 
   function loadInitialSourceMode() {
@@ -51,41 +50,27 @@
   }
 
   function loadSelectionPref() {
-    try {
-      const raw = localStorage.getItem(`${ACTIVE_TB_PREF_PREFIX}${userKey()}`);
-      return raw ? JSON.parse(raw) : null;
-    } catch {
-      return null;
-    }
+    return window.kotobaReadJsonStorage?.(`${ACTIVE_TB_PREF_PREFIX}${userKey()}`, null) ?? null;
   }
 
   function saveSelectionPref() {
-    try {
-      localStorage.setItem(`${ACTIVE_TB_PREF_PREFIX}${userKey()}`, JSON.stringify({
-        selectedBookId: tbState.selectedBookId,
-        selectedLevel: tbState.selectedLevel,
-        selectedLessonId: tbState.selectedLessonId,
-        activeBookId: tbState.activeBookId,
-        activeLevel: tbState.activeLevel,
-        activeLessonId: tbState.activeLessonId
-      }));
-    } catch { /* ignore */ }
+    window.kotobaWriteJsonStorage?.(`${ACTIVE_TB_PREF_PREFIX}${userKey()}`, {
+      selectedBookId: tbState.selectedBookId,
+      selectedLevel: tbState.selectedLevel,
+      selectedLessonId: tbState.selectedLessonId,
+      activeBookId: tbState.activeBookId,
+      activeLevel: tbState.activeLevel,
+      activeLessonId: tbState.activeLessonId
+    });
   }
 
   function readProgressMap() {
-    try {
-      const raw = localStorage.getItem(`${TB_PROGRESS_PREFIX}${userKey()}`);
-      const parsed = raw ? JSON.parse(raw) : {};
-      return parsed && typeof parsed === "object" ? parsed : {};
-    } catch {
-      return {};
-    }
+    const parsed = window.kotobaReadJsonStorage?.(`${TB_PROGRESS_PREFIX}${userKey()}`, {});
+    return parsed && typeof parsed === "object" ? parsed : {};
   }
 
   function writeProgressMap(map) {
-    try {
-      localStorage.setItem(`${TB_PROGRESS_PREFIX}${userKey()}`, JSON.stringify(map || {}));
-    } catch { /* ignore */ }
+    window.kotobaWriteJsonStorage?.(`${TB_PROGRESS_PREFIX}${userKey()}`, map || {});
   }
 
   function isTextbookEntryId(id) {
@@ -437,7 +422,7 @@
   function renderTextbookHub() {
     hydrateForCurrentUser();
     const hub = document.getElementById("vocab-textbook-hub");
-    if (!hub) return;
+    if (!hub || hub.hidden) return;
 
     const booksGrid = document.getElementById("tb-books-grid");
     const levelPillsEl = document.getElementById("tb-level-pills");
@@ -447,7 +432,9 @@
 
     const books = tbState.manifest?.books || [];
     if (!books.length) {
-      booksGrid.innerHTML = `<div class="inline-loading-box" role="status"><span class="ui-spinner" aria-hidden="true"></span><span>Đang tải danh mục giáo trình JLPT…</span></div>`;
+      booksGrid.innerHTML = typeof window.inlineLoadingMarkup === "function"
+        ? window.inlineLoadingMarkup("Đang tải danh mục giáo trình JLPT…")
+        : `<div class="inline-loading-box" role="status"><span class="ui-spinner" aria-hidden="true"></span><span>Đang tải danh mục giáo trình JLPT…</span></div>`;
       return;
     }
 
@@ -510,7 +497,10 @@
     }).join("");
 
     if (!data) {
-      lessonsGrid.innerHTML = `<div class="inline-loading-box" role="status"><span class="ui-spinner" aria-hidden="true"></span><span>Đang tải danh sách bài của ${escapeHtml(selectedBook.title)}…</span></div>`;
+      const msg = `Đang tải danh sách bài của ${selectedBook.title}…`;
+      lessonsGrid.innerHTML = typeof window.inlineLoadingMarkup === "function"
+        ? window.inlineLoadingMarkup(msg)
+        : `<div class="inline-loading-box" role="status"><span class="ui-spinner" aria-hidden="true"></span><span>${escapeHtml(msg)}</span></div>`;
       return;
     }
 
@@ -547,8 +537,8 @@
             <small>Thuộc ${stats.mastered}/${stats.total} (${stats.percent}%)</small>
           </div>
           <div class="tb-lesson-actions">
-            <button type="button" class="button button-outline button-small" data-tb-select-lesson="${escapeHtml(lesson.lessonId)}">${isCurrentActive ? "✓ Đang xem danh sách" : "Xem danh sách từ"}</button>
-            <button type="button" class="button button-primary button-small" data-tb-study-lesson="${escapeHtml(lesson.lessonId)}">▶ Học Flashcard</button>
+            <button type="button" class="button button-outline button-small" data-tb-select-lesson="${escapeHtml(lesson.lessonId)}">${isCurrentActive ? "✓ Đang xem" : "Xem danh sách"}</button>
+            <button type="button" class="button button-primary button-small" data-tb-study-lesson="${escapeHtml(lesson.lessonId)}">▶ Flashcard</button>
           </div>
         </article>`;
     }).join("");

@@ -888,9 +888,7 @@
         });
         animeStudio.seriesCache.delete(Number(seriesId));
         if (typeof res.pointsBalance === "number") {
-          if ($("#topbar-points-value")) $("#topbar-points-value").textContent = String(res.pointsBalance);
-          if ($("#home-points-balance")) $("#home-points-balance").textContent = String(res.pointsBalance);
-          if ($("#rewards-tab-points")) $("#rewards-tab-points").textContent = String(res.pointsBalance);
+          window.kotobaSyncPointsBalance?.(res.pointsBalance);
         }
         const col = await api("/api/anime-cards/collection", { background: true });
         animeStudio.collection = col;

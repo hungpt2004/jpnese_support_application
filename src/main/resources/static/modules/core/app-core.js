@@ -156,9 +156,24 @@ function setBoxLoading(el, isLoading) {
   else el.removeAttribute("aria-busy");
 }
 
-function inlineLoadingMarkup(message = "Đang tải dữ liệu…") {
-  return `<div class="inline-loading-box" role="status"><span class="ui-spinner" aria-hidden="true"></span><span>${escapeHtml(message)}</span></div>`;
+function signatureLoaderEmblemHtml(size = "sm") {
+  const isLg = size === "lg";
+  return `<span class="kotoba-enso-spinner ${isLg ? "is-lg" : ""} kotoba-keep-spin" aria-hidden="true">
+    <svg class="kotoba-enso-svg kotoba-keep-spin" viewBox="0 0 40 40" fill="none">
+      <circle class="enso-track" cx="20" cy="20" r="15.5" />
+      <path class="enso-stroke" d="M20 4.5 A15.5 15.5 0 1 1 7.2 28.8" stroke-linecap="round" />
+      <circle class="enso-dot" cx="20" cy="4.5" r="2.2" />
+    </svg>
+    <span class="kotoba-enso-kanji" lang="ja">言</span>
+  </span>`;
 }
+
+function inlineLoadingMarkup(message = "Đang tải dữ liệu…") {
+  return `<div class="inline-loading-box kotoba-sig-inline" role="status">${signatureLoaderEmblemHtml("sm")}<span class="kotoba-sig-msg">${escapeHtml(message)}</span></div>`;
+}
+
+window.kotobaSignatureLoaderHtml = (message = "Đang tải dữ liệu…", size = "sm") =>
+  `<div class="inline-loading-box kotoba-sig-inline ${size === "lg" ? "is-lg" : ""}" role="status">${signatureLoaderEmblemHtml(size)}<span class="kotoba-sig-msg">${escapeHtml(message)}</span></div>`;
 
 function hideAppBootLoader() {
   const loader = $("#app-boot-loader");
@@ -509,12 +524,13 @@ async function loadPageFragments() {
   const pageNames = ["home", "ai-tutor", "study-rooms", "kaiwa", "vocabulary", "kanji", "grammar", "translation", "community", "interview", "mail", "nippo", "jlpt-mock", "keigo"];
   const resources = ["landing", "shared-ui", ...pageNames];
   const fragments = await Promise.all(resources.map(async (name) => {
-    const response = await fetch(`/pages/${name}.html?v=20261231-6`, { credentials: "same-origin" });
+    const response = await fetch(`/pages/${name}.html?v=20270101-4`, { credentials: "same-origin" });
     if (!response.ok) throw new Error(`Không thể tải giao diện ${name} (${response.status}).`);
     return [name, await response.text()];
   }));
   const markup = Object.fromEntries(fragments);
   $("#landing-page-root").innerHTML = markup.landing;
+  window.initLandingInteractions?.();
   $("#shared-ui-root").innerHTML = markup["shared-ui"];
   $("#page-container").innerHTML = pageNames.map((name) => markup[name]).join("\n");
   portalModalsToBody();
@@ -1373,9 +1389,7 @@ async function loadDashboard({ triggerCelebration = false, allowDailyFlame = tru
     $("#question-count").textContent = dashboard.questions;
     $("#interview-count").textContent = dashboard.questions;
     const points = Number(dashboard.pointsBalance) || 0;
-    if ($("#topbar-points-value")) $("#topbar-points-value").textContent = points;
-    if ($("#home-points-balance")) $("#home-points-balance").textContent = points;
-    if ($("#rewards-tab-points")) $("#rewards-tab-points").textContent = points;
+    window.kotobaSyncPointsBalance?.(points);
     if ($("#home-vocab-pill")) $("#home-vocab-pill").textContent = dashboard.vocabularyCount;
     if ($("#home-question-pill")) $("#home-question-pill").textContent = dashboard.questions;
     const badgeChip = $("#profile-badge-chip");

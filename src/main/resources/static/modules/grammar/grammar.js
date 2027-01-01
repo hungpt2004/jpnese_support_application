@@ -98,9 +98,11 @@
     };
 
     function katakanaToHiragana(str) {
-        return String(str || "").replace(/[\u30a1-\u30f6]/g, (ch) =>
-            String.fromCharCode(ch.charCodeAt(0) - 0x60)
-        );
+        return typeof window.kotobaKataToHira === "function"
+            ? window.kotobaKataToHira(str)
+            : String(str || "").replace(/[\u30a1-\u30f6]/g, (ch) =>
+                String.fromCharCode(ch.charCodeAt(0) - 0x60)
+            );
     }
 
     function kanaToRomaji(raw) {
@@ -199,7 +201,10 @@
             if (showLoader) {
                 const grid = $("#grammar-cards-grid");
                 if (grid && !catalog.items.length) {
-                    grid.innerHTML = `<div class="grammar-loading-box"><span class="ui-spinner" aria-hidden="true"></span><span>Đang tải danh sách ngữ pháp ${escapeHtml(level)}…</span></div>`;
+                    const msg = `Đang tải danh sách ngữ pháp ${level}…`;
+                    grid.innerHTML = typeof window.inlineLoadingMarkup === "function"
+                        ? window.inlineLoadingMarkup(msg)
+                        : `<div class="inline-loading-box" role="status"><span class="ui-spinner" aria-hidden="true"></span><span>${escapeHtml(msg)}</span></div>`;
                 }
             }
             let data = null;

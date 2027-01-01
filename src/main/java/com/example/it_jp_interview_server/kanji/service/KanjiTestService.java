@@ -111,6 +111,11 @@ public class KanjiTestService {
 
     @Transactional
     public Map<String, Object> updateKanjiMastery(Long userId, String rawKanji, String rawStatus) {
+        return updateKanjiMastery(userId, rawKanji, rawStatus, false);
+    }
+
+    @Transactional
+    public Map<String, Object> updateKanjiMastery(Long userId, String rawKanji, String rawStatus, boolean skipReward) {
         String ch = catalogService.extractSingleCharacter(rawKanji);
         if (ch.isEmpty() || !catalogService.isValidKanjiChar(ch)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Ký tự Kanji không hợp lệ.");
@@ -121,7 +126,7 @@ public class KanjiTestService {
         record.setStatus(normalized);
 
         Map<String, Object> reward = null;
-        if (record.isMastered() && !record.isMasteryRewardClaimed()) {
+        if (!skipReward && record.isMastered() && !record.isMasteryRewardClaimed()) {
             Map<String, Object> cat = catalogService.getCatalogItem(ch);
             int jlptLevel = cat == null ? 0 : intVal(cat.get("lv"), 0);
             reward = rewardService.awardKanjiMasteryPoints(userId, ch, jlptLevel);
@@ -419,6 +424,17 @@ public class KanjiTestService {
             int maxStreak,
             boolean demoteWrongMastered
     ) {
+        return submitTestResults(userId, results, maxStreak, demoteWrongMastered, false);
+    }
+
+    @Transactional
+    public Map<String, Object> submitTestResults(
+            Long userId,
+            List<Map<String, Object>> results,
+            int maxStreak,
+            boolean demoteWrongMastered,
+            boolean autoPromoteCorrect
+    ) {
         if (results == null || results.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Không có kết quả bài kiểm tra để lưu.");
         }
@@ -428,6 +444,7 @@ public class KanjiTestService {
         int advancedCorrect = 0;
         int currentStreak = 0;
         int computedMaxStreak = 0;
+        List<String> promotedKanji = new ArrayList<>();
         List<String> demotedKanji = new ArrayList<>();
         Set<String> wrongKanjiSet = new LinkedHashSet<>();
 
@@ -454,11 +471,17 @@ public class KanjiTestService {
             KanjiMastery record = masteryRepository.findByUserIdAndKanji(userId, ch)
                     .orElseGet(() -> new KanjiMastery(userId, ch, KanjiMastery.STATUS_UNLEARNED));
             boolean wasMastered = record.isMastered();
-            record.recordTestOutcome(isCorrect, demoteWrongMastered);
+            record.recordTestOutcome(isCorrect, demoteWrongMastered, autoPromoteCorrect);
             masteryRepository.save(record);
-            if (wasMastered && !record.isMastered()) {
+            if (!wasMastered && record.isMastered()) {
+                promotedKanji.add(ch);
+            } else if (wasMastered && !record.isMastered()) {
                 demotedKanji.add(ch);
             }
+        }
+
+        if (!promotedKanji.isEmpty() || !demotedKanji.isEmpty()) {
+            realtimePublisher.publishRankAndLeaderboardChange(userId, "kanji", "kanji-test");
         }
 
         // Anti-spoof: server verifies streak against actual results sequence
@@ -473,6 +496,7 @@ public class KanjiTestService {
         out.put("accuracyPercent", accuracy);
         out.put("effectiveStreak", effectiveStreak);
         out.put("wrongKanji", new ArrayList<>(wrongKanjiSet));
+        out.put("promotedKanji", promotedKanji);
         out.put("demotedKanji", demotedKanji);
         out.put("masteredCount", masteredCount);
         out.put("pointsEarned", reward.get("pointsEarned"));

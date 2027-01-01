@@ -652,19 +652,19 @@ class JapaneseExperienceUpgradeTests {
                 .andExpect(jsonPath("$.progressByBook['__KANJI__:5'].currentEntryId").value(kanjiCodePoint))
                 .andExpect(jsonPath("$.progressByBook['__KANJI__:5'].filterMode").value("mastered"));
 
-        // 4. Verify frontend assets include auto-restore & Kanji resume banner hooks
-        String vocabJs = mockMvc.perform(get("/js/vocabulary.js").session(session))
+        // 4. Verify frontend assets include auto-restore & Kanji resume banner hooks across split modules
+        String vocabFlashcardsJs = mockMvc.perform(get("/js/vocab-flashcards.js").session(session))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
-        Assertions.assertTrue(vocabJs.contains("applySavedVocabFlashcardIfNeeded"));
-        Assertions.assertTrue(vocabJs.contains("overrideIndex"));
+        Assertions.assertTrue(vocabFlashcardsJs.contains("applySavedVocabFlashcardIfNeeded"));
+        Assertions.assertTrue(vocabFlashcardsJs.contains("overrideIndex"));
 
-        String kanjiJs = mockMvc.perform(get("/js/kanji.js").session(session))
+        String kanjiFlashcardsJs = mockMvc.perform(get("/js/kanji-flashcard-test.js").session(session))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
-        Assertions.assertTrue(kanjiJs.contains("applySavedKanjiFlashcardIfNeeded"));
-        Assertions.assertTrue(kanjiJs.contains("scheduleSaveKanjiFlashcardProgress"));
-        Assertions.assertTrue(kanjiJs.contains("flushKanjiFlashcardProgressKeepalive"));
+        Assertions.assertTrue(kanjiFlashcardsJs.contains("applySavedKanjiFlashcardIfNeeded"));
+        Assertions.assertTrue(kanjiFlashcardsJs.contains("scheduleSaveKanjiFlashcardProgress"));
+        Assertions.assertTrue(kanjiFlashcardsJs.contains("flushKanjiFlashcardProgressKeepalive"));
 
         String kanjiHtml = mockMvc.perform(get("/pages/kanji.html").session(session))
                 .andExpect(status().isOk())

@@ -38,6 +38,9 @@
         }
       });
     }
+    if (typeof window.kotobaMountInOverlayHost === "function") {
+      window.kotobaMountInOverlayHost(backdrop);
+    }
     return backdrop;
   }
 
@@ -87,6 +90,9 @@
     const backdrop = $("#celebration-modal-backdrop");
     if (!backdrop) return;
     backdrop.hidden = true;
+    if (typeof window.kotobaMountInOverlayHost === "function") {
+      window.kotobaMountInOverlayHost(backdrop, { restoreToBody: true });
+    }
     window.kotobaScrollLock?.unlock("celebration-modal");
     const layer = $("#cel-confetti-layer");
     if (layer) layer.innerHTML = "";
@@ -282,9 +288,7 @@
     if ($("#interview-count")) $("#interview-count").textContent = dashboard.questions;
 
     const points = Number(dashboard.pointsBalance) || 0;
-    if ($("#topbar-points-value")) $("#topbar-points-value").textContent = points;
-    if ($("#home-points-balance")) $("#home-points-balance").textContent = points;
-    if ($("#rewards-tab-points")) $("#rewards-tab-points").textContent = points;
+    window.kotobaSyncPointsBalance?.(points);
     if ($("#home-vocab-pill")) $("#home-vocab-pill").textContent = dashboard.vocabularyCount;
     if ($("#home-question-pill")) $("#home-question-pill").textContent = dashboard.questions;
 

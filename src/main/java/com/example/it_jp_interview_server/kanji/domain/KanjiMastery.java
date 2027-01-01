@@ -119,9 +119,16 @@ public class KanjiMastery {
     }
 
     public void recordTestOutcome(boolean correct, boolean demoteIfWrong) {
+        recordTestOutcome(correct, demoteIfWrong, false);
+    }
+
+    public void recordTestOutcome(boolean correct, boolean demoteIfWrong, boolean promoteIfCorrect) {
         Instant now = Instant.now();
         if (correct) {
             this.correctCount++;
+            if (promoteIfCorrect) {
+                this.status = STATUS_MASTERED;
+            }
         } else {
             this.wrongCount++;
             if (demoteIfWrong && isMastered()) {

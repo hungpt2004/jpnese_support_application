@@ -19,10 +19,7 @@ const IT_INTERVIEW_GUIDE_PHRASES = [
 
 function syncPointsDisplays(summary) {
   const balance = Number(summary?.pointsBalance ?? 0);
-  if ($("#topbar-points-value")) $("#topbar-points-value").textContent = balance;
-  if ($("#home-points-balance")) $("#home-points-balance").textContent = balance;
-  if ($("#rewards-tab-points")) $("#rewards-tab-points").textContent = balance;
-  if ($("#game-reward-points")) $("#game-reward-points").textContent = `🪙 ${balance}`;
+  window.kotobaSyncPointsBalance?.(balance);
 
   const badgeChip = $("#profile-badge-chip");
   if (badgeChip) {
@@ -142,7 +139,9 @@ function renderRewardsPanel() {
   if (!container) return;
   const s = rewardState.summary;
   if (!s) {
-    container.innerHTML = `<div class="rewards-loading">Đang tải thông tin điểm thưởng &amp; quà tặng…</div>`;
+    container.innerHTML = typeof window.inlineLoadingMarkup === "function"
+      ? window.inlineLoadingMarkup("Đang tải thông tin điểm thưởng & quà tặng…")
+      : `<div class="inline-loading-box" role="status"><span class="ui-spinner" aria-hidden="true"></span><span>Đang tải thông tin điểm thưởng &amp; quà tặng…</span></div>`;
     return;
   }
 

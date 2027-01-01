@@ -142,7 +142,8 @@ public class KanjiController extends ApiControllerSupport {
         }
         String kanji = body.get("kanji") == null ? "" : String.valueOf(body.get("kanji"));
         String status = body.get("status") == null ? "UNLEARNED" : String.valueOf(body.get("status"));
-        return ResponseEntity.ok(kanjiTestService.updateKanjiMastery(user.getId(), kanji, status));
+        boolean skipReward = Boolean.TRUE.equals(body.get("skipReward"));
+        return ResponseEntity.ok(kanjiTestService.updateKanjiMastery(user.getId(), kanji, status, skipReward));
     }
 
     @PostMapping("/api/kanji/practice-reward")
@@ -194,6 +195,7 @@ public class KanjiController extends ApiControllerSupport {
         }
         int maxStreak = parseInt(body.get("maxStreak"), 0);
         boolean demoteWrongMastered = Boolean.TRUE.equals(body.get("demoteWrongMastered"));
+        boolean autoPromoteCorrect = Boolean.TRUE.equals(body.get("autoPromoteCorrect"));
         List<Map<String, Object>> results = new ArrayList<>();
         if (body.get("results") instanceof List<?> rawList) {
             for (Object item : rawList) {
@@ -207,7 +209,7 @@ public class KanjiController extends ApiControllerSupport {
             }
         }
         return ResponseEntity.ok(kanjiTestService.submitTestResults(
-                user.getId(), results, maxStreak, demoteWrongMastered));
+                user.getId(), results, maxStreak, demoteWrongMastered, autoPromoteCorrect));
     }
 
     private static int parseInt(Object raw, int fallback) {

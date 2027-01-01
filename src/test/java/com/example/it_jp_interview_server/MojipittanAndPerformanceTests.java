@@ -160,10 +160,13 @@ class MojipittanAndPerformanceTests {
         Assertions.assertTrue(focusQuizJs.contains("xu vừa kiếm được"));
         Assertions.assertFalse(focusQuizJs.contains("đốm lửa"));
 
-        mockMvc.perform(get("/js/vocabulary.js"))
+        mockMvc.perform(get("/js/vocab-flashcards.js"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(Matchers.containsString("FC_CHECKPOINT_BATCH_SIZE = 10")))
-                .andExpect(content().string(Matchers.containsString("fcCheckpoint")))
+                .andExpect(content().string(Matchers.containsString("fcCheckpoint")));
+
+        mockMvc.perform(get("/js/vocabulary.js"))
+                .andExpect(status().isOk())
                 .andExpect(content().string(Matchers.containsString("_vocabInFlightIsBg")))
                 .andExpect(content().string(Matchers.not(Matchers.containsString("timeoutMs: 4000"))));
 

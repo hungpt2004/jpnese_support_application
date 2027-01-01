@@ -25,19 +25,36 @@
   <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=20261225-6">
   <style>
     @keyframes kotobaSpin{0%{transform:rotate(0deg) translateZ(0)}100%{transform:rotate(360deg) translateZ(0)}}
-    .app-boot-loader{position:fixed;inset:0;z-index:9998;display:grid;place-items:center;background:#f7f5f0;transition:opacity .24s ease,visibility .24s ease}
+    @keyframes kotobaShodoProgress{0%{transform:translateX(-110%)}55%{transform:translateX(20%)}100%{transform:translateX(210%)}}
+    .app-boot-loader{position:fixed;inset:0;z-index:9998;display:grid;place-items:center;background:#f7f5f0;transition:opacity .26s ease,visibility .26s ease}
     html[data-theme="dark"] .app-boot-loader{background:#0f172a}
     .app-boot-loader[hidden]{display:none!important}
-    .app-boot-card{display:grid;justify-items:center;gap:8px;padding:26px 34px;border-radius:16px;background:#fff;border:1px solid #e4dfd4;box-shadow:0 16px 38px rgba(20,40,68,.08);text-align:center;color:#171c26}
-    html[data-theme="dark"] .app-boot-card{background:#162033;border-color:#2d3b52;color:#f1f5f9;box-shadow:0 18px 44px rgba(2,6,23,.55)}
-    .app-boot-mark{width:44px;height:44px;border-radius:11px;display:grid;place-items:center;background:#1e3a5f;color:#fff;font-size:22px;font-weight:700}
-    html[data-theme="dark"] .app-boot-mark{background:#2563eb}
-    .ui-spinner{display:inline-block;width:15px;height:15px;flex-shrink:0;border-radius:50%;border:2px solid rgba(30,58,95,.2);border-top-color:currentColor;border-right-color:currentColor;will-change:transform;transform:translateZ(0);animation:kotobaSpin .72s linear infinite!important;animation-iteration-count:infinite!important}
+    .app-boot-card{display:grid;justify-items:center;gap:12px;min-width:260px;padding:30px 40px;border-radius:20px;background:#fff;border:1px solid #e4dfd4;box-shadow:0 20px 50px rgba(20,40,68,.08);text-align:center;color:#171c26}
+    html[data-theme="dark"] .app-boot-card{background:#131c2e;border-color:#26354d;color:#f1f5f9;box-shadow:0 24px 60px rgba(2,6,23,.62)}
+    .kotoba-boot-crest{position:relative;width:58px;height:58px;display:grid;place-items:center}
+    .kotoba-boot-svg{position:absolute;inset:0;width:100%;height:100%;animation:kotobaSpin 1.25s cubic-bezier(.55,.15,.45,.85) infinite!important;will-change:transform}
+    .kotoba-boot-track{stroke:rgba(30,58,95,.12);stroke-width:2.8}
+    html[data-theme="dark"] .kotoba-boot-track{stroke:rgba(148,163,184,.18)}
+    .kotoba-boot-arc{stroke:#1e3a5f;stroke-width:3;stroke-linecap:round}
+    html[data-theme="dark"] .kotoba-boot-arc{stroke:#60a5fa}
+    .kotoba-boot-dot{fill:#d97706}
+    html[data-theme="dark"] .kotoba-boot-dot{fill:#fbbf24}
+    .kotoba-boot-kanji{font-family:"Noto Serif JP",serif;font-size:24px;font-weight:700;color:#1e3a5f;line-height:1}
+    html[data-theme="dark"] .kotoba-boot-kanji{color:#93c5fd}
+    .app-boot-card strong{font-size:15.5px;letter-spacing:.08em;text-transform:lowercase}
+    .app-boot-card small{font-size:12.5px;color:#5a6374}
+    html[data-theme="dark"] .app-boot-card small{color:#94a3b8}
+    .kotoba-boot-bar{width:140px;height:3px;border-radius:999px;background:rgba(30,58,95,.1);overflow:hidden;margin-top:2px}
+    html[data-theme="dark"] .kotoba-boot-bar{background:rgba(148,163,184,.18)}
+    .kotoba-boot-bar>i{display:block;width:52%;height:100%;border-radius:999px;background:linear-gradient(90deg,#1e3a5f,#d97706);animation:kotobaShodoProgress 1.35s ease-in-out infinite!important}
+    html[data-theme="dark"] .kotoba-boot-bar>i{background:linear-gradient(90deg,#3b82f6,#fbbf24)}
+    .ui-spinner{display:inline-block;width:15px;height:15px;flex-shrink:0;border-radius:50%;border:2px solid rgba(30,58,95,.16);border-top-color:currentColor;border-right-color:#d97706;will-change:transform;transform:translateZ(0);animation:kotobaSpin .78s linear infinite!important;animation-iteration-count:infinite!important}
+    html[data-theme="dark"] .ui-spinner{border-color:rgba(148,163,184,.2);border-top-color:currentColor;border-right-color:#fbbf24}
     .ui-spinner-lg{width:24px;height:24px;border-width:2.5px;color:#1e3a5f}
     html[data-theme="dark"] .ui-spinner-lg{color:#60a5fa}
   </style>
-  <link rel="stylesheet" href="/styles.css?v=20261231-5">
-  <link rel="stylesheet" href="/css/enhancements.css?v=20261231-6">
+  <link rel="stylesheet" href="/styles.css?v=20270101-3">
+  <link rel="stylesheet" href="/css/enhancements.css?v=20270101-6">
   <link rel="stylesheet" href="/modules/grammar/grammar.css?v=20261231-5">
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
@@ -45,10 +62,17 @@
   <div class="global-api-progress" id="global-api-progress" aria-hidden="true"><i></i></div>
   <div class="app-boot-loader" id="app-boot-loader" role="status" aria-live="polite">
     <div class="app-boot-card">
-      <span class="app-boot-mark" aria-hidden="true">言</span>
+      <div class="kotoba-boot-crest kotoba-keep-spin" aria-hidden="true">
+        <svg class="kotoba-boot-svg kotoba-keep-spin" viewBox="0 0 60 60" fill="none">
+          <circle class="kotoba-boot-track" cx="30" cy="30" r="25" />
+          <path class="kotoba-boot-arc" d="M30 5 A25 25 0 1 1 8.5 42.5" />
+          <circle class="kotoba-boot-dot" cx="30" cy="5" r="2.6" />
+        </svg>
+        <span class="kotoba-boot-kanji" lang="ja">言</span>
+      </div>
       <strong>kotoba</strong>
-      <small>Đang tải không gian học…</small>
-      <span class="ui-spinner ui-spinner-lg" aria-hidden="true"></span>
+      <small>Đang tải không gian học tiếng Nhật…</small>
+      <div class="kotoba-boot-bar" aria-hidden="true"><i class="kotoba-keep-spin"></i></div>
     </div>
   </div>
   <div id="landing-page-root"></div>
@@ -183,17 +207,24 @@
 
   <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" defer></script>
   <script src="/js/realtime-client.js?v=20261226-1" defer></script>
-  <script src="/js/app-core.js?v=20261231-6" defer></script>
-  <script src="/js/celebrations.js?v=20261229-1" defer></script>
+  <script src="/js/app-core.js?v=20270101-3" defer></script>
+  <script src="/js/landing.js?v=20270101-1" defer></script>
+  <script src="/js/shared-utils.js?v=20270101-2" defer></script>
+  <script src="/js/celebrations.js?v=20270101-1" defer></script>
   <script src="/js/notifications.js?v=20261226-1" defer></script>
-  <script src="/js/focus-quiz.js?v=20261231-6" defer></script>
-  <script src="/js/textbooks.js?v=20261231-6" defer></script>
-  <script src="/js/vocabulary.js?v=20261231-6" defer></script>
-  <script src="/js/kanji.js?v=20261231-3" defer></script>
-  <script src="/js/grammar.js?v=20261226-11" defer></script>
+  <script src="/js/focus-quiz.js?v=20270101-1" defer></script>
+  <script src="/js/textbooks.js?v=20270101-4" defer></script>
+  <script src="/js/vocab-import.js?v=20270101-1" defer></script>
+  <script src="/js/vocab-flashcards.js?v=20270101-1" defer></script>
+  <script src="/js/vocabulary.js?v=20270101-3" defer></script>
+  <script src="/js/kanji.js?v=20270101-1" defer></script>
+  <script src="/js/kanji-flashcard-test.js?v=20270101-2" defer></script>
+  <script src="/js/kanji-detail.js?v=20270101-1" defer></script>
+  <script src="/js/grammar.js?v=20270101-3" defer></script>
   <script src="/js/jlpt-mock.js?v=20261231-3" defer></script>
-  <script src="/js/quizlet-anki-studio.js?v=20261231-6" defer></script>
-  <script src="/js/rewards.js?v=20261231-6" defer></script>
+  <script src="/js/vocab-studio-evaluator.js?v=20270101-1" defer></script>
+  <script src="/js/quizlet-anki-studio.js?v=20270101-3" defer></script>
+  <script src="/js/rewards.js?v=20270101-2" defer></script>
   <script src="/js/rank-profile.js?v=20261231-4" defer></script>
   <script src="/js/mojipittan.js?v=20261231-3" defer></script>
   <script src="/js/vocab-games.js?v=20261231-6" defer></script>

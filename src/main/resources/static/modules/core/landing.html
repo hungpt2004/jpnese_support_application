@@ -1,114 +1,326 @@
 <section class="landing-page" id="landing-page" aria-labelledby="landing-title">
-    <header class="landing-nav">
-      <a class="landing-brand" href="#landing-top"><span class="brand-mark">言</span><span><strong>kotoba</strong><small>JAPANESE FOR EVERYONE</small></span></a>
-      <nav aria-label="Điều hướng trang giới thiệu">
-        <a href="#landing-features">Tính năng</a><a href="#landing-method">Cách học</a><a href="#landing-story">Dành cho bạn</a>
-        <div class="interview-nav-item">
-          <button class="interview-nav-toggle" type="button" aria-expanded="false" aria-controls="interview-nav-menu">
-            Ngành nghề phỏng vấn <span class="dropdown-chevron" aria-hidden="true">⌄</span>
-          </button>
-          <div class="interview-nav-menu" id="interview-nav-menu">
-            <button type="button" data-interview-category="all"><span>面接</span><span>Tất cả ngành nghề</span></button>
-            <button type="button" data-interview-category="IT 基礎"><span>基</span><span>IT cơ bản</span></button>
-            <button type="button" data-interview-category="開発"><span>開</span><span>Phát triển phần mềm</span></button>
-            <button type="button" data-interview-category="クラウド"><span>雲</span><span>Cloud</span></button>
-            <button type="button" data-interview-category="インフラ"><span>基</span><span>Hạ tầng</span></button>
-            <button type="button" data-interview-category="ヘルプデスク"><span>助</span><span>Helpdesk</span></button>
-            <button type="button" data-interview-category="プロジェクト管理"><span>進</span><span>Quản lý dự án</span></button>
-            <button type="button" data-interview-category="日本で働く"><span>日</span><span>Làm việc tại Nhật</span></button>
-            <button type="button" data-interview-category="新卒・学生面接"><span>卒</span><span>Sinh viên / Tốt nghiệp Nhật</span></button>
-            <button type="button" data-interview-category="新卒・性格・価値観"><span>心</span><span>Tính cách &amp; Thái độ (Shinsotsu)</span></button>
-            <button type="button" data-interview-category="新卒・IT・卒業研究"><span>研</span><span>Đồ án &amp; Thực tập IT</span></button>
-          </div>
-        </div>
-      </nav>
-      <div class="landing-actions"><div class="theme-switch-control landing-theme-switch" id="landing-theme-toggle" role="switch" tabindex="0" aria-checked="false" aria-label="Chuyển giao diện Sáng / Tối" title="Kéo thanh trượt để chuyển Sáng / Tối"><span class="theme-switch-label is-light">Sáng</span><span class="theme-switch-track" aria-hidden="true"><span class="theme-switch-thumb"></span></span><span class="theme-switch-label is-dark">Tối</span></div><button class="landing-login" type="button" data-landing-auth="login">Đăng nhập</button><button class="landing-cta" type="button" data-landing-auth="register">Bắt đầu miễn phí <span>↗</span></button></div>
-    </header>
-    <main>
-      <section class="landing-hero" id="landing-top" data-scroll-reveal>
-        <div class="landing-hero-copy">
-          <p class="landing-kicker"><span></span> TIẾNG NHẬT CHO SỰ NGHIỆP IT</p>
-          <h1 id="landing-title">Chinh phục sự nghiệp<br><em>tại Nhật Bản.</em></h1>
-          <p class="landing-lead">Học từ vựng chuyên ngành, luyện phỏng vấn IT và tiếng Nhật công sở theo lộ trình cô đọng.</p>
-          <div class="landing-hero-actions"><button class="landing-cta landing-cta-large" type="button" data-landing-auth="register">Bắt đầu miễn phí <span>→</span></button><a href="#landing-features">Xem lộ trình <span>↓</span></a></div>
-          <div class="landing-proof"><span class="proof-avatars"><i>学</i><i>IT</i><i>日</i></span><span><strong>Học đúng trọng tâm</strong><small>Từ N5 đến N1 &amp; phỏng vấn thực chiến</small></span></div>
-        </div>
-        <div class="landing-hero-visual">
-          <img src="https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?auto=format&fit=crop&w=1200&q=85" alt="Con phố Nhật Bản với kiến trúc truyền thống" fetchpriority="high">
-          <div class="visual-shade"></div>
-          <div class="visual-caption"><span>今日の一歩</span><strong>はじめよう。</strong><small>Bắt đầu từng bước mỗi ngày.</small></div>
-          <div class="floating-note"><span>対</span><div><strong>面接の準備</strong><small>Luyện phỏng vấn IT</small></div><b>01</b></div>
-          <div class="visual-stamp">日本<br><small>YOUR NEXT<br>CHAPTER</small></div>
-        </div>
-      </section>
-
-      <section class="landing-trust" aria-label="Điểm nổi bật" data-scroll-reveal>
-        <span>CHƯƠNG TRÌNH HỌC TẬP TRỌNG TÂM</span><div><b>言</b> Từ vựng &amp; Anki</div><div><b>面</b> Phỏng vấn IT</div><div><b>話</b> Kaiwa &amp; Phòng học</div>
-      </section>
-
-      <section class="landing-section landing-features" id="landing-features" data-scroll-reveal>
-        <div class="landing-section-heading" data-scroll-reveal><p class="landing-kicker"><span></span> HỆ THỐNG HỌC THUẬT</p><h2>Đúng kiến thức cần,<br><em>không lan man.</em></h2></div>
-        <div class="landing-feature-grid">
-          <article class="landing-feature-card feature-vocab" data-scroll-reveal>
-            <div class="landing-feature-icon">言</div><span class="landing-feature-number">01 / TỪ VỰNG</span><h3>Sổ từ, Anki &amp; Game</h3><p>Ôn tập ngắt quãng SM-2, Flashcard và trò chơi ghi nhớ.</p>
-            <div class="mini-vocab"><span>要件定義 <small>ようけんていぎ</small></span><b>Định nghĩa yêu cầu</b><i>ĐÃ LƯU</i></div>
-          </article>
-          <article class="landing-feature-card feature-interview" data-scroll-reveal>
-            <div class="landing-feature-icon">面</div><span class="landing-feature-number">02 / PHỎNG VẤN</span><h3>Thực chiến theo ngành IT</h3><p>Luyện câu hỏi Dev, Cloud, Hạ tầng, Helpdesk &amp; Shinsotsu.</p>
-            <div class="mini-chat"><span>面接官 <small>Nhà tuyển dụng</small></span><strong>課題をどう解決しましたか。</strong><b>Bạn đã giải quyết vấn đề ra sao?</b></div>
-          </article>
-          <article class="landing-feature-card feature-ai" data-scroll-reveal>
-            <div class="landing-feature-icon">師</div><span class="landing-feature-number">03 / GIA SƯ AI</span><h3>Chấm sửa theo câu chuyện thật</h3><p>Chuyển kinh nghiệm cá nhân thành câu trả lời chuẩn Nhật.</p>
-            <div class="mini-answer"><span>あなたの経験から</span><strong>結論 → 理由 → 行動 → 実例</strong><i>RÕ RÀNG &amp; TỰ NHIÊN</i></div>
-          </article>
-        </div>
-      </section>
-
-      <section class="landing-method" id="landing-method" data-scroll-reveal>
-        <div class="method-image" data-scroll-reveal><img src="https://images.unsplash.com/photo-1528164344705-47542687000d?auto=format&fit=crop&w=1000&q=85" alt="Khung cảnh núi Phú Sĩ và con đường dẫn tới ngôi chùa Nhật Bản" loading="lazy"><div class="method-image-note"><b>一歩ずつ</b><span>Tiến bộ theo nhịp độ của bạn.</span></div></div>
-        <div class="method-copy" data-scroll-reveal><p class="landing-kicker"><span></span> PHƯƠNG PHÁP HỌC</p><h2>Nhẹ nhàng mỗi ngày,<br><em>nhớ lâu hơn.</em></h2>
-          <div class="method-step"><span>01</span><div><strong>Nạp từ vựng trọng tâm</strong><small>Flashcard, nghe chép và thẻ Anki SM-2.</small></div></div>
-          <div class="method-step"><span>02</span><div><strong>Luyện dịch &amp; Kaiwa thực tế</strong><small>Đoản văn hằng ngày và phòng gọi nhóm.</small></div></div>
-          <div class="method-step"><span>03</span><div><strong>Chuẩn bị phỏng vấn &amp; công sở</strong><small>Câu hỏi mẫu, viết Nippo và email chuẩn Nhật.</small></div></div>
-          <button class="landing-cta" type="button" data-landing-auth="register">Vào không gian học <span>↗</span></button>
-        </div>
-      </section>
-
-      <section class="landing-quote" id="landing-story" data-scroll-reveal><span class="quote-mark">“</span><p>Không cần nói hoàn hảo ngay từ đầu.<br><strong>Hãy bắt đầu bằng câu chuyện của chính bạn.</strong></p><span class="quote-japanese">あなたの経験を、あなたの言葉で。</span></section>
-    </main>
-    <footer class="landing-footer" data-scroll-reveal>
-      <div class="landing-footer-main">
-        <div class="landing-footer-brand">
-          <a class="landing-brand" href="#landing-top"><span class="brand-mark">言</span><span><strong>kotoba</strong><small>JAPANESE FOR EVERYONE</small></span></a>
-          <p class="landing-footer-desc">Không gian học tiếng Nhật chuyên ngành IT, luyện phỏng vấn kỹ sư và giao tiếp công việc thực tế tại Nhật Bản.</p>
-          <span class="landing-footer-copy">© Hung Engineer JP.studio</span>
-        </div>
-
-        <div class="landing-footer-dev-card">
-          <a class="landing-dev-photo-wrap" href="https://web.facebook.com/hung.phamtrong.984/" target="_blank" rel="noopener noreferrer" aria-label="Facebook Phạm Trọng Hưng">
-            <img src="/img/developer-hung.jpg" alt="Phạm Trọng Hưng tại Sendai Station, Nhật Bản" class="landing-dev-photo" loading="lazy">
-          </a>
-          <div class="landing-dev-info">
-            <span class="landing-dev-role">NGƯỜI PHÁT TRIỂN</span>
-            <strong>Phạm Trọng Hưng</strong>
-            <p>Kỹ sư phần mềm tại Nhật Bản · Sendai</p>
-            <a class="landing-dev-social" href="https://web.facebook.com/hung.phamtrong.984/" target="_blank" rel="noopener noreferrer">
-              <span class="fb-badge" aria-hidden="true">f</span>
-              <span>Facebook · hung.phamtrong.984</span>
-              <span aria-hidden="true">↗</span>
-            </a>
-          </div>
-        </div>
-
-        <div class="landing-footer-actions">
-          <nav class="landing-footer-nav" aria-label="Điều hướng cuối trang">
-            <a href="#loi-ich">Tính năng</a>
-            <a href="#chuong-trinh">Lộ trình</a>
-            <a href="#phong-hoc-chung">Phòng học chung</a>
-            <a href="#kaiwa-realtime">Kaiwa Realtime</a>
-          </nav>
-          <button type="button" class="button button-primary" data-landing-auth="register">Bắt đầu miễn phí ↗</button>
+  <header class="landing-nav">
+    <a class="landing-brand" href="#landing-top">
+      <span class="brand-mark">言</span>
+      <span><strong>kotoba</strong><small>JAPANESE FOR EVERYONE</small></span>
+    </a>
+    <nav aria-label="Điều hướng trang giới thiệu">
+      <a href="#landing-features">Chương trình</a>
+      <a href="#landing-method">Phương pháp</a>
+      <a href="#landing-story">Triết lý học</a>
+      <div class="interview-nav-item">
+        <button class="interview-nav-toggle" type="button" aria-expanded="false" aria-controls="interview-nav-menu">
+          Ngành nghề phỏng vấn <span class="dropdown-chevron" aria-hidden="true">⌄</span>
+        </button>
+        <div class="interview-nav-menu" id="interview-nav-menu">
+          <button type="button" data-interview-category="all"><span>面接</span><span>Tất cả ngành nghề</span></button>
+          <button type="button" data-interview-category="IT 基礎"><span>基</span><span>IT cơ bản</span></button>
+          <button type="button" data-interview-category="開発"><span>開</span><span>Phát triển phần mềm</span></button>
+          <button type="button" data-interview-category="クラウド"><span>雲</span><span>Cloud</span></button>
+          <button type="button" data-interview-category="インフラ"><span>基</span><span>Hạ tầng</span></button>
+          <button type="button" data-interview-category="ヘルプデスク"><span>助</span><span>Helpdesk</span></button>
+          <button type="button" data-interview-category="プロジェクト管理"><span>進</span><span>Quản lý dự án</span></button>
+          <button type="button" data-interview-category="日本で働く"><span>日</span><span>Làm việc tại Nhật</span></button>
+          <button type="button" data-interview-category="新卒・学生面接"><span>卒</span><span>Sinh viên / Tốt nghiệp Nhật</span></button>
+          <button type="button" data-interview-category="新卒・性格・価値観"><span>心</span><span>Tính cách &amp; Thái độ (Shinsotsu)</span></button>
+          <button type="button" data-interview-category="新卒・IT・卒業研究"><span>研</span><span>Đồ án &amp; Thực tập IT</span></button>
         </div>
       </div>
-    </footer>
-  </section>
+    </nav>
+    <div class="landing-actions">
+      <div class="theme-switch-control landing-theme-switch" id="landing-theme-toggle" role="switch" tabindex="0" aria-checked="false" aria-label="Chuyển giao diện Sáng / Tối" title="Kéo thanh trượt để chuyển Sáng / Tối">
+        <span class="theme-switch-label is-light">Sáng</span>
+        <span class="theme-switch-track" aria-hidden="true"><span class="theme-switch-thumb"></span></span>
+        <span class="theme-switch-label is-dark">Tối</span>
+      </div>
+      <button class="landing-login" type="button" data-landing-auth="login">Đăng nhập</button>
+      <button class="landing-cta" type="button" data-landing-auth="register">Bắt đầu miễn phí <span>↗</span></button>
+    </div>
+  </header>
+
+  <main>
+    <!-- Section 1: Academic Hero + Continuous Dual-Track Mini-Slide Showcase + Live Sandbox Card -->
+    <section class="landing-hero" id="landing-top" data-scroll-reveal>
+      <div class="landing-hero-copy">
+        <p class="landing-kicker"><span></span> HỌC THUẬT · JLPT N5–N1 &amp; KỸ SƯ IT NHẬT BẢN</p>
+        <h1 id="landing-title">Tiếng Nhật học thuật,<br>vững bước <em class="landing-em-nowrap">sự nghiệp IT.</em></h1>
+        <p class="landing-lead">Kết hợp giáo trình Mimikara · Soumatome, hệ thống 2.211 Hán tự, đề thi JLPT thực tế và huấn luyện phỏng vấn kỹ sư tại Nhật.</p>
+        <div class="landing-hero-actions">
+          <button class="landing-cta landing-cta-large" type="button" data-landing-auth="register">Bắt đầu học miễn phí <span>→</span></button>
+          <a class="landing-secondary-link" href="#landing-features">Khám phá lộ trình <span>↓</span></a>
+        </div>
+        <div class="landing-academic-metrics" aria-label="Thống kê nội dung học thuật">
+          <div class="landing-metric-item">
+            <strong>2.211</strong>
+            <span>Kanji N5–N1 &amp; nét viết</span>
+          </div>
+          <div class="landing-metric-item">
+            <strong>1.045+</strong>
+            <span>Từ Mimikara &amp; giáo trình</span>
+          </div>
+          <div class="landing-metric-item">
+            <strong>SRS · AI</strong>
+            <span>Anki SM-2 &amp; chấm sửa</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="landing-hero-visual landing-slide-showcase" aria-label="Trình diễn không gian học thuật Kotoba">
+        <div class="showcase-top-bar">
+          <div class="floating-note showcase-badge">
+            <span>対</span>
+            <div>
+              <strong>面接の準備 · JLPT</strong>
+              <small>Học tập &amp; Phỏng vấn IT</small>
+            </div>
+            <b>01</b>
+          </div>
+          <div class="visual-stamp showcase-crest">日本<small>MANABI STUDIO</small></div>
+        </div>
+
+        <!-- Continuous Horizontal Mini-Photo Marquee Rows -->
+        <div class="mini-slide-viewport" aria-label="Slide hình nhỏ liên tục về học tập và công việc tại Nhật">
+          <div class="mini-slide-row is-left">
+            <div class="mini-slide-track">
+              <figure class="mini-slide-card">
+                <img src="/img/landing-slide-study.jpg" alt="Góc tự học tiếng Nhật với sách và trà matcha" loading="eager">
+                <figcaption><span>言</span><b>Từ vựng Mimikara</b></figcaption>
+              </figure>
+              <figure class="mini-slide-card">
+                <img src="/img/landing-slide-kanji.jpg" alt="Thư pháp chữ Hán và thẻ Flashcard Kanji" loading="eager">
+                <figcaption><span>漢</span><b>2.211 Hán Tự</b></figcaption>
+              </figure>
+              <figure class="mini-slide-card">
+                <img src="/img/landing-slide-tokyo.jpg" alt="Khu công nghệ Marunouchi Tokyo buổi chạng vạng" loading="eager">
+                <figcaption><span>東</span><b>Sự nghiệp IT Nhật</b></figcaption>
+              </figure>
+              <figure class="mini-slide-card">
+                <img src="/img/landing-slide-campus.jpg" alt="Khuôn viên đại học Nhật Bản mùa hoa anh đào" loading="eager">
+                <figcaption><span>文</span><b>Ngữ pháp N5–N1</b></figcaption>
+              </figure>
+              <!-- Seamless duplicate loop -->
+              <figure class="mini-slide-card" aria-hidden="true">
+                <img src="/img/landing-slide-study.jpg" alt="">
+                <figcaption><span>言</span><b>Từ vựng Mimikara</b></figcaption>
+              </figure>
+              <figure class="mini-slide-card" aria-hidden="true">
+                <img src="/img/landing-slide-kanji.jpg" alt="">
+                <figcaption><span>漢</span><b>2.211 Hán Tự</b></figcaption>
+              </figure>
+              <figure class="mini-slide-card" aria-hidden="true">
+                <img src="/img/landing-slide-tokyo.jpg" alt="">
+                <figcaption><span>東</span><b>Sự nghiệp IT Nhật</b></figcaption>
+              </figure>
+              <figure class="mini-slide-card" aria-hidden="true">
+                <img src="/img/landing-slide-campus.jpg" alt="">
+                <figcaption><span>文</span><b>Ngữ pháp N5–N1</b></figcaption>
+              </figure>
+            </div>
+          </div>
+
+          <div class="mini-slide-row is-right">
+            <div class="mini-slide-track">
+              <figure class="mini-slide-card">
+                <img src="/img/landing-slide-office.jpg" alt="Studio kỹ sư phần mềm tối giản tại Nhật Bản" loading="eager">
+                <figcaption><span>務</span><b>Nippo &amp; Keigo</b></figcaption>
+              </figure>
+              <figure class="mini-slide-card">
+                <img src="/img/landing-slide-shinkansen.jpg" alt="Tàu cao tốc Shinkansen chạy ngang núi Phú Sĩ" loading="eager">
+                <figcaption><span>試</span><b>Thực chiến JLPT</b></figcaption>
+              </figure>
+              <figure class="mini-slide-card">
+                <img src="/img/landing-slide-kanji.jpg" alt="Luyện viết Hán tự và ghi nhớ bằng flashcard" loading="eager" decoding="async">
+                <figcaption><span>訳</span><b>Dịch Nhật · Việt</b></figcaption>
+              </figure>
+              <figure class="mini-slide-card">
+                <img src="/img/landing-slide-tokyo.jpg" alt="Phố tài chính công nghệ tại Tokyo Nhật Bản" loading="eager" decoding="async">
+                <figcaption><span>話</span><b>Kaiwa Thời Gian Thực</b></figcaption>
+              </figure>
+              <!-- Seamless duplicate loop -->
+              <figure class="mini-slide-card" aria-hidden="true">
+                <img src="/img/landing-slide-office.jpg" alt="">
+                <figcaption><span>務</span><b>Nippo &amp; Keigo</b></figcaption>
+              </figure>
+              <figure class="mini-slide-card" aria-hidden="true">
+                <img src="/img/landing-slide-shinkansen.jpg" alt="">
+                <figcaption><span>試</span><b>Thực chiến JLPT</b></figcaption>
+              </figure>
+              <figure class="mini-slide-card" aria-hidden="true">
+                <img src="/img/landing-slide-kanji.jpg" alt="">
+                <figcaption><span>訳</span><b>Dịch Nhật · Việt</b></figcaption>
+              </figure>
+              <figure class="mini-slide-card" aria-hidden="true">
+                <img src="/img/landing-slide-tokyo.jpg" alt="">
+                <figcaption><span>話</span><b>Kaiwa Thời Gian Thực</b></figcaption>
+              </figure>
+            </div>
+          </div>
+        </div>
+
+        <!-- Zero-friction Interactive Try-It Preview Widget -->
+        <div class="showcase-sandbox" id="landing-sandbox-card">
+          <div class="sandbox-head">
+            <span class="sandbox-pill">THỬ NHANH · N2 IT</span>
+            <button type="button" class="sandbox-next-btn" id="landing-sandbox-next" title="Đổi thẻ mẫu khác">Thẻ tiếp ↻</button>
+          </div>
+          <div class="sandbox-body" id="landing-sandbox-body">
+            <div class="sandbox-word-col">
+              <strong id="landing-sandbox-jp" lang="ja">要件定義</strong>
+              <span id="landing-sandbox-reading" lang="ja">ようけんていぎ · Hán Việt: YẾU KIỆN ĐỊNH NGHĨA</span>
+            </div>
+            <div class="sandbox-action-col">
+              <button type="button" class="sandbox-reveal-btn" id="landing-sandbox-reveal" aria-expanded="false">Xem nghĩa</button>
+              <span class="sandbox-meaning" id="landing-sandbox-meaning" hidden>Định nghĩa yêu cầu hệ thống</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 2: Continuous Academic Curriculum & Resource Marquee -->
+    <section class="landing-trust landing-marquee-band" aria-label="Tài liệu & chuẩn đào tạo" data-scroll-reveal>
+      <div class="landing-marquee-track">
+        <div class="landing-marquee-group">
+          <span><b>言</b> Mimikara Oboeru N2</span>
+          <span><b>書</b> Soumatome &amp; Shinkansen</span>
+          <span><b>漢</b> 2.211 Kanji · KanjiVG</span>
+          <span><b>文</b> 150+ Ngữ pháp N2–N1</span>
+          <span><b>試</b> Đề JLPT 07/2025 &amp; PowerDrill</span>
+          <span><b>訳</b> Kuromoji Luyện dịch N5–N1</span>
+          <span><b>対</b> Phỏng vấn IT Dev · Cloud · Infra</span>
+          <span><b>報</b> Nippo &amp; Keigo công sở</span>
+        </div>
+        <div class="landing-marquee-group" aria-hidden="true">
+          <span><b>言</b> Mimikara Oboeru N2</span>
+          <span><b>書</b> Soumatome &amp; Shinkansen</span>
+          <span><b>漢</b> 2.211 Kanji · KanjiVG</span>
+          <span><b>文</b> 150+ Ngữ pháp N2–N1</span>
+          <span><b>試</b> Đề JLPT 07/2025 &amp; PowerDrill</span>
+          <span><b>訳</b> Kuromoji Luyện dịch N5–N1</span>
+          <span><b>対</b> Phỏng vấn IT Dev · Cloud · Infra</span>
+          <span><b>報</b> Nippo &amp; Keigo công sở</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 3: Interactive Academic Track Syllabus -->
+    <section class="landing-section landing-features" id="landing-features" data-scroll-reveal>
+      <div class="landing-section-heading" data-scroll-reveal>
+        <p class="landing-kicker"><span></span> HỆ THỐNG HỌC THUẬT</p>
+        <h2>Học đúng cấu trúc,<br><em>không lan man.</em></h2>
+        <div class="landing-track-tabs" role="tablist" aria-label="Chọn nhánh chương trình học">
+          <button type="button" class="landing-track-tab is-active" data-landing-track="study" role="tab" aria-selected="true">学 Tiếng Nhật N5–N1</button>
+          <button type="button" class="landing-track-tab" data-landing-track="jlpt" role="tab" aria-selected="false">試 Thực chiến JLPT</button>
+          <button type="button" class="landing-track-tab" data-landing-track="career" role="tab" aria-selected="false">対 Phỏng vấn &amp; Công việc</button>
+        </div>
+      </div>
+
+      <div class="landing-feature-grid" id="landing-track-grid">
+        <article class="landing-feature-card feature-vocab" data-scroll-reveal>
+          <div class="landing-feature-icon">言</div>
+          <span class="landing-feature-number">01 / GIÁO TRÌNH &amp; SRS</span>
+          <h3>Từ vựng Mimikara &amp; Anki</h3>
+          <p>Học theo từng bài sách Mimikara N2, sổ từ cá nhân, kiểm tra cộng dồn mỗi 10 từ và mini-game.</p>
+          <div class="mini-vocab"><span>要件定義 <small>ようけんていぎ</small></span><b>Định nghĩa yêu cầu</b><i>SM-2 · SẴN SÀNG</i></div>
+        </article>
+        <article class="landing-feature-card feature-interview" data-scroll-reveal>
+          <div class="landing-feature-icon">漢</div>
+          <span class="landing-feature-number">02 / HÁN TỰ &amp; NGỮ PHÁP</span>
+          <h3>2.211 Kanji &amp; Ngữ pháp N5–N1</h3>
+          <p>Xem thứ tự nét viết KanjiVG, vẽ tay nhận diện chữ, tra cấu trúc ngữ pháp và từ đồng âm dễ nhầm.</p>
+          <div class="mini-chat"><span>温故知新 <small>JLPT N2 · 12 nét</small></span><strong>〜にもかかわらず</strong><b>Mặc dù · Cấu trúc trọng tâm N2</b></div>
+        </article>
+        <article class="landing-feature-card feature-ai" data-scroll-reveal>
+          <div class="landing-feature-icon">訳</div>
+          <span class="landing-feature-number">03 / ĐỌC DỊCH &amp; CHẤM SỬA</span>
+          <h3>Luyện dịch Kuromoji theo ngày</h3>
+          <p>Tách Furigana tự động, tô màu từ vựng theo cấp N5–N1 và chấm sửa chi tiết từng câu văn Nhật–Việt.</p>
+          <div class="mini-answer"><span>PHÂN TÍCH TỰ ĐỘNG</span><strong>N5 → N1 Color · Sửa lỗi tự nhiên</strong><i>CHUẨN VĂN PHONG NHẬT</i></div>
+        </article>
+      </div>
+    </section>
+
+    <!-- Section 4: Continuous Vertical Photo Filmstrip + 3-Step Academic Loop -->
+    <section class="landing-method" id="landing-method" data-scroll-reveal>
+      <div class="method-image method-slide-wall" data-scroll-reveal aria-label="Slide ảnh dọc liên tục về phương pháp học">
+        <div class="method-columns">
+          <div class="method-col is-up">
+            <div class="method-col-track">
+              <figure class="method-tile"><img src="/img/landing-slide-study.jpg" alt="Tự học mỗi ngày" loading="eager" decoding="async"><span>言 · Nhịp học đều</span></figure>
+              <figure class="method-tile"><img src="/img/landing-slide-campus.jpg" alt="Khuôn viên đại học Nhật" loading="eager" decoding="async"><span>学 · Nền tảng vững</span></figure>
+              <figure class="method-tile"><img src="/img/landing-slide-office.jpg" alt="Làm việc IT tại Nhật" loading="eager" decoding="async"><span>務 · Công sở Nhật</span></figure>
+              <figure class="method-tile" aria-hidden="true"><img src="/img/landing-slide-study.jpg" alt="" loading="eager" decoding="async"><span>言 · Nhịp học đều</span></figure>
+              <figure class="method-tile" aria-hidden="true"><img src="/img/landing-slide-campus.jpg" alt="" loading="eager" decoding="async"><span>学 · Nền tảng vững</span></figure>
+              <figure class="method-tile" aria-hidden="true"><img src="/img/landing-slide-office.jpg" alt="" loading="eager" decoding="async"><span>務 · Công sở Nhật</span></figure>
+            </div>
+          </div>
+          <div class="method-col is-down">
+            <div class="method-col-track">
+              <figure class="method-tile"><img src="/img/landing-slide-shinkansen.jpg" alt="Tàu Shinkansen và núi Phú Sĩ" loading="eager" decoding="async"><span>試 · Tăng tốc JLPT</span></figure>
+              <figure class="method-tile"><img src="/img/landing-slide-kanji.jpg" alt="Thư pháp và thẻ chữ Hán" loading="eager" decoding="async"><span>漢 · Nhớ sâu Kanji</span></figure>
+              <figure class="method-tile"><img src="/img/landing-slide-tokyo.jpg" alt="Khu công nghệ Tokyo" loading="eager" decoding="async"><span>東 · Sự nghiệp IT</span></figure>
+              <figure class="method-tile" aria-hidden="true"><img src="/img/landing-slide-shinkansen.jpg" alt="" loading="eager" decoding="async"><span>試 · Tăng tốc JLPT</span></figure>
+              <figure class="method-tile" aria-hidden="true"><img src="/img/landing-slide-kanji.jpg" alt="" loading="eager" decoding="async"><span>漢 · Nhớ sâu Kanji</span></figure>
+              <figure class="method-tile" aria-hidden="true"><img src="/img/landing-slide-tokyo.jpg" alt="" loading="eager" decoding="async"><span>東 · Sự nghiệp IT</span></figure>
+            </div>
+          </div>
+        </div>
+        <div class="method-image-note">
+          <b>一歩ずつ</b>
+          <span>Tiến bộ theo nhịp độ của bạn.</span>
+        </div>
+      </div>
+
+      <div class="method-copy" data-scroll-reveal>
+        <p class="landing-kicker"><span></span> PHƯƠNG PHÁP KOTOBA</p>
+        <h2>Nhẹ nhàng mỗi ngày,<br><em>nhớ lâu hơn.</em></h2>
+        <div class="method-step"><span>01</span><div><strong>Nạp từ vựng &amp; Kanji có hệ thống</strong><small>Giáo trình theo bài, thứ tự nét động và Flashcard phản hồi tức thì.</small></div></div>
+        <div class="method-step"><span>02</span><div><strong>Kiểm tra ngắt quãng &amp; Đề thi thật</strong><small>Anki SM-2, bài test cộng dồn mỗi 10 từ và đề JLPT chia ca chuẩn Study4.</small></div></div>
+        <div class="method-step"><span>03</span><div><strong>Ứng dụng phỏng vấn IT &amp; Nippo</strong><small>Chuẩn hóa câu trả lời phỏng vấn, viết báo cáo Nippo và giao tiếp Kaiwa.</small></div></div>
+        <button class="landing-cta" type="button" data-landing-auth="register">Vào không gian học <span>↗</span></button>
+      </div>
+    </section>
+
+    <section class="landing-quote" id="landing-story" data-scroll-reveal>
+      <span class="quote-mark">“</span>
+      <p>Không cần nói hoàn hảo ngay từ đầu.<br><strong>Hãy bắt đầu bằng câu chuyện của chính bạn.</strong></p>
+      <span class="quote-japanese">あなたの経験を、あなたの言葉で。</span>
+    </section>
+  </main>
+
+  <footer class="landing-footer" data-scroll-reveal>
+    <div class="landing-footer-main">
+      <div class="landing-footer-brand">
+        <a class="landing-brand" href="#landing-top"><span class="brand-mark">言</span><span><strong>kotoba</strong><small>JAPANESE FOR EVERYONE</small></span></a>
+        <p class="landing-footer-desc">Không gian học tiếng Nhật chuyên ngành IT, luyện phỏng vấn kỹ sư và giao tiếp công việc thực tế tại Nhật Bản.</p>
+        <span class="landing-footer-copy">© Hung Engineer JP.studio</span>
+      </div>
+
+      <div class="landing-footer-dev-card">
+        <a class="landing-dev-photo-wrap" href="https://web.facebook.com/hung.phamtrong.984/" target="_blank" rel="noopener noreferrer" aria-label="Facebook Phạm Trọng Hưng">
+          <img src="/img/developer-hung.jpg" alt="Phạm Trọng Hưng tại Sendai Station, Nhật Bản" class="landing-dev-photo" loading="lazy">
+        </a>
+        <div class="landing-dev-info">
+          <span class="landing-dev-role">NGƯỜI PHÁT TRIỂN</span>
+          <strong>Phạm Trọng Hưng</strong>
+          <p>Kỹ sư phần mềm tại Nhật Bản · Sendai</p>
+          <a class="landing-dev-social" href="https://web.facebook.com/hung.phamtrong.984/" target="_blank" rel="noopener noreferrer">
+            <span class="fb-badge" aria-hidden="true">f</span>
+            <span>Facebook · hung.phamtrong.984</span>
+            <span aria-hidden="true">↗</span>
+          </a>
+        </div>
+      </div>
+
+      <div class="landing-footer-actions">
+        <nav class="landing-footer-nav" aria-label="Điều hướng cuối trang">
+          <a href="#landing-top">Đầu trang</a>
+          <a href="#landing-features">Chương trình</a>
+          <a href="#landing-method">Phương pháp</a>
+          <a href="#landing-story">Triết lý học</a>
+        </nav>
+        <button type="button" class="button button-primary" data-landing-auth="register">Bắt đầu miễn phí ↗</button>
+      </div>
+    </div>
+  </footer>
+</section>

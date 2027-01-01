@@ -224,7 +224,7 @@ class KanjiFeatureTests {
                     .andExpect(content().string(Matchers.containsString("kanji-vg-stage")))
                     .andExpect(content().string(Matchers.containsString("kanji-compounds-list")));
 
-            mockMvc.perform(get("/js/kanji.js").session(session))
+            mockMvc.perform(get("/js/kanji-detail.js").session(session))
                     .andExpect(status().isOk())
                     .andExpect(content().string(Matchers.containsString("mountKanjiVgPlayer")))
                     .andExpect(content().string(Matchers.containsString("runHandwritingRecognize")))
@@ -351,6 +351,31 @@ class KanjiFeatureTests {
                 .andExpect(jsonPath("$.demotedKanji", Matchers.hasItem("会")))
                 .andExpect(jsonPath("$.masteredCount").value(2));
 
+        // 5b. Submitting JLPT random-level test results with autoPromoteCorrect=true auto-marks correct Kanji as MASTERED
+        String autoPromoteBody = objectMapper.writeValueAsString(Map.of(
+                "maxStreak", 1,
+                "demoteWrongMastered", false,
+                "autoPromoteCorrect", true,
+                "results", List.of(
+                        Map.of("kanji", "社", "correct", true),
+                        Map.of("kanji", "年", "correct", false)
+                )
+        ));
+        mockMvc.perform(post("/api/kanji/test/submit")
+                        .session(session)
+                        .header("X-CSRF-TOKEN", csrf)
+                        .contentType(APPLICATION_JSON)
+                        .content(autoPromoteBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.promotedKanji", Matchers.hasItem("社")))
+                .andExpect(jsonPath("$.promotedKanji", Matchers.not(Matchers.hasItem("年"))))
+                .andExpect(jsonPath("$.masteredCount").value(3));
+
+        mockMvc.perform(get("/api/kanji/mastery").session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mastered", Matchers.hasItem("社")))
+                .andExpect(jsonPath("$.mastered", Matchers.not(Matchers.hasItem("年"))));
+
         // 6. Verify frontend assets include green mastered grid CSS, Kanji swipe, and timed test UI
         mockMvc.perform(get("/pages/kanji.html").session(session))
                 .andExpect(status().isOk())
@@ -359,11 +384,14 @@ class KanjiFeatureTests {
                 .andExpect(content().string(Matchers.containsString("kt-timer-pill")))
                 .andExpect(content().string(Matchers.containsString("data-kanji-swipe=\"MASTERED\"")));
 
-        mockMvc.perform(get("/js/kanji.js").session(session))
+        mockMvc.perform(get("/js/kanji-flashcard-test.js").session(session))
                 .andExpect(status().isOk())
                 .andExpect(content().string(Matchers.containsString("commitKanjiFlashcardSwipe")))
                 .andExpect(content().string(Matchers.containsString("startKanjiQuestionTimer")))
-                .andExpect(content().string(Matchers.containsString("startKanjiTest")))
+                .andExpect(content().string(Matchers.containsString("startKanjiTest")));
+
+        mockMvc.perform(get("/js/kanji.js").session(session))
+                .andExpect(status().isOk())
                 .andExpect(content().string(Matchers.containsString("preloadKanjiCatalog")))
                 .andExpect(content().string(Matchers.containsString("preloadKanjiWorkspace")));
 
@@ -410,15 +438,27 @@ class KanjiFeatureTests {
                 .andExpect(content().string(Matchers.containsString("kotobaScrollLock.releaseAll()")));
 
         // 3. Touch-safe directional swipe lock & session-long caching on flashcards + section loaders
+        mockMvc.perform(get("/js/shared-utils.js"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(Matchers.containsString("kotobaBindSwipeCard")))
+                .andExpect(content().string(Matchers.containsString("swipeState.gestureLock")))
+                .andExpect(content().string(Matchers.containsString("kotobaPreserveScrollAround")));
+
+        mockMvc.perform(get("/js/vocab-flashcards.js"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(Matchers.containsString("kotobaBindSwipeCard")));
+
         mockMvc.perform(get("/js/vocabulary.js"))
                 .andExpect(status().isOk())
-                .andExpect(content().string(Matchers.containsString("fcSwipe.gestureLock")))
                 .andExpect(content().string(Matchers.containsString("let _vocabLoaded = false")))
                 .andExpect(content().string(Matchers.containsString("resetVocabularyCache")));
 
-        mockMvc.perform(get("/js/kanji.js"))
+        mockMvc.perform(get("/js/kanji-flashcard-test.js"))
                 .andExpect(status().isOk())
-                .andExpect(content().string(Matchers.containsString("kanjiFc.gestureLock")))
+                .andExpect(content().string(Matchers.containsString("kotobaBindSwipeCard")));
+
+        mockMvc.perform(get("/js/kanji-detail.js"))
+                .andExpect(status().isOk())
                 .andExpect(content().string(Matchers.containsString("#kanji-detail-panel")))
                 .andExpect(content().string(Matchers.containsString("syncKanjiCompoundBookSelect")));
 
